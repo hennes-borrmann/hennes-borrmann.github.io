@@ -328,11 +328,21 @@ export class AutoPlanner {
     const k = this.tick % MACRO;
     this.search(budget);
     if (k === 0 && !this.fixed[j + 1]) {
-      const leaf = this.choose(j);
+      let leaf = this.choose(j);
       // (Stürzt jeder Verlauf der fertigen Suche, hat sie sich verrannt – meist hat sie den Weg ohne Sturz früh verworfen,
       // weil er eine Weile langsamer aussah. Dann wie unten: der Profi fährt, dahinter beginnt die Suche von hier aus neu.)
       const lost = leaf !== null && leaf.falls > this.fixed[j].falls && this.deep(j);
-      if (leaf && leaf.depth > j && !lost) {
+      // (Notfall: Stürzte der Profi bzw. der alte Plan, bevor die Suche weit genug ist, um abzuweichen – in der
+      // Rechenphase endet sie sofort, und von hier aus wird mit allen Steuerungen gesucht; sonst gilt der beste Verlauf
+      // ohne Sturz, auch wenn er noch nicht weit reicht.)
+      let calcOff = false;
+      if (leaf && !lost && leaf.falls > this.fixed[j].falls) {
+        if (this.calc > j + 1) {
+          this.calc = j + 1;
+          calcOff = true;
+        } else leaf = this.safest(j) ?? leaf;
+      }
+      if (leaf && leaf.depth > j && !lost && !calcOff) {
         let n: Node = leaf;
         while (n.depth > j + 1) n = n.parent!;
         this.fixed[j + 1] = n;
@@ -647,6 +657,13 @@ export class AutoPlanner {
       out.push(n.s.x, n.s.y, n.s.z, n.s.seg);
     }
     return out;
+  }
+
+  /** Der beste Verlauf ohne weiteren Sturz ab Stufe j (null, wenn jeder stürzt). */
+  private safest(j: number): Node | null {
+    let best: Node | null = null;
+    for (const n of this.frontier) if (n.depth > j && n.falls <= this.fixed[j].falls && (!best || n.score > best.score)) best = n;
+    return best;
   }
 
   /** Der Verlauf, der ab Stufe j nur noch wie der Profi fährt (null, wenn die Suche noch nicht so weit ist). */
