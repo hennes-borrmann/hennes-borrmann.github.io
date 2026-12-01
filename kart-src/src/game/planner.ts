@@ -123,6 +123,13 @@ const CLOSE = 2.9;
 const W_CLOSE = 2;
 /** Wie lange (s) die Querbewegung eines anderen Karts in die Vorausschätzung eingeht (danach bleibt es in seiner Spur). */
 const LAT_AHEAD = 0.5;
+/**
+ * Warmstart: War die Abweichung klein (ein Rempler – weniger als WARM_POS m bzw. WARM_V m/s, kein Dreher), fährt er nach dem
+ * Neustart seinen bisherigen Plan weiter (neu nachgerechnet), bis die neue Suche weit genug voraus ist – statt den Profi
+ * fahren zu lassen, der dem Gegner nicht ausweicht (sonst: Rempler, Neustart, Profi, Rempler …).
+ */
+const WARM_POS = 2;
+const WARM_V = 6;
 /** Ab so viel Abweichung vom Erwarteten (m bzw. m/s) wird neu geplant. */
 const OFF_POS = 0.25;
 const OFF_V = 1;
@@ -178,6 +185,8 @@ interface Node {
   profiFrom: number;
   /** Stürze bis hierher. */
   falls: number;
+  /** Folgt (bis hierher) dem Plan von vor dem letzten Neustart (Warmstart, siehe carry). */
+  warm: boolean;
 }
 
 /** Wie viel Suche ein Aufruf machen darf: Millisekunden (im Spiel) oder Zahl der simulierten Schritte (Tests – wiederholbar). */
@@ -213,6 +222,9 @@ export class AutoPlanner {
   /** Ölflecken, Rollreifen, Brummkreisel (wann gesehen). */
   private obs: Obstacle[] = [];
   private obsAt = 0;
+  /** Warmstart: die Steuerungen des alten Plans je Stufe des neuen (carry: beim Abweichen gemerkt, für den nächsten start). */
+  private warmActs: number[] | null = null;
+  private carry: number[] | null = null;
   private readonly env: StepEnv = { canDrive: true, speedFactor: 1, time: 0 };
   private readonly brainTpl: BotBrain;
   /** Für Tests und Anzeige: so oft wurde (neu) geplant, so viele Schritte simuliert, Stand der Suche. */
@@ -227,7 +239,9 @@ export class AutoPlanner {
    * Tempo-Faktor speed; die ersten calcTicks fährt der Profi (Rechenphase – mindestens LEAD Schritte).
    */
   start(s: KartState, time: number, hostTick: number, ticks: number, speed: number, calcTicks: number): void {
-    this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, falls: 0, mid: [s.x, s.y, s.z, s.seg] };
+    this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, falls: 0, warm: this.carry !== null, mid: [s.x, s.y, s.z, s.seg] };
+    this.warmActs = this.carry;
+    this.carry = null;
     this.time0 = time;
     this.hostTick0 = hostTick;
     this.end = Math.max(MACRO, ticks);
@@ -239,10 +253,10 @@ export class AutoPlanner {
     this.othersCache.clear();
     this.obs = [];
     copyState(this.expect, s);
-    // Die ersten LEAD Schritte fährt sofort der Profi (seine Eingaben stehen fest) – so hat die Suche Vorsprung.
+    // Die ersten LEAD Schritte stehen sofort fest (der Profi – oder beim Warmstart der alte Plan): So hat die Suche Vorsprung.
     this.fixed = [this.root];
     let n = this.root;
-    for (let d = 0; d < LEAD; d++) this.fixed.push((n = this.expand(n, PROFI)));
+    for (let d = 0; d < LEAD; d++) this.fixed.push((n = this.expand(n, this.warmAct(n))));
     this.frontier = [n];
     this.next = [];
     this.cursor = 0;
@@ -262,6 +276,7 @@ export class AutoPlanner {
 
   stop(): void {
     this.root = null;
+    this.carry = null;
     this.fixed = [];
     this.frontier = [];
     this.next = [];
@@ -293,7 +308,11 @@ export class AutoPlanner {
     const e = this.expect;
     if (this.tick > 0) {
       const dv = Math.hypot(e.vx - s.vx, e.vz - s.vz, e.vy - s.vy);
-      if (Math.hypot(e.x - s.x, e.z - s.z, e.y - s.y) > OFF_POS || dv > OFF_V || s.spin !== e.spin || s.respawn !== e.respawn) return null;
+      const dp = Math.hypot(e.x - s.x, e.z - s.z, e.y - s.y);
+      if (dp > OFF_POS || dv > OFF_V || s.spin !== e.spin || s.respawn !== e.respawn) {
+        this.carry = s.spin === e.spin && s.respawn === e.respawn && dp < WARM_POS && dv < WARM_V ? this.planAhead() : null;
+        return null;
+      }
     }
     const j = Math.floor(this.tick / MACRO);
     const k = this.tick % MACRO;
@@ -309,9 +328,10 @@ export class AutoPlanner {
         this.fixed[j + 1] = n;
         this.prune(n);
       } else {
-        // Die Suche liegt zurück (oder hat sich verrannt): einen Schritt wie der Profi, dahinter von vorn suchen.
+        // Die Suche liegt zurück (oder hat sich verrannt): einen Schritt wie der Profi (bzw. der alte Plan), dahinter von
+        // vorn suchen.
         if (lost) this.stats.restarts++;
-        const n = this.expand(this.fixed[j], PROFI);
+        const n = this.expand(this.fixed[j], lost ? PROFI : this.warmAct(this.fixed[j]));
         this.fixed[j + 1] = n;
         this.frontier = [n];
         this.next = [];
@@ -326,9 +346,40 @@ export class AutoPlanner {
     return c;
   }
 
-  /** Welcher Verlauf wird ab Stufe j gefahren: der beste, wenn die Suche weit genug voraus ist – sonst der des Profis. */
+  /**
+   * Welcher Verlauf wird ab Stufe j gefahren: der beste, wenn die Suche weit genug voraus ist – sonst der alte Plan (nach
+   * einem Rempler, solange er nicht stürzt) oder der des Profis.
+   */
   private choose(j: number): Node | null {
-    return this.deep(j) ? this.bestLeaf() : this.safeLeaf(j);
+    if (this.deep(j)) return this.bestLeaf();
+    for (const n of this.frontier) if (n.warm && n.falls <= this.fixed[j].falls) return n;
+    return this.safeLeaf(j);
+  }
+
+  /** Warmstart: die Steuerung des alten Plans für den Schritt nach n (sonst die des Profis). */
+  private warmAct(n: Node): number {
+    const w = this.warmActs;
+    return n.warm && w && n.depth < w.length ? w[n.depth] : PROFI;
+  }
+
+  /**
+   * Der Plan ab jetzt als Steuerungen je MACRO Ticks ab diesem Tick (für den Warmstart): das Festgelegte und der Verlauf,
+   * der gefahren würde – je neuer Stufe die alte, in der ihre Mitte liegt.
+   */
+  private planAhead(): number[] | null {
+    const j = Math.floor(this.tick / MACRO);
+    const leaf = this.choose(j) ?? this.fixed[j + 1] ?? null;
+    if (!leaf || leaf.depth <= j) return null;
+    const acts: number[] = [];
+    for (let n: Node | null = leaf; n && n.depth > j; n = n.parent) acts.push(n.act);
+    acts.reverse();
+    const out: number[] = [];
+    for (let d = 1; ; d++) {
+      const i = Math.floor((this.tick + (d - 0.5) * MACRO) / MACRO) - j;
+      if (i >= acts.length) break;
+      out.push(acts[i]);
+    }
+    return out.length > 0 ? out : null;
   }
 
   /** Ist die Suche weit genug voraus, um ab Stufe j vom Profi abzuweichen (und nicht mehr in der Rechenphase)? */
@@ -469,7 +520,7 @@ export class AutoPlanner {
     }
     const steer = cmds ? cmds[MACRO - 1].steer / 127 : ACTIONS[a][0];
     cost += Math.abs(steer - parent.steer) * W_STEER;
-    const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1, falls, mid };
+    const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1, falls, warm: a === this.warmAct(parent) && parent.warm, mid };
     const v = Math.max(0, forwardSpeed(s));
     const over = Math.max(0, v - safeSpeed(s, v));
     node.score = prog * t.step - cost + v * W_SPEED - over * over * W_OVER - glideShort(s, v) * W_GLIDE;
@@ -636,8 +687,8 @@ function macroCmd(a: number, from: number, k: number): Cmd {
 
 /**
  * Die beam besten Verläufe einer Stufe – von gleichartigen (gleiche Stelle, Höhe, Richtung, Tempo, Drift) nur der beste;
- * dazu immer der Verlauf, der seit dem zuletzt festgelegten Schritt (fixedDepth) nur noch wie der Profi fährt, und der,
- * der am frühesten in die Fahrweise des Profis übergeht (ein Ausweg, wenn die anderen sich verrennen).
+ * dazu immer der Verlauf, der seit dem zuletzt festgelegten Schritt (fixedDepth) nur noch wie der Profi fährt, der, der am
+ * frühesten in die Fahrweise des Profis übergeht (ein Ausweg, wenn die anderen sich verrennen), und der des Warmstarts.
  */
 function select(list: Node[], fixedDepth: number, beam: number): Node[] {
   list.sort((a, b) => b.score - a.score);
@@ -649,11 +700,13 @@ function select(list: Node[], fixedDepth: number, beam: number): Node[] {
   };
   let pure: Node | null = null;
   let early: Node | null = null;
+  let warm: Node | null = null;
   for (const n of list) {
     if (!pure && n.profiFrom <= fixedDepth) pure = n;
     if (!early || n.profiFrom < early.profiFrom) early = n;
+    if (!warm && n.warm) warm = n;
   }
-  for (const n of [pure, early]) {
+  for (const n of [pure, early, warm]) {
     if (!n || out.includes(n)) continue;
     out.push(n);
     seen.add(key(n));
