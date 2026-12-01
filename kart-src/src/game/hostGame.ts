@@ -179,6 +179,8 @@ const DRILL_WEIGHT_LAST = 12;
 const AUTO_BUDGET_MS = 3;
 const AUTO_BUDGET_BOT_MS = 1.5;
 const AUTO_WEIGHT = [3.5, 9.5];
+/** … und auf Platz 3 bzw. 4 bekommt er so viele Prozentpunkte vom Brummkreisel dazu (Stelle = Platz). */
+const AUTO_FROM_TOP = [0, 0, 0, 1, 3];
 /** … seinen Anteil nimmt er den häufigen Items (Zisch, Rollreifen, Kurzschluss, Nebelkerze, Gleiter; Stellen in der Tabelle). */
 const AUTO_FROM = [0, 1, 5, 6, 10];
 /**
@@ -825,6 +827,15 @@ export class HostGame implements GameView {
       for (const i of AUTO_FROM) table[i] *= keep;
     }
     table.push(auto);
+    // Auf Platz 3 und 4 wandert ein Teil des Brummkreisels zum Autopiloten: AUTO_FROM_TOP Prozentpunkte der ganzen Auslosung.
+    const shift = AUTO_FROM_TOP[place] ?? 0;
+    if (shift > 0 && table[3] > 0) {
+      let sum = 0;
+      for (const w of table) sum += w;
+      const w = Math.min(table[3], (shift / 100) * sum);
+      table[3] -= w;
+      table[table.length - 1] += w;
+    }
     // Die Rakete gibt es nur auf dem letzten Platz, und selten (etwa jede elfte Kiste) – unabhängig vom Drachen, der dort auch drin bleibt.
     const items = [ITEM_BOOST, ITEM_TIRE, ITEM_OIL, ITEM_TOP, ITEM_GUARD, ITEM_EMP, ITEM_SMOKE, ITEM_ROBOT, ITEM_KITE, ITEM_ROCKET, ITEM_WING, ITEM_GOLD, ITEM_DRILL, ITEM_GLUE, ITEM_HOOK, ITEM_AUTO];
     let total = 0;

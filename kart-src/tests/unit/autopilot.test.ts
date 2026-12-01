@@ -328,6 +328,6 @@ describe('Autopilot', () => {
     console.log(`Autopilot je Platz: ${s.map((x) => (x * 100).toFixed(1) + ' %').join(' · ')}`);
     expect(s[0]).toBeGreaterThan(0.015);
     for (let i = 1; i < 4; i++) expect(s[i]).toBeGreaterThan(s[i - 1]);
-    expect(s[3]).toBeLessThan(0.12);
+    expect(s[3]).toBeLessThan(0.14);
   });
 });
