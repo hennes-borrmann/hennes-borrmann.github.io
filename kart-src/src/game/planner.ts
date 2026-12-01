@@ -58,6 +58,8 @@ const MACRO = 10;
 const WINDOW = 60;
 /** Auf eine Abweichung vom Profi legt er sich erst fest, wenn die Suche so viele Schritte weiter ist (fünf Sekunden). */
 const LOOK = 30;
+/** Nachbessern: neu gesucht wird ab diesem Anteil der restlichen Plan-Schritte voraus (siehe refine). */
+const REFINE = 0.35;
 /** Fehlen der Suche so viele Schritte Vorausschau (nach einem Neustart), rechnet sie doppelt so schnell nach vorn. */
 const CATCH_UP = 20;
 /** So viele Schritte fährt beim (Neu-)Start sofort der Profi, während dahinter gesucht wird. */
@@ -225,6 +227,12 @@ export class AutoPlanner {
   /** Warmstart: die Steuerungen des alten Plans je Stufe des neuen (carry: beim Abweichen gemerkt, für den nächsten start). */
   private warmActs: number[] | null = null;
   private carry: number[] | null = null;
+  /**
+   * Nachbessern (siehe refine): der fertige Plan, solange dahinter neu gesucht wird (null = es wird nicht nachgebessert),
+   * und bis zu welchem Tick die neue Suche fertig sein soll.
+   */
+  private refining: Node | null = null;
+  private refineBy = 0;
   private readonly env: StepEnv = { canDrive: true, speedFactor: 1, time: 0 };
   private readonly brainTpl: BotBrain;
   /** Für Tests und Anzeige: so oft wurde (neu) geplant, so viele Schritte simuliert, Stand der Suche. */
@@ -242,6 +250,7 @@ export class AutoPlanner {
     this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, falls: 0, warm: this.carry !== null, mid: [s.x, s.y, s.z, s.seg] };
     this.warmActs = this.carry;
     this.carry = null;
+    this.refining = null;
     this.time0 = time;
     this.hostTick0 = hostTick;
     this.end = Math.max(MACRO, ticks);
@@ -277,6 +286,7 @@ export class AutoPlanner {
   stop(): void {
     this.root = null;
     this.carry = null;
+    this.refining = null;
     this.fixed = [];
     this.frontier = [];
     this.next = [];
@@ -351,6 +361,16 @@ export class AutoPlanner {
    * einem Rempler, solange er nicht stürzt) oder der des Profis.
    */
   private choose(j: number): Node | null {
+    if (this.refining) {
+      // Beim Nachbessern fährt er den fertigen Plan weiter (in der neuen Suche nachgerechnet). Ist die neue Suche noch
+      // nicht bis hierher gekommen, gilt der fertige Plan wieder allein.
+      const fd = this.frontier.length > 0 ? this.frontier[0].depth : 0;
+      if (fd > j + 1) for (const n of this.frontier) if (n.warm) return n;
+      this.frontier = [this.refining];
+      this.next = [];
+      this.cursor = 0;
+      this.refining = null;
+    }
     if (this.deep(j)) return this.bestLeaf();
     for (const n of this.frontier) if (n.warm && n.falls <= this.fixed[j].falls) return n;
     return this.safeLeaf(j);
@@ -400,29 +420,34 @@ export class AutoPlanner {
     let steps = 0;
     let cut = false;
     const maxDepth = this.maxDepth();
-    while (this.frontier.length > 0 && this.frontier[0].depth < maxDepth) {
-      if ((budget.steps !== undefined && steps >= budget.steps) || (budget.ms !== undefined && performance.now() - t0 >= budget.ms)) {
-        cut = true;
-        break;
-      }
-      const parent = this.frontier[this.cursor];
-      // (In der Rechenphase fährt der Profi – dort nur seine Fortsetzung.)
-      for (let a = parent.depth < this.calc ? PROFI : 0; a <= PROFI; a++) {
-        this.next.push(this.expand(parent, a));
-        steps += a === PROFI ? MACRO * 8 : MACRO;
-      }
-      if (++this.cursor >= this.frontier.length) {
-        this.frontier = select(this.next, this.fixed.length - 1, this.beam);
-        this.next = [];
-        this.cursor = 0;
-        this.stats.depth = this.frontier[0]?.depth ?? this.stats.depth;
-        this.adapt();
+    // (Zweite Runde: steht der Plan, wird nachgebessert – siehe refine.)
+    for (let round = 0; round < 2; round++) {
+      if (round === 1 && (cut || !this.refine(maxDepth))) break;
+      while (this.frontier.length > 0 && this.frontier[0].depth < maxDepth) {
+        if ((budget.steps !== undefined && steps >= budget.steps) || (budget.ms !== undefined && performance.now() - t0 >= budget.ms)) {
+          cut = true;
+          break;
+        }
+        const parent = this.frontier[this.cursor];
+        // (In der Rechenphase fährt der Profi – dort nur seine Fortsetzung.)
+        for (let a = parent.depth < this.calc ? PROFI : 0; a <= PROFI; a++) {
+          this.next.push(this.expand(parent, a));
+          steps += a === PROFI ? MACRO * 8 : MACRO;
+        }
+        if (++this.cursor >= this.frontier.length) {
+          this.frontier = select(this.next, this.fixed.length - 1, this.beam);
+          this.next = [];
+          this.cursor = 0;
+          this.stats.depth = this.frontier[0]?.depth ?? this.stats.depth;
+          if (this.frontier.length > 0 && this.frontier[0].depth >= maxDepth) this.refining = null;
+          this.adapt();
+        }
       }
     }
     // Rechenleistung nur messen, wenn die Suche an ihre Grenze kam.
     if (cut && steps > 0) this.rate = this.rate * 0.8 + steps * 0.2;
     this.stats.steps += steps;
-    this.stats.done = this.frontier.length > 0 && this.frontier[0].depth >= maxDepth;
+    this.stats.done = this.refining !== null || (this.frontier.length > 0 && this.frontier[0].depth >= maxDepth);
     if (this.frontier.length > 0) this.stats.best = this.frontier[0].score;
   }
 
@@ -438,9 +463,38 @@ export class AutoPlanner {
     const missing = Math.max(1, this.maxDepth() - fd);
     let beam: number;
     if (j + 1 <= this.calc) beam = (this.rate * Math.max(MACRO, this.calc * MACRO - this.tick)) / (missing * NODE_COST);
+    else if (this.refining) beam = (this.rate * Math.max(MACRO, this.refineBy - this.tick)) / (missing * NODE_COST);
     else if (fd < j + 1 + LOOK) beam = PLAN.min;
     else beam = (this.rate * MACRO * 0.85) / (NODE_COST * (1 + Math.min(1, (missing - 1) / CATCH_UP)));
     this.beam = Math.max(PLAN.min, Math.min(PLAN.max, Math.floor(beam)));
+  }
+
+  /**
+   * Nachbessern: Steht der Plan bis zum Ende des Autopiloten (mehr Vorausschau geht nicht), wird die Rechenzeit nicht
+   * verschenkt – ab einem Punkt ein gutes Drittel (REFINE) der restlichen Schritte weiter vorn auf dem Plan sucht er noch
+   * einmal neu, so breit, dass er fertig ist, bevor das Kart dort ankommt. Der fertige Plan läuft in der neuen Suche als
+   * Warmstart mit (geschützt); am Ende gilt, was besser ist. Bis dahin fährt er den fertigen Plan. true: es wird nachgebessert.
+   */
+  private refine(maxDepth: number): boolean {
+    const j = Math.floor(this.tick / MACRO);
+    const leaf = this.bestLeaf();
+    const endD = Math.ceil(this.end / MACRO);
+    if (this.refining || !leaf || leaf.depth < maxDepth || maxDepth < endD || j + 1 <= this.calc || !this.fixed[j + 1]) return false;
+    const ahead = Math.ceil((endD - j - 1) * REFINE);
+    if (ahead < 3 || endD - (j + 1 + ahead) < 4) return false;
+    let root: Node = leaf;
+    while (root.depth > j + 1 + ahead) root = root.parent!;
+    const w: number[] = [];
+    for (let n: Node | null = leaf; n && n.depth > root.depth; n = n.parent) w[n.depth - 1] = n.act;
+    this.warmActs = w;
+    root.warm = true;
+    this.refining = leaf;
+    this.refineBy = (root.depth - 1) * MACRO;
+    this.frontier = [root];
+    this.next = [];
+    this.cursor = 0;
+    this.adapt();
+    return true;
   }
 
   /** Ein Tick der Simulation: stepKart, dazu die Hindernisse und Dinge, die sonst der Host prüft. */
@@ -581,7 +635,7 @@ export class AutoPlanner {
     out.length = 0;
     if (!this.root) return out;
     const j = Math.floor(this.tick / MACRO);
-    const leaf = j + 1 <= this.calc ? this.bestLeaf() : this.choose(j);
+    const leaf = j + 1 <= this.calc ? this.bestLeaf() : (this.refining ?? this.choose(j));
     const chain: Node[] = [];
     for (let n: Node | null = leaf; n && n.depth > j; n = n.parent) chain.push(n);
     // (Das Festgelegte ist ein Teil davon – fehlt die Suche noch dahinter, gilt es allein.)
