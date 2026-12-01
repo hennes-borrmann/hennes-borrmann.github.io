@@ -23,7 +23,7 @@ import {
   type SnapshotThing,
 } from '../net/protocol';
 import { AI_MEDIUM, botCmd, botSpeed, newBrain, rubberBand, type BotBrain, type BotContext } from './ai';
-import { AutoPilot, autoPath } from './planner';
+import { AutoPilot, autoPath, obstacles } from './planner';
 import { SIZE_MASS, sizeClass, sizeScale } from './mechanics';
 import { EntityInterp, lerpState } from './interp';
 import {
@@ -65,6 +65,10 @@ import {
   ITEM_HOOK,
   ITEM_AUTO,
   ITEM_SUPER,
+  HAZARD_RADIUS,
+  OIL_RADIUS,
+  TIRE_RADIUS,
+  TOP_RADIUS,
   HOOK_ANCHOR,
   HOOK_LATCH,
   HOOK_REACH,
@@ -150,14 +154,11 @@ const BOX_RADIUS = 2.0;
 const BOX_RESPAWN_TICKS = 180;
 const ROULETTE_TICKS = 70;
 const TIRE_SPEED = 40;
-const TIRE_RADIUS = 0.8;
 const TIRE_LIFE_TICKS = 6 * 60;
 const TIRE_BOUNCES = 4;
-const OIL_RADIUS = 1.6;
 const OIL_LIFE_TICKS = 50 * 60;
 /** Brummkreisel: schneller als jedes Kart, damit er auch 100 m Vorsprung einholt. */
 const TOP_SPEED = 46;
-const TOP_RADIUS = 1.7;
 const TOP_LIFE_TICKS = 10 * 60;
 const SMOKE_RADIUS = 7.5;
 const SMOKE_LIFE_TICKS = 9 * 60;
@@ -234,7 +235,7 @@ const ROCKET_LAND_AHEAD = 4;
 const ROCKET_NO_TARGET = 150;
 /** Rakete: Trifft nur, wenn das Ziel bei der Landung so nah am Landepunkt ist (Meter). */
 const ROCKET_HIT_RANGE = 14;
-export const HAZARD_RADIUS = 1.5;
+export { HAZARD_RADIUS } from './sim';
 /** Höchstzahl gleichzeitiger Dinge je Art – hält die Snapshots klein. */
 const MAX_PER_KIND = 6;
 
@@ -466,7 +467,7 @@ export class HostGame implements GameView {
 
       if (k.local) {
         copyState(k.prev, k.state);
-        this.advance(k, k.state.auto > 0 ? this.autoInput(k, localCmd, canDrive, raceTime, AUTO_BUDGET_MS) : localCmd);
+        this.advance(k, k.state.auto > 0 ? this.autoInput(k, localCmd, canDrive, raceTime, this.autoBudgetMs) : localCmd);
         continue;
       }
 
@@ -1375,6 +1376,9 @@ export class HostGame implements GameView {
     else if (r !== HIT_NONE) this.fx(k, 'hit');
   }
 
+  /** Rechenzeit des Autopiloten für den eigenen Fahrer (ms je Tick; für Messläufe änderbar). */
+  autoBudgetMs = AUTO_BUDGET_MS;
+
   /** Name des Fahrers auf einem Platz (setzt die App aus der Lobby; ohne: keiner). */
   nameOf: (slot: number) => string = () => '';
 
@@ -1395,7 +1399,7 @@ export class HostGame implements GameView {
     for (const o of this.karts.values()) if (o !== k && !o.finished) others.push(o.state);
     const ctx: BotContext = { tick: this.tick, time: raceTime, place: k.place, smoke: false, boxes: this.boxTimers };
     const speed = this.env.speedFactor;
-    const cmd = k.autoPilot.cmd(k.state, others, canDrive, ctx, own, speed, { ms: budgetMs });
+    const cmd = k.autoPilot.cmd(k.state, others, canDrive, ctx, own, speed, { ms: budgetMs }, obstacles(this.thingList));
     this.env.canDrive = canDrive;
     this.env.time = raceTime;
     this.env.speedFactor = speed;

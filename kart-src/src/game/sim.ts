@@ -590,6 +590,12 @@ const HOOK_GLIDE_AHEAD = 60;
 const HOOK_STALLED = 12;
 const SHIELD_TICKS = 130;
 export const KART_RADIUS = 1.0;
+/** Rollreifen, Ölfleck, Brummkreisel: so groß sind sie für den Treffer (hostGame.ts; der Autopilot plant damit). */
+export const TIRE_RADIUS = 0.8;
+export const OIL_RADIUS = 1.6;
+export const TOP_RADIUS = 1.7;
+/** Pendelnde Hindernisse (Krabben, Kehrroboter …): so groß sind sie für den Treffer (dazu KART_RADIUS). */
+export const HAZARD_RADIUS = 1.5;
 
 /** Fallbeschleunigung – kräftiger als in echt, damit Sprünge knackig bleiben. */
 export const GRAVITY = 30;
