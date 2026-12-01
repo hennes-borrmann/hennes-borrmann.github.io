@@ -172,9 +172,11 @@ const GOLD_SHOVE = 5;
 const DRILL_WEIGHT_LAST = 12;
 /**
  * Autopilot: auf jedem Platz zu haben, je weiter hinten, desto häufiger – Gewicht von AUTO_WEIGHT[0] (Platz 1) linear bis
- * AUTO_WEIGHT[1] (letzter Platz); allein AUTO_WEIGHT[0]. Bei vier Fahrern etwa jede 30. Kiste vorn, jede 12. hinten.
+ * AUTO_WEIGHT[1] (letzter Platz); allein AUTO_WEIGHT[0]. Bei vier Fahrern etwa jede 30. Kiste vorn, jede 11. hinten.
  */
 const AUTO_WEIGHT = [3.5, 9.5];
+/** … seinen Anteil nimmt er den häufigen Items (Zisch, Rollreifen, Kurzschluss, Nebelkerze, Gleiter; Stellen in der Tabelle). */
+const AUTO_FROM = [0, 1, 5, 6, 10];
 /**
  * Enterhaken: Gewicht in der Auslosung je Platz (Stelle = Platz; ab Platz 4 das letzte). Am häufigsten für den Zweiten
  * (bei rund 117 insgesamt: gut jede siebte Kiste), dann für den Dritten (jede zehnte) und Vierten (jede vierzehnte); der
@@ -463,9 +465,10 @@ export class HostGame implements GameView {
         const cmd = botCmd(k.state, k.brain, others, canDrive, this.botCtx);
         this.env.canDrive = canDrive;
         this.env.speedFactor = botSpeed(k.brain, this.env.speedFactor);
-        // Mit Autopilot fährt auch die KI wie der Autopilot – im Tempo eines Menschen (ohne Gummiband und eigene Stärke).
+        // Mit Autopilot lenkt auch die KI wie der Autopilot – ihr Tempo bleibt, wie es ist (Stärke und Gummiband gelten
+        // weiter: der Autopilot macht nicht schneller). Für einen getrennten Mitspieler gilt das Tempo eines Menschen.
         if (k.state.auto > 0) {
-          this.env.speedFactor = 1;
+          if (!k.bot) this.env.speedFactor = 1;
           this.advance(k, this.autoInput(k, NEUTRAL, canDrive, raceTime));
         } else this.advance(k, cmd);
         if (!k.bot) {
@@ -808,8 +811,16 @@ export class HostGame implements GameView {
       const keep = Math.max(0, (plain - hook) / plain);
       for (const i of HOOK_FROM) table[i] *= keep;
     }
-    // Der Autopilot kommt obendrauf: auf jedem Platz, nach hinten häufiger.
-    table.push(count > 1 ? AUTO_WEIGHT[0] + ((AUTO_WEIGHT[1] - AUTO_WEIGHT[0]) * (place - 1)) / (count - 1) : AUTO_WEIGHT[0]);
+    // Der Autopilot: auf jedem Platz, nach hinten häufiger. Wie der Enterhaken macht er sich Platz, hier bei den häufigen
+    // Items – Rakete, Drache, Bohrer, Get Gold und die seltenen bleiben so häufig, wie sie waren.
+    const auto = count > 1 ? AUTO_WEIGHT[0] + ((AUTO_WEIGHT[1] - AUTO_WEIGHT[0]) * (place - 1)) / (count - 1) : AUTO_WEIGHT[0];
+    let common = 0;
+    for (const i of AUTO_FROM) common += table[i];
+    if (common > 0) {
+      const keep = Math.max(0, (common - auto) / common);
+      for (const i of AUTO_FROM) table[i] *= keep;
+    }
+    table.push(auto);
     // Die Rakete gibt es nur auf dem letzten Platz, und selten (etwa jede elfte Kiste) – unabhängig vom Drachen, der dort auch drin bleibt.
     const items = [ITEM_BOOST, ITEM_TIRE, ITEM_OIL, ITEM_TOP, ITEM_GUARD, ITEM_EMP, ITEM_SMOKE, ITEM_ROBOT, ITEM_KITE, ITEM_ROCKET, ITEM_WING, ITEM_GOLD, ITEM_DRILL, ITEM_GLUE, ITEM_HOOK, ITEM_AUTO];
     let total = 0;
