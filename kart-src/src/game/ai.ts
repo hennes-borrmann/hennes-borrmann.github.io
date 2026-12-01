@@ -1302,8 +1302,9 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
         press = b.holding > 25 && !air;
         break;
       case ITEM_ROBOT: {
-        // Ein kleiner Schub: auf gerader Strecke mit Bande zünden, wo der Satz sicher landet (laufen und springen dauern zusammen
-        // gut 50 m) – nicht vor einer Lücke, einer offenen Kante oder auf den Schienen. Wer gerade schleudert, wartet.
+        // Ein kleiner Schub: wo der Satz sicher landet (rollen und springen dauern zusammen gut 45 m) – der Satz zielt selbst
+        // auf die Strecke, mäßige Kurven sind also kein Hindernis, enge Kehren schon; nicht vor einer Lücke, einer offenen
+        // Kante oder auf den Schienen. Wer gerade schleudert, wartet.
         const rail = s.seg < t.total && (t.edge[s.seg] & EDGE_RAIL) !== 0;
         press =
           !air &&
@@ -1311,7 +1312,7 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
           s.robot === 0 &&
           b.holding > 40 &&
           v > 12 &&
-          maxCurvatureAhead(55) < 1 / 60 &&
+          maxCurvatureAhead(50) < 1 / 35 &&
           (edgesAhead(80) & (EDGE_GAP | EDGE_OPEN_L | EDGE_OPEN_R | EDGE_RAIL)) === 0;
         break;
       }

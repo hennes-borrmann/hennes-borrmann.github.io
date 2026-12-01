@@ -1871,6 +1871,8 @@ export class App {
       // Wie ein Kart auf diesem Bildschirm gezeigt wird: Maßstab, wie gold (0 … 1), sichtbar.
       look: (slot: number) => this.scene?.kartLook(slot) ?? null,
       tree: () => this.scene?.debugTree() ?? [],
+      // Standort der Kamera (Weltkoordinaten) – für Sichtprüfungen: Strahl von der Kamera zum eigenen Kart
+      camera: () => (this.scene ? this.scene.camera.position.toArray() : null),
       // Höhe des Geländes (wie berechnet und wie gezeichnet) an einer Stelle der Welt
       ground: (x: number, z: number) => this.scene?.debugGround(x, z) ?? null,
       // Strahlen durch die stehende Welt: je Strahl [x, y, z, dx, dy, dz, weit] der erste Treffer (für Prüfungen, dass nichts

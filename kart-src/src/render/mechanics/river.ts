@@ -42,6 +42,7 @@ import type { FxSink } from '../fxApi';
 import type { MechanicView } from '../mechanics';
 import { addSmoothNormals, outlineMaterial, rgb, toonMaterial } from '../toon';
 import { RIVER_WATER } from '../world';
+import { THEMES } from '../themes';
 import { boxT, cylT, face, type Xform } from './machineKit';
 
 // --- Farben ---------------------------------------------------------------------
@@ -1276,7 +1277,15 @@ export function buildRiver(track: Track, detail: boolean): MechanicView {
   {
     const g = water.build();
     const mat = toonMaterial({ vertexColors: true });
+    // Durchsichtig wie das Wasser der anderen Strecken (theme.clear): man sieht das Flussbett. Als erstes der
+    // durchsichtigen Dinge gezeichnet (Bugwellen, Streifen, Gischt liegen darüber, siehe world.ts clearWater).
+    const clear = THEMES[track.def.theme].clear;
+    if (clear !== undefined && clear < 1) {
+      mat.transparent = true;
+      mat.opacity = Math.min(1, clear + 0.2);
+    }
     const m = new THREE.Mesh(g, mat);
+    m.renderOrder = -1;
     m.name = 'wasser';
     group.add(m);
     disposables.push(g, mat);

@@ -534,7 +534,7 @@ export function buildDam(t: Track, detail: boolean, world: World): MechanicView 
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   disposables.push(tex);
-  const waterMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  const waterMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   const waterMesh = new THREE.Mesh(water.build(), waterMat);
   waterMesh.renderOrder = 2;
   group.add(waterMesh);

@@ -145,7 +145,7 @@ export interface SceneEvent {
     | 'use-rocket'
     /** Gleiter: Absprung (die Flügel gehen dann mit 'wings' auf). */
     | 'use-wing'
-    /** Roboter: das Kart verwandelt sich (Servos, Einrasten) / ein Fuß setzt auf / Satz nach vorn, im Sprung zurück. */
+    /** Kugel: das Kart rollt sich zusammen / sie landet und springt auf / Satz nach vorn. */
     | 'use-robot'
     | 'robot-step'
     | 'robot-jump'
@@ -410,7 +410,6 @@ interface KartView {
   /** Roboter: Ticks seit dem Auslösen im letzten Bild, dieselbe Zeit weich in Sekunden, zuletzt gesehene Schrittzahl. */
   robot: number;
   robotT: number;
-  robotSteps: number;
   /** Kleber: Restzeit im letzten Bild (Ticks); Pistole: Zeit seit dem Auslösen (weich, Sekunden); der Schuss ist raus / angekommen. */
   glue: number;
   gunT: number;
@@ -466,13 +465,6 @@ const DUST: number[] = SURFACES.map((s) => ({ sand: 0xe9d49a, dirt: 0xa07a54, gr
  * Ticks aus dem Spielstand (0 = aus) → weich laufende Sekunden für die Darstellung: Fremde Karts melden ihren Stand nur
  * stoßweise; dazwischen läuft die Zeit mit dem Bild weiter und wird sacht nachgezogen. Große Sprünge werden übernommen.
  */
-/** Roboter: wann (s nach dem Auslösen) Knie, Schultern und Fäuste einrasten und wie hoch über der Fahrbahn das ist (m). */
-const ROBOT_CLACKS: readonly (readonly [number, number])[] = [
-  [0.21, 0.8],
-  [0.29, 2.1],
-  [0.39, 1.8],
-];
-
 function followTicks(cur: number, ticks: number, dt: number): number {
   if (ticks <= 0) return 0;
   const want = ticks / 60;
@@ -752,7 +744,7 @@ export class RaceScene {
 
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(62, 1.6, 0.3, 4200);
+  readonly camera = new THREE.PerspectiveCamera(62, 1.6, 0.3, 4200);
   private world: World | null = null;
   private things: ThingVisuals | null = null;
   /** Verkehr, Geysire, Lava – was die Strecke an Mechanik hat (mechanics.ts). */
@@ -1219,7 +1211,6 @@ export class RaceScene {
       gold: 0,
       robot: 0,
       robotT: 0,
-      robotSteps: visual.robotSteps,
       glue: 0,
       gunT: 0,
       shotOut: false,
@@ -2550,20 +2541,18 @@ export class RaceScene {
           this.shake = Math.max(this.shake, 0.8);
         }
       }
-      // Roboter: Verwandlung beginnt (Klacken an den Gelenken), Satz nach vorn (Staub vom Absprung)
+      // Kugel: das Kart rollt sich zusammen (Funken an der Naht), Satz nach vorn (Staub vom Absprung), Landung (Hülle springt auf)
       if (e.robot > 0 && k.robot === 0) {
-        this.popAhead('ROBO-MODUS!', e, 'cool', 3.6);
+        this.popAhead('KUGEL!', e, 'cool', 3.6);
         this.burst(e.x, e.y + 0.5, e.z, 8, 4, 0xffe9a8, true, 0.16, 0.3, 3);
         k.visual.squash(0.6);
         this.emit('use-robot', k, local);
         if (local) this.shake = Math.max(this.shake, 0.12);
       }
-      if (e.robot > 0 && k.robot > 0) {
-        // Einrasten der Teile: kurze Funken an Knien, Schultern und Fäusten (Zeitpunkte und Höhen wie in kartModel.ts)
-        for (const [at, up] of ROBOT_CLACKS) {
-          const tick = Math.round(at * 60);
-          if (k.robot < tick && e.robot >= tick) this.burst(e.x, e.y + up, e.z, 5, 3, 0xffe9a8, true, 0.14, 0.2, 2);
-        }
+      if (e.robot === 0 && k.robot > 0) {
+        this.burst(e.x, e.y + 0.9, e.z, 10, 5, 0xffffff, true, 0.22, 0.35, 2.5);
+        k.visual.squash(0.5);
+        this.emit('robot-step', k, local);
       }
       if (e.robot >= ROBOT_LEAP_AT && k.robot < ROBOT_LEAP_AT && k.robot > 0) {
         this.popAhead('HOPP!', e, 'warm', 3.8);
@@ -2984,15 +2973,6 @@ export class RaceScene {
         if (twistK) this.twistTurn(e.x, e.z, e.seg);
       }
       k.visual.update(dt, pose);
-      // Roboter: jeder aufgesetzte Fuß wirbelt Staub auf und stampft.
-      if (k.visual.robotSteps !== k.robotSteps) {
-        k.robotSteps = k.visual.robotSteps;
-        root.updateMatrixWorld();
-        const f = root.localToWorld(this.v1.copy(k.visual.robotFoot));
-        this.burst(f.x, f.y + 0.1, f.z, 6, 3, 0xd9cfc0, false, 0.32, 0.3, 0.8);
-        this.emit('robot-step', k, local);
-        if (local) this.shake = Math.max(this.shake, 0.06);
-      }
 
       if (ground !== NO_GROUND && e.respawn === 0 && !flying && twistK) {
         // An der Fassade liegt der Schatten mit an der Wand: den Bodenpunkt und die Neigung mitdrehen.
@@ -3010,7 +2990,7 @@ export class RaceScene {
       }
 
       // (Wer schwebt, zieht weder Reifenspuren noch Staub.)
-      // (Als Roboter rennt es auf den Füßen – keine Reifenspuren.)
+      // (Als Kugel rollt es auf der Hülle – keine Reifenspuren.)
       this.trail(k, e, speed, air || twistK || k.hoverK > 0.5 || k.robotT > 0, pose.driftStage, dt);
 
       if (local) {
@@ -3755,7 +3735,7 @@ export class RaceScene {
   }
 
   /** Für Tests: wie ein Kart gerade gezeigt wird – Maßstab und wie gold (0 … 1). */
-  kartLook(slot: number): { scale: number; gold: number; visible: boolean; robot: number; steps: number; gun: number; glue: number; hook: [number, number] } | null {
+  kartLook(slot: number): { scale: number; gold: number; visible: boolean; robot: number; gun: number; glue: number; hook: [number, number] } | null {
     const k = this.karts.get(slot);
     if (!k) return null;
     return {
@@ -3764,7 +3744,6 @@ export class RaceScene {
       visible: k.visual.root.visible,
       // Roboter: wie weit verwandelt (0 … 1) und gezählte Schritte; Kleber: Pistole ausgeklappt (0 … 1), Kleckse (0 … 1)
       robot: k.visual.robotLook,
-      steps: k.visual.robotSteps,
       gun: k.visual.gunLook,
       glue: k.visual.glueLook,
       // Enterhaken: wie weit die rechte und die linke Hand an Haken und Leine sind (0 … 1)

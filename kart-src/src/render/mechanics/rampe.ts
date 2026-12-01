@@ -512,7 +512,10 @@ export function buildRampe(t: Track, detail: boolean, world: World): MechanicVie
       const outer = P(i, t.wh[i] * Math.sign(dx * rightX(t, i) + dz * rightZ(t, i)), -1.15);
       const inner = P(i, -t.wh[i] * Math.sign(dx * rightX(t, i) + dz * rightZ(t, i)), -1.15);
       const at = (rr: number, y: number): V3 => [TURM.x + dx * rr, y, TURM.z + dz * rr];
-      beam(fest, at(H, inner[1]), outer, 0.8, STAHL);
+      // Der Arm liegt ganz unter der geneigten Fahrbahn: waagrecht vom Turm zur Innenkante, dann unter der Fahrbahn
+      // entlang zur Außenkante. (Gerade vom Turm zur Außenkante stach er bei gut 28° Neigung mitten durch die Fahrbahn.)
+      beam(fest, at(H, inner[1]), inner, 0.8, STAHL);
+      beam(fest, inner, outer, 0.8, STAHL);
       beam(fest, at(H, inner[1] - 7), [(inner[0] + outer[0]) / 2, (inner[1] + outer[1]) / 2 - 0.4, (inner[2] + outer[2]) / 2], 0.6, STAHL_D);
     }
   }

@@ -1,7 +1,7 @@
 // Cockpit-Ansicht: der Blick aus dem Fahrersitz des eigenen Karts.
 //
 // Gezeichnet wird das echte eigene Kart (kartModel.ts) – Lenkrad, Arme, Haube, Vorderräder und alles, was Items daraus
-// machen (Roboter, Rakete, Flügel, Flasche, Bohrer), stimmt so von selbst mit dem Spiel überein. Die Kamera sitzt im Kopf
+// machen (Rakete, Flügel, Flasche, Bohrer), stimmt so von selbst mit dem Spiel überein. Die Kamera sitzt im Kopf
 // der Figur (der Kopf ist dafür ausgeblendet) und erbt seine Bewegungen gedämpft: Er federt nach, schaut in die Kurve,
 // wird beim Schub in den Sitz gedrückt.
 //
@@ -48,10 +48,6 @@ export const FP_TUNE = {
   fovBoost: 7,
   /** Querstellung: Anteil, um den der Blick der Nase des Karts folgt statt der Fahrtrichtung. */
   slipKeep: 0.3,
-  /** Roboter: so weit höher und nach vorn sitzt die Kamera (Meter), so viel steiler blickt sie abwärts (rad). */
-  robotUp: 0.45,
-  robotFwd: 0.35,
-  robotPitch: 0.25,
   /** Rakete: so weit entlang der Achse sitzt die Kamera (Meter). */
   rocketNose: 2.9,
   rocketSide: 0.8,
@@ -105,7 +101,6 @@ const _c = new THREE.Vector3();
 
 const Y_FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const _qa = new THREE.Quaternion();
-const _qc = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 
@@ -192,18 +187,11 @@ export class Cockpit {
     rig.head.getWorldQuaternion(_qb);
     rig.head.getWorldPosition(camera.position);
     camera.position.add(_v.set(eye[0], eye[1], eye[2]).applyQuaternion(_qb).multiplyScalar(rig.root.scale.y));
-    // Roboter: Die Figur sitzt obenauf, davor ragen Brust und Schultern (die aufgestellte Karosserie) auf – die Kamera
-    // rückt höher und über die Brust nach vorn und schaut von oben über den Mech.
-    const rob = rig.robotLook;
-    if (rob > 0.001) {
-      rig.root.getWorldQuaternion(_qc);
-      camera.position.add(_v.set(0, FP_TUNE.robotUp, FP_TUNE.robotFwd).applyQuaternion(_qc).multiplyScalar(rob * rig.root.scale.y));
-    }
     rig.chassis.getWorldQuaternion(_qa);
     _qa.slerp(_qb, FP_TUNE.head).multiply(Y_FLIP);
     camera.quaternion.copy(_qa);
     camera.up.set(0, 1, 0).applyQuaternion(_qa);
-    camera.rotateX(-FP_TUNE.pitch - FP_TUNE.robotPitch * rob);
+    camera.rotateX(-FP_TUNE.pitch);
     // Querstellung (Drift, Rutschen): Der Blick geht vor allem dorthin, wohin das Kart fährt, nur ein kleiner Teil in die
     // Richtung, in die seine Nase zeigt (FP_TUNE.slipKeep). Das Kart sieht man dann leicht schräg zur Kurve stehen.
     const slipWant = feel.level > 0 ? Math.max(-0.6, Math.min(0.6, feel.slip)) : 0;

@@ -661,6 +661,8 @@ export function buildCanopy(t: Track, detail: boolean, world: World): MechanicVi
     const geo = water.build();
     const mesh = new THREE.Mesh(geo, world.liquid(sheen));
     mesh.name = 'Teich und Wasserfall';
+    // (durchsichtig: als erstes der durchsichtigen Dinge, siehe world.ts clearWater)
+    mesh.renderOrder = -1;
     group.add(mesh);
     disposables.push(geo);
   }

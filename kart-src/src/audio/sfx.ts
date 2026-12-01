@@ -702,7 +702,7 @@ export class SfxPlayer {
         break;
       }
       case 'robot-step':
-        // Ein Fuß setzt auf: dumpfer Schlag mit braunem Rauschen, darüber ein kurzes Blechklappern.
+        // Die Kugel landet und springt auf: dumpfer Schlag mit braunem Rauschen, darüber ein kurzes Blechklappern.
         v.tone('sine', 115, 52, 0.11, 0.42)
           .noise(520, 160, 0.08, 0.3, { type: 'lowpass', brown: true, attack: 0.002 })
           .noise(2700, 1900, 0.03, 0.12, { q: 4, attack: 0.002 })

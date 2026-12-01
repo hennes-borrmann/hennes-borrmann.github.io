@@ -1043,10 +1043,10 @@ async function main() {
     const kiteCut = await kart(h6.page, 'authoritative(0)');
     check('Die Bremse kappt den Drachen', kiteCut.tow === 0 && kiteCut.respawn === 0, `noch ${kiteCut.tow} Ticks`);
 
-    // Roboter: Anna verwandelt sich (am Boden), rennt, springt ab und landet wieder als Kart – Ben sieht die Verwandlung.
+    // Kugel: Anna rollt sich zusammen (am Boden), macht einen Satz und landet wieder als Kart – Ben sieht die Kugel.
     // Jede Seite schreibt selbst mit (ohne Grafikkarte dauert jede Abfrage von außen lange).
     const recordRobot = () => {
-      window.__robot = { ticks: 0, legs: 0, steps: 0, air: false, done: false };
+      window.__robot = { ticks: 0, legs: 0, air: false, done: false };
       window.__robotTimer = setInterval(() => {
         const e = window.__kart.entities().find((x) => x.slot === 0);
         const look = window.__kart.look(0);
@@ -1054,8 +1054,7 @@ async function main() {
         if (!e || !look) return;
         r.ticks = Math.max(r.ticks, e.robot);
         r.legs = Math.max(r.legs, look.robot);
-        r.steps = Math.max(r.steps, look.steps);
-        if (e.robot > 54 && e.flags & 8) r.air = true;
+        if (e.robot > 30 && e.flags & 8) r.air = true;
         if (r.ticks > 0 && e.robot === 0) r.done = true;
       }, 16);
     };
@@ -1073,8 +1072,8 @@ async function main() {
       return window.__robot;
     })));
     const robotEnd = await kart(h6.page, 'authoritative(0)');
-    check('Roboter: Anna verwandelt sich, rennt und springt – auf beiden Bildschirmen zu sehen', robotStart.item === 0 && [robotH, robotC].every((r) => r.ticks > 54 && r.legs > 0.9 && r.air), `Host ${robotH.ticks} Ticks / Beine ${robotH.legs.toFixed(2)} / ${robotH.steps} Schritte, Ben ${robotC.ticks} Ticks / Beine ${robotC.legs.toFixed(2)} / ${robotC.steps} Schritte`);
-    check('Roboter: danach wieder ein Kart, ohne Absturz', robotH.done && robotEnd.robot === 0 && robotEnd.respawn === 0, `Roboter ${robotEnd.robot}, Abschnitt ${robotEnd.seg}`);
+    check('Kugel: Anna rollt sich zusammen und springt – auf beiden Bildschirmen zu sehen', robotStart.item === 0 && [robotH, robotC].every((r) => r.ticks > 30 && r.legs > 0.9 && r.air), `Host ${robotH.ticks} Ticks / Kugel ${robotH.legs.toFixed(2)}, Ben ${robotC.ticks} Ticks / Kugel ${robotC.legs.toFixed(2)}`);
+    check('Kugel: danach wieder ein Kart, ohne Absturz', robotH.done && robotEnd.robot === 0 && robotEnd.respawn === 0, `Roboter ${robotEnd.robot}, Abschnitt ${robotEnd.seg}`);
 
     // Kleber: Anna (vorn) schießt auf Ben direkt hinter ihr. Ben bekommt Kleber auf den Bildschirm (vier Sekunden), Anna nicht;
     // Ben sieht Annas Pistole ausklappen.

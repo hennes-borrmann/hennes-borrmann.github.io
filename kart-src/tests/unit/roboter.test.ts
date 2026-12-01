@@ -1,5 +1,6 @@
-// Roboter (ersetzt die Sprungfeder): Das Kart verwandelt sich in einen laufenden Roboter, der ein paar Schritte rennt, einen
-// Satz nach vorn macht und im Sprung wieder zum Kart wird – ein kleiner Schub (deutlich weniger als ein Zisch).
+// Kugel (Item ITEM_ROBOT, ersetzt den laufenden Roboter): Das Kart rollt sich zu einer Kugel zusammen, rollt kurz und macht
+// einen Satz – auf den Punkt der Strecke, über dem es landet, also auch aus einer Kurve heraus dahin, wo es weitergeht – und
+// landet wieder als Kart. Ein kleiner Schub (deutlich weniger als ein Zisch).
 // (sim.ts: ITEM_ROBOT, KartState.robot, ROBOT_*; ai.ts; protocol.ts.)
 
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -104,7 +105,7 @@ function drive(item: number, ticks: number, v = V_MAX, log?: (i: number, s: Kart
   return { way: along(s) - from, s };
 }
 
-describe('Roboter', () => {
+describe('Kugel (Roboter)', () => {
   beforeEach(() => {
     setTrack(0);
   });
@@ -130,6 +131,32 @@ describe('Roboter', () => {
     expect(peak).toBeGreaterThan(1.6);
     expect(leapSpeed).toBeGreaterThan(V_MAX + 6);
     console.log(`Roboter: Satz mit ${leapSpeed.toFixed(1)} m/s, ${peak.toFixed(2)} m hoch, ${(air.length / 60).toFixed(2)} s in der Luft, Landung nach ${((landed + 1) / 60).toFixed(2)} s`);
+  });
+
+  it('Satz vor einer Kurve: geht dahin, wo die Strecke weiterführt, und landet in Fahrtrichtung auf der Fahrbahn', () => {
+    useTrack(oval());
+    const t = TRACK;
+    // Ende der ersten Geraden (0, 300): danach die enge Kehre. Gezündet 12 m davor, gelenkt wird nicht.
+    projectOnTrack(t, 0, 300, 0);
+    const bend = proj.seg;
+    const s = gridState(0);
+    placeAt(s, bend - Math.round(12 / t.step), 0, V_MAX);
+    s.item = ITEM_ROBOT;
+    let landed = false;
+    let wasAir = false;
+    for (let i = 0; i < 120 && !landed; i++) {
+      stepKart(s, { steer: 0, buttons: BTN_GAS | (i === 0 ? 8 : 0) }, ENV);
+      const air = (s.flags & FLAG_AIR) !== 0;
+      if (wasAir && !air) landed = true;
+      wasAir = air;
+    }
+    expect(landed).toBe(true);
+    projectOnTrack(t, s.x, s.z, s.seg);
+    const off = Math.abs(Math.atan2(Math.sin(s.heading - trackHeading(t, proj.seg)), Math.cos(s.heading - trackHeading(t, proj.seg))));
+    console.log(`Kugel vor der Kehre: Landung ${proj.lat.toFixed(2)} m neben der Mitte, ${((off * 180) / Math.PI).toFixed(1)}° gegen die Strecke`);
+    expect(proj.seg).toBeGreaterThan(bend);
+    expect(Math.abs(proj.lat)).toBeLessThan(t.rh[proj.seg] - 0.5);
+    expect(off).toBeLessThan(0.3);
   });
 
   it('Zeitgewinn auf der Geraden: gut 0,3–0,5 s – deutlich weniger als ein Zisch', () => {
