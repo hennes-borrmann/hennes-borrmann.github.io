@@ -688,7 +688,8 @@ function macroCmd(a: number, from: number, k: number): Cmd {
 /**
  * Die beam besten Verläufe einer Stufe – von gleichartigen (gleiche Stelle, Höhe, Richtung, Tempo, Drift) nur der beste;
  * dazu immer der Verlauf, der seit dem zuletzt festgelegten Schritt (fixedDepth) nur noch wie der Profi fährt, der, der am
- * frühesten in die Fahrweise des Profis übergeht (ein Ausweg, wenn die anderen sich verrennen), und der des Warmstarts.
+ * frühesten in die Fahrweise des Profis übergeht (ein Ausweg, wenn die anderen sich verrennen), der des Warmstarts und
+ * der beste auf jeder Abzweigung.
  */
 function select(list: Node[], fixedDepth: number, beam: number): Node[] {
   list.sort((a, b) => b.score - a.score);
@@ -701,12 +702,18 @@ function select(list: Node[], fixedDepth: number, beam: number): Node[] {
   let pure: Node | null = null;
   let early: Node | null = null;
   let warm: Node | null = null;
+  // (Je Abzweigung der beste Verlauf darauf: Eine Abkürzung zahlt sich oft erst nach ein paar Sekunden aus – bei schmaler
+  // Suche fiele sie sonst heraus, bevor sich das zeigt.)
+  const branches: Node[] = [];
+  const t = TRACK;
   for (const n of list) {
     if (!pure && n.profiFrom <= fixedDepth) pure = n;
     if (!early || n.profiFrom < early.profiFrom) early = n;
     if (!warm && n.warm) warm = n;
+    const b = n.s.seg < t.total ? t.branchOf[n.s.seg] : -1;
+    if (b >= 0 && n.falls <= list[0].falls && !branches.some((x) => t.branchOf[x.s.seg] === b)) branches.push(n);
   }
-  for (const n of [pure, early, warm]) {
+  for (const n of [pure, early, warm, ...branches]) {
     if (!n || out.includes(n)) continue;
     out.push(n);
     seen.add(key(n));
