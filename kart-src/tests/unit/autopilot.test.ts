@@ -1,8 +1,9 @@
-// Autopilot (Item): Zehn Sekunden fährt der Computer für den Fahrer. Beim Einschalten plant er (planner.ts) mit der
-// Spielphysik die Eingaben, mit denen das Kart am Ende am weitesten vorn ist; als Rückgrat dient der Profi mit den
-// Autopilot-Regeln (ai.ts: newAutoBrain – überholt mit Abstand, driftet auf breiten Geraden). Schneller als das Kart
-// fahren kann, wird es nicht; Items setzt er nicht ein. (sim.ts: ITEM_AUTO, KartState.auto; hostGame.ts/clientGame.ts:
-// wer die Eingaben rechnet; protocol.ts.)
+// Autopilot (Item): Zehn Sekunden (Super-Autopilot: eine Minute) fährt der Computer für den Fahrer. Er plant laufend
+// (planner.ts) mit der Spielphysik die Eingaben, mit denen das Kart am weitesten vorn ist – zehn Sekunden voraus, samt
+// pendelnder Hindernisse und der anderen Karts; als Rückgrat dient der Profi mit den Autopilot-Regeln (ai.ts:
+// newAutoBrain – überholt mit Abstand, driftet auf breiten Geraden). Schneller als das Kart fahren kann, wird es nicht;
+// Items setzt er nicht ein. (sim.ts: ITEM_AUTO, KartState.auto; hostGame.ts/clientGame.ts: wer die Eingaben rechnet;
+// protocol.ts.)
 
 import { afterAll, describe, expect, it } from 'vitest';
 import { AI_PRO, botCmd, newAutoBrain, newBrain, type BotBrain } from '../../src/game/ai';
@@ -17,6 +18,9 @@ import {
   BTN_GAS,
   BTN_ITEM,
   EV_FALL,
+  EV_WALL,
+  HAZARD_RADIUS,
+  KART_RADIUS,
   ITEM_AUTO,
   ITEM_BOOST,
   ITEM_COUNT,
@@ -26,11 +30,28 @@ import {
   copyState,
   forwardSpeed,
   gridState,
+  hitKart,
   newState,
   stepKart,
   type KartState,
 } from '../../src/game/sim';
-import { TRACK, TRACK_COUNT, addProgress, buildTrack, progDelta, proj, projectOnTrack, rightX, rightZ, setTrack, trackHeading, useTrack, type Track } from '../../src/game/track';
+import {
+  TRACK,
+  TRACK_COUNT,
+  addProgress,
+  buildTrack,
+  hazardLat,
+  progDelta,
+  proj,
+  projectOnTrack,
+  rightX,
+  rightZ,
+  setTrack,
+  trackHeading,
+  useTrack,
+  walk,
+  type Track,
+} from '../../src/game/track';
 import { HostGame, isTester } from '../../src/game/hostGame';
 import { RACE_RUNNING, decodeSnapshot, encodeSnapshot } from '../../src/net/protocol';
 
@@ -94,23 +115,46 @@ function starts(count: number): { s: KartState; time: number }[] {
   return out;
 }
 
+/** Ein Tick wie auf dem Host: stepKart, dazu die pendelnden Hindernisse (hostGame: stepItems). true = getroffen. */
+function hostStep(s: KartState, c: { steer: number; buttons: number }, time: number, tick: number): { ev: number; hit: boolean } {
+  const ev = stepKart(s, c, { canDrive: true, speedFactor: 1, time });
+  const t = TRACK;
+  let hit = false;
+  for (const h of t.hazards) {
+    const lat = hazardLat(h, tick);
+    const hy = t.py[h.seg] + lat * t.bank[h.seg];
+    if (Math.abs(s.y - hy) > 1.6) continue;
+    if (Math.hypot(s.x - t.px[h.seg] - rightX(t, h.seg) * lat, s.z - t.pz[h.seg] - rightZ(t, h.seg) * lat) < HAZARD_RADIUS + KART_RADIUS && hitKart(s) !== 0) hit = true;
+  }
+  return { ev, hit };
+}
+
 /** Zehn Sekunden Autopilot ab diesem Stand: mit dem Planer (budget Schritte je Tick) oder nur mit dem Profi-Gehirn. */
-function tenSeconds(from: { s: KartState; time: number }, budget: number): { meters: number; falls: number; plans: number } {
+function tenSeconds(
+  from: { s: KartState; time: number },
+  budget: number,
+): { meters: number; falls: number; plans: number; turbos: number; walls: number } {
   const s = copyState(newState(), from.s);
   s.auto = AUTO_TICKS;
   const pilot = new AutoPilot(0);
   const brain = newAutoBrain(0);
   let prog = 0;
   let falls = 0;
+  let turbos = 0;
+  let walls = 0;
   for (let k = 0; k < AUTO_TICKS; k++) {
     const time = from.time + k;
     const ctx = { tick: time, time, place: 1, smoke: false };
     const c = budget > 0 ? pilot.cmd(s, [], true, ctx, NEUTRAL, 1, { steps: budget }) : botCmd(s, brain, [], true, ctx);
     const before = s.seg;
-    if (stepKart(s, c, { canDrive: true, speedFactor: 1, time }) & EV_FALL) falls++;
+    const charge = s.driftCharge;
+    const { ev } = hostStep(s, c, time, time);
+    if (ev & EV_FALL) falls++;
+    if (ev & EV_WALL) walls++;
+    if (charge > 0 && s.driftDir === 0 && s.boost > 0) turbos++;
     prog = addProgress(TRACK, prog, before, s.seg);
   }
-  return { meters: prog * TRACK.step, falls, plans: pilot.planner.stats.plans };
+  return { meters: prog * TRACK.step, falls, plans: pilot.planner.stats.plans, turbos, walls };
 }
 
 describe('Autopilot', () => {
@@ -202,10 +246,11 @@ describe('Autopilot', () => {
     }
   });
 
-  it('Planer auf allen Strecken: 3 + 10 Sekunden ohne Sturz, nie spürbar langsamer als der Profi, im Schnitt deutlich weiter', { timeout: 600000 }, () => {
+  it('Planer auf allen Strecken: 3 + 10 Sekunden ohne Sturz, nie spürbar langsamer als der Profi, im Schnitt deutlich weiter, viele Mini-Turbos, kaum Wand', { timeout: 600000 }, () => {
     const rows: string[] = [];
     let gain = 0;
     let n = 0;
+    const sum = { turbos: 0, proTurbos: 0, walls: 0, proWalls: 0 };
     for (let ti = 0; ti < TRACK_COUNT; ti++) {
       setTrack(ti);
       const cells: string[] = [];
@@ -218,11 +263,21 @@ describe('Autopilot', () => {
         expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters - 4);
         gain += plan.meters - pro.meters;
         n++;
+        sum.turbos += plan.turbos;
+        sum.proTurbos += pro.turbos;
+        sum.walls += plan.walls;
+        sum.proWalls += pro.walls;
       }
       rows.push(`${TRACK.def.name.padEnd(20)} ${cells.join('  ')}`);
     }
-    console.log(`Planer gegen Profi, je 13 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter`);
-    expect(gain / n).toBeGreaterThan(8);
+    console.log(
+      `Planer gegen Profi, je 13 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter · Mini-Turbos ${sum.turbos} (Profi ${sum.proTurbos}) · Wand-Ticks ${sum.walls} (Profi ${sum.proWalls})`,
+    );
+    expect(gain / n).toBeGreaterThan(12);
+    // In langen Kurven reiht er Mini-Turbos aneinander (Drift kurz lösen, gleich wieder ansetzen) – viel öfter als der Profi.
+    expect(sum.turbos).toBeGreaterThan(sum.proTurbos * 2);
+    // Und nicht auf Kosten der Bande.
+    expect(sum.walls).toBeLessThanOrEqual(sum.proWalls + n / 4);
   });
 
   it('Planer: in der Rechenphase fährt der Profi und die Bahn wächst nach vorn; danach steht der ganze Plan', () => {
@@ -316,6 +371,71 @@ describe('Autopilot', () => {
     expect([snap.karts[0].state.auto, snap.karts[0].state.item, snap.karts[0].state.nextItem]).toEqual([437, ITEM_AUTO, ITEM_AUTO]);
   });
 
+  it('Planer weicht pendelnden Hindernissen aus (Krabbe, Container, Gondel …) – zu jedem Zeitpunkt der Pendelbewegung', { timeout: 300000 }, () => {
+    const rows: string[] = [];
+    let hits = 0;
+    let proHits = 0;
+    for (let ti = 0; ti < TRACK_COUNT; ti++) {
+      setTrack(ti);
+      const t = TRACK;
+      const h = t.hazards[0];
+      if (!h) continue;
+      // Anfahrt aus gut 200 m – nach den drei Sekunden Rechenphase fährt der Plan; drei Phasen der Pendelbewegung.
+      const at = walk(t, h.seg, -Math.round(200 / t.step));
+      const cells: string[] = [];
+      for (let phase = 0; phase < 3; phase++) {
+        const t0 = 5000 + Math.round((phase * h.period) / 3);
+        const run = (plan: boolean): number => {
+          const s = gridState(0);
+          placeAt(s, at, 0, 24);
+          s.auto = AUTO_TICKS;
+          const pilot = new AutoPilot(0);
+          const brain = newAutoBrain(0);
+          let n = 0;
+          for (let k = 0; k < 600; k++) {
+            const tick = t0 + k;
+            const ctx = { tick, time: tick, place: 1, smoke: false };
+            const c = plan ? pilot.cmd(s, [], true, ctx, NEUTRAL, 1, { steps: 1200 }) : botCmd(s, brain, [], true, ctx);
+            if (hostStep(s, c, tick, tick).hit) n++;
+          }
+          return n;
+        };
+        const plan = run(true);
+        const pro = run(false);
+        hits += plan;
+        proHits += pro;
+        cells.push(`${plan}/${pro}`);
+      }
+      rows.push(`${t.def.name}: ${cells.join(' ')}`);
+    }
+    console.log(`Treffer durch Hindernisse (Planer/Profi): ${rows.join(' · ')}`);
+    expect(hits).toBe(0);
+  });
+
+  it('Planer überholt einen langsamen Fahrer auf seiner Linie, ohne ihn zu berühren', { timeout: 120000 }, () => {
+    useTrack(longOval());
+    for (const lat of [0, -3, 3]) {
+      const s = gridState(0);
+      placeAt(s, 10, 0, V_MAX);
+      s.auto = AUTO_TICKS;
+      const o = gridState(1);
+      placeAt(o, 120, lat, 12);
+      const pilot = new AutoPilot(0);
+      let closest = Infinity;
+      for (let tick = 0; tick < 600; tick++) {
+        projectOnTrack(TRACK, o.x, o.z, o.seg);
+        const keep = Math.round(Math.max(-1, Math.min(1, (lat - proj.lat) * 0.3)) * 127);
+        stepKart(o, { steer: keep, buttons: forwardSpeed(o) < 12 ? BTN_GAS : 0 }, ENV);
+        const c = pilot.cmd(s, [o], true, { tick, time: tick, place: 2, smoke: false }, NEUTRAL, 1, { steps: 1200 });
+        stepKart(s, c, ENV);
+        closest = Math.min(closest, Math.hypot(s.x - o.x, s.z - o.z));
+      }
+      console.log(`Planer überholt (langsamer Fahrer bei ${lat} m): geringster Abstand ${closest.toFixed(2)} m`);
+      expect(closest).toBeGreaterThan(2.1);
+      expect(progDelta(TRACK, o.seg, s.seg)).toBeGreaterThan(20);
+    }
+  });
+
   it('Verteilung: auf jedem Platz zu haben, nach hinten häufiger', () => {
     setTrack(0);
     const host = new HostGame(0);
@@ -334,7 +454,7 @@ describe('Autopilot', () => {
     expect(s[3]).toBeLessThan(0.14);
   });
 
-  it('Super-Autopilot: 3 s Weg berechnen + 60 s Plan; geplant in verketteten Stücken, ohne Sturz, mindestens so weit wie der Profi', { timeout: 300000 }, () => {
+  it('Super-Autopilot: 3 s Weg berechnen + 60 s Plan; rollend geplant, ohne Sturz (auch im Gleitflug der Talsperre), weiter als der Profi', { timeout: 300000 }, () => {
     expect(SUPER_TICKS).toBe(180 + 3600);
     const s0 = gridState(0);
     s0.item = ITEM_SUPER;
@@ -356,7 +476,7 @@ describe('Autopilot', () => {
           const ctx = { tick: time, time, place: 1, smoke: false };
           const c = plan ? pilot.cmd(s, [], true, ctx, NEUTRAL, 1, { steps: 1200 }) : botCmd(s, brain, [], true, ctx);
           const before = s.seg;
-          if (stepKart(s, c, { canDrive: true, speedFactor: 1, time }) & EV_FALL) falls++;
+          if (hostStep(s, c, time, time).ev & EV_FALL) falls++;
           prog = addProgress(TRACK, prog, before, s.seg);
         }
         return { meters: prog * TRACK.step, falls, plans: pilot.planner.stats.plans };
@@ -365,7 +485,7 @@ describe('Autopilot', () => {
       const plan = run(true);
       rows.push(`${TRACK.def.name}: Planer ${plan.meters.toFixed(0)} m, Profi ${pro.meters.toFixed(0)} m`);
       expect(plan.falls, TRACK.def.name).toBe(0);
-      expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters - 4);
+      expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters + 50);
     }
     console.log(`Super-Autopilot, 63 s: ${rows.join(' · ')}`);
   });
