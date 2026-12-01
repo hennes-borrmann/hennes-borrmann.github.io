@@ -1,79 +1,150 @@
-// Autopilot-Planer: Beim Einschalten sucht er die Eingabefolge, mit der das Kart am Ende der Autopilot-Zeit am weitesten
-// vorn ist – mit derselben Physik, mit der das Spiel rechnet (stepKart), also auch mit Drift-Turbos, Boost-Feldern,
-// Steilkurven, Schienen, Abkürzungen und allem, was die Streckenmechanik zur Rennzeit gerade tut.
+// Autopilot-Planer: Er sucht laufend die Eingabefolge, mit der das Kart in zehn Sekunden am weitesten vorn ist – mit
+// derselben Physik, mit der das Spiel rechnet (stepKart), also auch mit Drift-Turbos, Boost-Feldern, Steilkurven, Schienen,
+// Abkürzungen und allem, was die Streckenmechanik zur Rennzeit gerade tut. Dazu rechnet er nach, was sonst nur der Host
+// entscheidet: pendelnde Hindernisse (Krabben, Kehrroboter …), Ölflecken, Rollreifen und Brummkreisel auf der Strecke
+// (wer hineinfährt, dreht sich – wie im Spiel), und die anderen Karts (deren Weg wird vorausgeschätzt; zu nah kostet).
 //
-// Verfahren: Strahlsuche (beam search) in Schritten von MACRO Ticks. Von jedem der besten PLAN.beam Verläufe aus werden alle
-// Steuerungen aus ACTIONS (lenken in fünf Stufen, driften eng/weit nach links/rechts, bremsen) und die Wahl des Profis
-// (ai.ts) MACRO Ticks weit simuliert; behalten werden die PLAN.beam besten Fortsetzungen (gleichartige nur einmal). Bewertet
-// wird der Fortschritt auf der Strecke, dazu die Geschwindigkeit am Ende (wer schnell ankommt, ist gleich noch weiter),
-// abgezogen werden Stürze, Wandkontakte, Dreher, zu große Nähe zu anderen Karts (deren Weg voraus wird geschätzt) und
-// Lenkungs-Gezappel.
+// Verfahren: Strahlsuche (beam search) in Schritten von MACRO Ticks. Von jedem der besten Verläufe aus werden alle
+// Steuerungen aus ACTIONS (lenken in fünf Stufen; driften eng/weit nach links/rechts; den Drift kurz lösen – Mini-Turbo –
+// und sofort neu ansetzen; bremsen) und die Wahl des Profis (ai.ts) MACRO Ticks weit simuliert; behalten werden die besten
+// Fortsetzungen (gleichartige nur einmal). Bewertet wird der Fortschritt auf der Strecke, dazu die Geschwindigkeit am Ende,
+// abgezogen werden Stürze, Wandkontakte (teuer), Dreher, zu große Nähe zu anderen Karts, ein Tempo, das zu den Kurven voraus
+// nicht passt, und Lenkungs-Gezappel.
 //
-// Rechenzeit: Die Suche läuft in kleinen Scheiben (budget je Aufruf, im Spiel Millisekunden je Tick) und ist um ein
-// Vielfaches schneller als die Fahrt – nach ein bis zwei Sekunden steht der ganze Plan. Bis dahin fährt er den Verlauf
-// des Profis (der immer in der Suche bleibt), danach den besten; mit jedem Schritt wird festgelegt, was gefahren ist (alle
-// Verläufe, die davon abweichen, fallen weg). So wird er nie schlechter als der Profi und legt sich auf eine Abweichung
-// erst fest, wenn er weiß, wie sie bis zum Ende ausgeht. Weicht das Kart vom Plan ab (Rempler, Treffer, Korrektur durch
-// den Host), plant er vom jetzigen Stand neu.
+// Rollend: Die Suche schaut immer WINDOW Schritte (zehn Sekunden) voraus und rechnet während der Fahrt weiter – jeder
+// Schritt, der gefahren wird, ist mit voller Vorausschau entschieden. In der Rechenphase fährt der Profi (dessen Fahrt sich
+// genau vorhersagen lässt), danach der beste Verlauf; auf eine Abweichung vom Profi-Verlauf legt er sich erst fest, wenn
+// die Suche mindestens LOOK Schritte weiter ist. Der Profi-Verlauf bleibt immer in der Suche – so wird der Plan nie
+// schlechter als er. Jeden Tick vergleicht er das Kart mit dem, was der Plan erwartet; weicht es ab (Rempler, Treffer,
+// Korrektur durch den Host), plant er vom jetzigen Stand neu.
 //
-// Gerechnet wird auf dem Gerät, das die Eingaben schickt (siehe autoCmd in ai.ts) – die Eingaben selbst gehen wie jede
-// andere an den Host, der Plan bleibt also für alle gleich, auch wenn er auf einem schnelleren Gerät gründlicher ist.
+// Rechenzeit: in kleinen Scheiben (budget je Aufruf, im Spiel Millisekunden je Tick); die Breite der Suche passt sich der
+// gemessenen Rechenleistung an. Gerechnet wird auf dem Gerät, das die Eingaben schickt – sie gehen wie jede andere an den
+// Host, der Plan bleibt also für alle gleich, auch wenn er auf einem schnelleren Gerät gründlicher ist.
 
 import { botCmd, newAutoBrain, type BotBrain, type BotContext } from './ai';
-import { AUTO_CALC_TICKS, AUTO_PLAN_TICKS, BTN_BRAKE, BTN_DRIFT, BTN_GAS, BTN_ITEM, CHARACTERS, EV_FALL, EV_WALL, autoCalcLeft, bankGrip, copyState, forwardSpeed, newState, stepKart, type Cmd, type KartState, type StepEnv } from './sim';
+import {
+  BTN_BRAKE,
+  BTN_DRIFT,
+  BTN_GAS,
+  BTN_ITEM,
+  CHARACTERS,
+  EV_FALL,
+  EV_WALL,
+  HAZARD_RADIUS,
+  KART_RADIUS,
+  OIL_RADIUS,
+  TIRE_RADIUS,
+  TOP_RADIUS,
+  autoCalcLeft,
+  bankGrip,
+  copyState,
+  forwardSpeed,
+  hitKart,
+  newState,
+  stepKart,
+  type Cmd,
+  type KartState,
+  type StepEnv,
+} from './sim';
+import { GLIDE_SINK } from './mechanics';
 import { SURFACES } from './surface';
-import { TRACK, addProgress, curvSeen, proj, projectOnTrack, rightX, rightZ, walk } from './track';
+import { EDGE_GLIDE, TRACK, addProgress, curvSeen, hazardLat, proj, projectOnTrack, rightX, rightZ, walk, type Track } from './track';
+import { THING_OIL, THING_TIRE, THING_TOP } from '../net/protocol';
 
 /** Länge eines Suchschritts (Ticks): so oft darf die Steuerung wechseln. */
 const MACRO = 10;
+/** So weit schaut die Suche voraus (Schritte: zehn Sekunden). */
+const WINDOW = 60;
+/** Auf eine Abweichung vom Profi legt er sich erst fest, wenn die Suche so viele Schritte weiter ist (fünf Sekunden). */
+const LOOK = 30;
+/** Fehlen der Suche so viele Schritte Vorausschau (nach einem Neustart), rechnet sie doppelt so schnell nach vorn. */
+const CATCH_UP = 20;
+/** So viele Schritte fährt beim (Neu-)Start sofort der Profi, während dahinter gesucht wird. */
+const LEAD = 2;
 /**
- * So viele Verläufe werden je Stufe behalten: anfangs beam, danach so viele, wie das Gerät bis zum Ende der Rechenphase
- * schafft (gemessen an den bisher geschafften Schritten je Tick) – zwischen min und max. Ein schneller Rechner sucht
- * breiter, ein langsames Tablet schmaler, beide sind zum Ende der drei Sekunden fertig.
+ * Breite der Suche: anfangs beam; danach so viel, wie das Gerät schafft (gemessen an den Schritten je Tick, wenn die Suche
+ * an die Grenze ihrer Rechenzeit kommt) – zwischen min und max. rate: geschätzte Schritte je Tick, solange nichts gemessen ist.
  */
-export const PLAN = { beam: 32, min: 8, max: 48 };
+export const PLAN = { beam: 32, min: 6, max: 64, rate: 1200 };
 /** Kosten eines Verlaufs je Stufe in Schritten (ACTIONS je MACRO Ticks, dazu der Profi mit seiner Vorausschau). */
-const NODE_COST = 150;
+const NODE_COST = 190;
 /** Über so viele Ticks wird die Lenkung zu Beginn eines Schritts übergeblendet (weich, nie ruckartig). */
 const BLEND = 4;
-/** Steuerungen: Lenkung (−1 … 1, rechts positiv) und Tasten. */
-const ACTIONS: readonly (readonly [number, number])[] = [
-  [-1, BTN_GAS],
-  [-0.5, BTN_GAS],
-  [0, BTN_GAS],
-  [0.5, BTN_GAS],
-  [1, BTN_GAS],
-  [-1, BTN_GAS | BTN_DRIFT],
-  [-0.35, BTN_GAS | BTN_DRIFT],
-  [0.35, BTN_GAS | BTN_DRIFT],
-  [1, BTN_GAS | BTN_DRIFT],
-  [0, BTN_BRAKE],
+/**
+ * Steuerungen: Lenkung (−1 … 1, rechts positiv), Tasten – und ob der Drift im ersten Tick kurz gelöst wird (der Mini-Turbo
+ * zündet, im nächsten Tick setzt ein neuer Drift an: so reiht er in langen Kurven Turbo an Turbo).
+ */
+const ACTIONS: readonly (readonly [number, number, boolean])[] = [
+  [-1, BTN_GAS, false],
+  [-0.5, BTN_GAS, false],
+  [0, BTN_GAS, false],
+  [0.5, BTN_GAS, false],
+  [1, BTN_GAS, false],
+  [-1, BTN_GAS | BTN_DRIFT, false],
+  [-0.35, BTN_GAS | BTN_DRIFT, false],
+  [0.35, BTN_GAS | BTN_DRIFT, false],
+  [1, BTN_GAS | BTN_DRIFT, false],
+  [-1, BTN_GAS | BTN_DRIFT, true],
+  [1, BTN_GAS | BTN_DRIFT, true],
+  [0, BTN_BRAKE, false],
 ];
 /** Steuerung „wie der Profi“ (eigener Eintrag nach ACTIONS). */
 const PROFI = ACTIONS.length;
 
 // Bewertung (Meter Fortschritt gleichwertig)
 const W_SPEED = 0.35;
-const W_WALL = 1.5;
-const W_SPIN = 30;
+const W_WALL = 8;
+const W_SPIN = 40;
 const W_FALL = 600;
-const W_NEAR = 25;
+const W_NEAR = 15;
 const W_STEER = 0.15;
 /**
  * Vorausschau: Wer schneller ist, als die Kurven voraus erlauben (Kurventempo plus Bremsweg dorthin, wie beim Profi
- * gerechnet), bekommt je (m/s)² zu viel W_OVER abgezogen – sonst blieben nur Verläufe übrig, die kurzfristig vorn liegen
- * und in der nächsten Kurve verlieren. Kurvengriff: A_LAT (wie sim.ts) mal CORNER (im Drift geht etwas mehr).
+ * gerechnet), bekommt je (m/s)² zu viel W_OVER abgezogen. Kurvengriff: A_LAT (wie sim.ts) mal CORNER (im Drift etwas mehr).
  */
 const W_OVER = 1.2;
 const A_LAT = 31;
 const CORNER = 1.25;
 const DECEL = 34;
-/** So nah (Mitte zu Mitte, m) an einem anderen Kart kostet es W_NEAR. */
+/**
+ * Gleitflug: Je Meter, der beim Sinken ohne Aufwind bis zur Landung fehlen würde, W_GLIDE abziehen – und je Meter zu nah
+ * am Rand des Flugkorridors (ab GLIDE_MARGIN innerhalb). Sonst sähe die Suche die Höhe nicht: Wer den Aufwind auslässt,
+ * ist eine Weile schneller und merkt erst an der Landekante, dass er nicht mehr hinaufkommt.
+ */
+const W_GLIDE = 30;
+const GLIDE_MARGIN = 1.5;
+/** So nah (Mitte zu Mitte, m) an einem anderen Kart kostet es W_NEAR (zweimal je Schritt geprüft). */
 const NEAR = 2.4;
-/** So viele Schritte fährt zu Beginn (und wenn die Suche zurückliegt) der Profi, während dahinter gesucht wird. */
-const LEAD = 2;
-/** Ab so viel Abweichung vom Plan (m) wird neu geplant. */
-const DRIFT_OFF = 0.35;
+/** Ab so viel Abweichung vom Erwarteten (m bzw. m/s) wird neu geplant. */
+const OFF_POS = 0.25;
+const OFF_V = 1;
+/** Alle so viele Ticks wird nachgesehen, wo die anderen Karts und die Dinge auf der Strecke gerade sind. */
+const OBSERVE = 30;
+
+/** Ein Ding auf der Strecke, in das man nicht hineinfahren will (Ölfleck, Rollreifen, Brummkreisel). */
+export interface Obstacle {
+  x: number;
+  y: number;
+  z: number;
+  /** Tempo (m/s; Ölflecken liegen still). */
+  vx: number;
+  vz: number;
+  /** Treffer, wenn so nah (m, waagrecht) und höchstens reach (m) darüber oder darunter. */
+  r: number;
+  reach: number;
+}
+
+/** Die Dinge auf der Strecke (Host-Liste oder Spielstand) als Hindernisse für den Planer – wie hostGame sie prüft. */
+export function obstacles(list: readonly { kind: number; x: number; y: number; z: number; vx: number; vz: number }[]): Obstacle[] {
+  const out: Obstacle[] = [];
+  for (const th of list) {
+    if (th.kind === THING_OIL) out.push({ x: th.x, y: th.y, z: th.z, vx: 0, vz: 0, r: OIL_RADIUS, reach: 0.6 });
+    else if (th.kind === THING_TIRE) out.push({ x: th.x, y: th.y - 0.6, z: th.z, vx: th.vx, vz: th.vz, r: KART_RADIUS + TIRE_RADIUS, reach: 1.5 });
+    else if (th.kind === THING_TOP) out.push({ x: th.x, y: th.y - 0.6, z: th.z, vx: th.vx, vz: th.vz, r: TOP_RADIUS, reach: 2 });
+  }
+  return out;
+}
 
 interface Node {
   s: KartState;
@@ -98,6 +169,8 @@ interface Node {
    * fährt, bleibt immer in der Suche – so wird der Plan nie schlechter als der Profi.
    */
   profiFrom: number;
+  /** Stürze bis hierher. */
+  falls: number;
 }
 
 /** Wie viel Suche ein Aufruf machen darf: Millisekunden (im Spiel) oder Zahl der simulierten Schritte (Tests – wiederholbar). */
@@ -113,41 +186,52 @@ export class AutoPlanner {
   private frontier: Node[] = [];
   private next: Node[] = [];
   private cursor = 0;
-  /** Ticks seit dem Start des Plans; Rennzeit beim Start; so viele Ticks soll er reichen; Tempo-Faktor des Karts. */
+  /** Ticks seit dem Start des Plans; Rennzeit und Host-Tick beim Start; so viele Ticks hält der Autopilot; Tempo-Faktor. */
   private tick = 0;
   private time0 = 0;
-  private horizon = 0;
+  private hostTick0 = 0;
+  private end = 0;
   private speed = 1;
   /** Bis zu dieser Stufe fährt der Profi (Rechenphase): dort wird nichts anderes gesucht. */
   private calc = LEAD;
-  /** Breite der Suche für die nächste Stufe und die seit dem Start geschafften Schritte. */
+  /** Breite der Suche für die nächste Stufe; geschätzte Rechenleistung (Schritte je Tick, über Neustarts hinweg). */
   private beam = PLAN.beam;
-  private done = 0;
-  /** Wo die anderen Karts voraussichtlich sind – je Stufe in der Mitte des Schritts. */
-  private others: KartState[][] = [];
+  private rate = PLAN.rate;
+  /** Was der Plan für jetzt erwartet (jeden Tick mitgerechnet, mit genau den Eingaben, die gefahren werden). */
+  private readonly expect = newState();
+  /** Die anderen Karts zuletzt (Spur, Tempo, wann gesehen) und ihre vorausgeschätzten Orte je Planticks. */
+  private lanes: { seg: number; lat: number; v: number; y: number }[] = [];
+  private lanesAt = 0;
+  private readonly othersCache = new Map<number, KartState[]>();
+  /** Ölflecken, Rollreifen, Brummkreisel (wann gesehen). */
+  private obs: Obstacle[] = [];
+  private obsAt = 0;
   private readonly env: StepEnv = { canDrive: true, speedFactor: 1, time: 0 };
   private readonly brainTpl: BotBrain;
   /** Für Tests und Anzeige: so oft wurde (neu) geplant, so viele Schritte simuliert, Stand der Suche. */
-  readonly stats = { plans: 0, steps: 0, depth: 0, done: false, best: 0 };
+  readonly stats = { plans: 0, restarts: 0, steps: 0, depth: 0, done: false, best: 0 };
 
   constructor(readonly slot: number) {
     this.brainTpl = newAutoBrain(slot);
   }
 
   /**
-   * Neu planen ab diesem Stand: Rennzeit time, ticks Ticks weit, Tempo-Faktor speed, die anderen Karts; die ersten calcTicks
-   * davon fährt der Profi (Rechenphase – mindestens LEAD Schritte).
+   * Neu planen ab diesem Stand: Rennzeit time, Host-Tick hostTick, so viele Ticks hält der Autopilot noch (ticks),
+   * Tempo-Faktor speed; die ersten calcTicks fährt der Profi (Rechenphase – mindestens LEAD Schritte).
    */
-  start(s: KartState, time: number, ticks: number, speed: number, others: readonly KartState[], calcTicks: number): void {
-    this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, mid: [s.x, s.y, s.z, s.seg] };
+  start(s: KartState, time: number, hostTick: number, ticks: number, speed: number, calcTicks: number): void {
+    this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, falls: 0, mid: [s.x, s.y, s.z, s.seg] };
     this.time0 = time;
-    this.horizon = Math.max(MACRO, ticks);
+    this.hostTick0 = hostTick;
+    this.end = Math.max(MACRO, ticks);
     this.speed = speed;
-    // Rechenphase: so lange fährt der Profi, die Suche setzt dahinter an (nach einem Neustart mitten im Plan: LEAD Schritte).
     this.calc = Math.max(LEAD, Math.ceil(calcTicks / MACRO));
-    this.predictOthers(others);
     this.beam = PLAN.beam;
-    this.done = 0;
+    this.tick = 0;
+    this.lanes = [];
+    this.othersCache.clear();
+    this.obs = [];
+    copyState(this.expect, s);
     // Die ersten LEAD Schritte fährt sofort der Profi (seine Eingaben stehen fest) – so hat die Suche Vorsprung.
     this.fixed = [this.root];
     let n = this.root;
@@ -155,9 +239,8 @@ export class AutoPlanner {
     this.frontier = [n];
     this.next = [];
     this.cursor = 0;
-    this.tick = 0;
     this.stats.plans++;
-    this.stats.depth = 0;
+    this.stats.depth = n.depth;
     this.stats.done = false;
   }
 
@@ -165,30 +248,9 @@ export class AutoPlanner {
     return this.root !== null;
   }
 
-  /** Rennzeit, ab der dieser Plan gilt; so viele Ticks bleiben von ihm noch zu fahren. */
-  get startTime(): number {
-    return this.time0;
-  }
-
-  get remaining(): number {
-    return this.root ? this.horizon - this.tick : 0;
-  }
-
-  /** Wo der Plan endet (fertig gerechnet: der beste Verlauf; sonst null). */
-  endState(): KartState | null {
-    if (!this.root || !this.stats.done) return null;
-    return this.bestLeaf()?.s ?? null;
-  }
-
-  /** Steht das Kart da, wo dieser Plan beginnt? */
-  startsAt(s: KartState): boolean {
-    const r = this.root?.s;
-    return !!r && Math.hypot(r.x - s.x, r.z - s.z, r.y - s.y) <= DRIFT_OFF && r.spin === s.spin && r.respawn === s.respawn;
-  }
-
-  /** Nur weitersuchen (für den Plan, der als nächster dran ist). */
-  think(budget: PlanBudget): void {
-    if (this.root) this.search(budget);
+  /** Ist die Zeit des Plans abgelaufen (der Autopilot hält länger, als beim Start bekannt war)? */
+  get ended(): boolean {
+    return this.root !== null && this.tick >= this.end;
   }
 
   stop(): void {
@@ -198,30 +260,49 @@ export class AutoPlanner {
     this.next = [];
   }
 
+  /** Wo die anderen Karts und die Dinge auf der Strecke gerade sind (alle OBSERVE Ticks aufgerufen). */
+  observe(others: readonly KartState[], things: readonly Obstacle[]): void {
+    const t = TRACK;
+    this.lanes = others
+      .filter((o) => o.respawn === 0)
+      .map((o) => {
+        projectOnTrack(t, o.x, o.z, o.seg);
+        return { seg: proj.seg, lat: proj.lat, v: Math.max(0, forwardSpeed(o)), y: o.y - t.py[proj.seg] };
+      });
+    this.lanesAt = this.tick;
+    this.othersCache.clear();
+    this.obs = things.slice();
+    this.obsAt = this.tick;
+  }
+
   /**
-   * Eingabe für den nächsten Tick, oder null, wenn das Kart nicht mehr auf dem Plan ist (Rempler, Treffer, Korrektur) –
-   * dann neu planen (start). Sucht im Rahmen von budget weiter und legt am Anfang jedes Schritts fest, was jetzt gefahren
-   * wird: den Schritt des besten Verlaufs (die anderen Verläufe gehen ab hier nicht mehr anders weiter).
+   * Eingabe für den nächsten Tick, oder null, wenn das Kart nicht mehr da ist, wo der Plan es erwartet (Rempler, Treffer,
+   * Korrektur) – dann neu planen (start). Sucht im Rahmen von budget weiter und legt am Anfang jedes Schritts fest, was
+   * jetzt gefahren wird.
    */
   cmd(s: KartState, budget: PlanBudget): Cmd | null {
-    if (!this.root) return null;
+    if (!this.root || this.tick >= this.end) return null;
+    const e = this.expect;
+    if (this.tick > 0) {
+      const dv = Math.hypot(e.vx - s.vx, e.vz - s.vz, e.vy - s.vy);
+      if (Math.hypot(e.x - s.x, e.z - s.z, e.y - s.y) > OFF_POS || dv > OFF_V || s.spin !== e.spin || s.respawn !== e.respawn) return null;
+    }
     const j = Math.floor(this.tick / MACRO);
     const k = this.tick % MACRO;
-    if (k === 0 && j > 0) {
-      const want = this.fixed[j].s;
-      if (Math.hypot(want.x - s.x, want.z - s.z, want.y - s.y) > DRIFT_OFF || s.spin !== want.spin || s.respawn !== want.respawn) return null;
-    }
     this.search(budget);
     if (k === 0 && !this.fixed[j + 1]) {
-      const done = this.frontier.length > 0 && this.frontier[0].depth >= Math.ceil(this.horizon / MACRO);
-      const best = done && j + 1 > this.calc ? this.bestLeaf() : this.safeLeaf(j);
-      if (best && best.depth > j) {
-        let n: Node = best;
+      const leaf = this.choose(j);
+      // (Stürzt jeder Verlauf der fertigen Suche, hat sie sich verrannt – meist hat sie den Weg ohne Sturz früh verworfen,
+      // weil er eine Weile langsamer aussah. Dann wie unten: der Profi fährt, dahinter beginnt die Suche von hier aus neu.)
+      const lost = leaf !== null && leaf.falls > this.fixed[j].falls && this.deep(j);
+      if (leaf && leaf.depth > j && !lost) {
+        let n: Node = leaf;
         while (n.depth > j + 1) n = n.parent!;
         this.fixed[j + 1] = n;
         this.prune(n);
       } else {
-        // Die Suche liegt zurück: einen Schritt wie der Profi, dahinter von vorn suchen.
+        // Die Suche liegt zurück (oder hat sich verrannt): einen Schritt wie der Profi, dahinter von vorn suchen.
+        if (lost) this.stats.restarts++;
         const n = this.expand(this.fixed[j], PROFI);
         this.fixed[j + 1] = n;
         this.frontier = [n];
@@ -230,47 +311,117 @@ export class AutoPlanner {
       }
     }
     const node = this.fixed[j + 1];
+    const c = node.cmds ? node.cmds[k] : macroCmd(node.act, node.parent ? node.parent.steer : 0, k);
+    // Mitrechnen, was diese Eingabe bewirkt – genau wie in der Suche.
+    this.simStep(e, c, this.tick);
     this.tick++;
-    return node.cmds ? node.cmds[k] : macroCmd(node.act, node.parent ? node.parent.steer : 0, k);
+    return c;
   }
 
-  /** Suche fortsetzen, bis das Budget verbraucht oder der Plan vollständig ist. */
+  /** Welcher Verlauf wird ab Stufe j gefahren: der beste, wenn die Suche weit genug voraus ist – sonst der des Profis. */
+  private choose(j: number): Node | null {
+    return this.deep(j) ? this.bestLeaf() : this.safeLeaf(j);
+  }
+
+  /** Ist die Suche weit genug voraus, um ab Stufe j vom Profi abzuweichen (und nicht mehr in der Rechenphase)? */
+  private deep(j: number): boolean {
+    const fd = this.frontier.length > 0 ? this.frontier[0].depth : 0;
+    return j + 1 > this.calc && fd >= Math.min(Math.ceil(this.end / MACRO), j + 1 + LOOK);
+  }
+
+  /** Bis zu dieser Stufe soll die Suche jetzt reichen. */
+  private maxDepth(): number {
+    const j = Math.floor(this.tick / MACRO);
+    return Math.min(Math.ceil(this.end / MACRO), Math.max(this.calc, j + 1) + WINDOW);
+  }
+
+  /** Suche fortsetzen, bis das Budget verbraucht oder die Vorausschau voll ist. */
   private search(budget: PlanBudget): void {
     const t0 = budget.ms !== undefined ? performance.now() : 0;
     let steps = 0;
-    const maxDepth = Math.ceil(this.horizon / MACRO);
+    let cut = false;
+    const maxDepth = this.maxDepth();
     while (this.frontier.length > 0 && this.frontier[0].depth < maxDepth) {
-      if (budget.steps !== undefined && steps >= budget.steps) break;
-      if (budget.ms !== undefined && performance.now() - t0 >= budget.ms) break;
+      if ((budget.steps !== undefined && steps >= budget.steps) || (budget.ms !== undefined && performance.now() - t0 >= budget.ms)) {
+        cut = true;
+        break;
+      }
       const parent = this.frontier[this.cursor];
       // (In der Rechenphase fährt der Profi – dort nur seine Fortsetzung.)
       for (let a = parent.depth < this.calc ? PROFI : 0; a <= PROFI; a++) {
         this.next.push(this.expand(parent, a));
-        steps += MACRO;
+        steps += a === PROFI ? MACRO * 8 : MACRO;
       }
       if (++this.cursor >= this.frontier.length) {
         this.frontier = select(this.next, this.fixed.length - 1, this.beam);
-        this.adapt();
         this.next = [];
         this.cursor = 0;
         this.stats.depth = this.frontier[0]?.depth ?? this.stats.depth;
+        this.adapt();
       }
     }
+    // Rechenleistung nur messen, wenn die Suche an ihre Grenze kam.
+    if (cut && steps > 0) this.rate = this.rate * 0.8 + steps * 0.2;
     this.stats.steps += steps;
-    this.done += steps;
     this.stats.done = this.frontier.length > 0 && this.frontier[0].depth >= maxDepth;
     if (this.frontier.length > 0) this.stats.best = this.frontier[0].score;
+  }
+
+  /**
+   * Suchbreite für die nächste Stufe: in der Rechenphase so, dass die Vorausschau zu ihrem Ende steht; nach einem Neustart
+   * schmal, bis die Suche LOOK Schritte voraus ist; danach so breit, dass je MACRO Ticks eine Stufe fertig wird – fehlt
+   * noch Vorausschau, bis zu doppelt so schnell (schmaler), bis sie wieder WINDOW Schritte reicht.
+   */
+  private adapt(): void {
+    if (this.frontier.length === 0) return;
+    const j = Math.floor(this.tick / MACRO);
+    const fd = this.frontier[0].depth;
+    const missing = Math.max(1, this.maxDepth() - fd);
+    let beam: number;
+    if (j + 1 <= this.calc) beam = (this.rate * Math.max(MACRO, this.calc * MACRO - this.tick)) / (missing * NODE_COST);
+    else if (fd < j + 1 + LOOK) beam = PLAN.min;
+    else beam = (this.rate * MACRO * 0.85) / (NODE_COST * (1 + Math.min(1, (missing - 1) / CATCH_UP)));
+    this.beam = Math.max(PLAN.min, Math.min(PLAN.max, Math.floor(beam)));
+  }
+
+  /** Ein Tick der Simulation: stepKart, dazu die Hindernisse und Dinge, die sonst der Host prüft. */
+  private simStep(s: KartState, c: Cmd, tick: number): number {
+    const env = this.env;
+    env.canDrive = true;
+    env.speedFactor = this.speed;
+    env.time = this.time0 + tick;
+    let ev = stepKart(s, c, env);
+    const t = TRACK;
+    if (s.respawn > 0) return ev;
+    // Pendelnde Hindernisse – wie hostGame (stepItems): Host-Tick dieses Schritts.
+    for (const h of t.hazards) {
+      if (Math.abs(h.seg - s.seg) > 30 && Math.abs(h.seg - s.seg) < t.total - 30) continue;
+      const lat = hazardLat(h, this.hostTick0 + tick);
+      const hy = t.py[h.seg] + lat * t.bank[h.seg];
+      if (Math.abs(s.y - hy) > 1.6) continue;
+      const hx = t.px[h.seg] + rightX(t, h.seg) * lat;
+      const hz = t.pz[h.seg] + rightZ(t, h.seg) * lat;
+      if (Math.hypot(s.x - hx, s.z - hz) < HAZARD_RADIUS + KART_RADIUS && hitKart(s) !== 0) ev |= HIT_EV;
+    }
+    // Dinge auf der Strecke (Rollreifen und Brummkreisel fahren mit ihrem Tempo weiter, höchstens zwei Sekunden lang geschätzt).
+    for (const o of this.obs) {
+      const dt = Math.min(120, tick - this.obsAt) / 60;
+      const ox = o.x + o.vx * dt;
+      const oz = o.z + o.vz * dt;
+      const dy = s.y - o.y;
+      if (dy > o.reach || dy < -o.reach) continue;
+      if (Math.hypot(s.x - ox, s.z - oz) < o.r && hitKart(s) !== 0) ev |= HIT_EV;
+    }
+    return ev;
   }
 
   /** Von parent aus MACRO Ticks mit Steuerung a fahren. */
   private expand(parent: Node, a: number): Node {
     const t = TRACK;
     const s = copyState(newState(), parent.s);
-    const env = this.env;
-    env.canDrive = true;
-    env.speedFactor = this.speed;
     let prog = parent.prog;
     let cost = parent.cost;
+    let falls = parent.falls;
     let cmds: Cmd[] | null = null;
     let brain: BotBrain | null = null;
     const mid: [number, number, number, number] = [s.x, s.y, s.z, s.seg];
@@ -281,100 +432,88 @@ export class AutoPlanner {
     const t0 = parent.depth * MACRO;
     for (let k = 0; k < MACRO; k++) {
       const tick = t0 + k;
-      env.time = this.time0 + tick;
       let c: Cmd;
       if (brain && cmds) {
-        const ctx: BotContext = { tick: env.time, time: env.time, place: 1, smoke: false };
-        c = botCmd(s, brain, this.others[parent.depth] ?? [], true, ctx);
+        const time = this.time0 + tick;
+        const ctx: BotContext = { tick: this.hostTick0 + tick, time, place: 1, smoke: false };
+        c = botCmd(s, brain, this.othersAt(tick), true, ctx);
         c = { steer: c.steer, buttons: c.buttons & (BTN_GAS | BTN_BRAKE | BTN_DRIFT) };
         cmds.push(c);
       } else c = macroCmd(a, parent.steer, k);
       const before = s.seg;
-      const ev = stepKart(s, c, env);
+      const falling = s.respawn > 0;
+      const ev = this.simStep(s, c, tick);
       prog = addProgress(t, prog, before, s.seg);
       if (ev & EV_WALL) cost += W_WALL;
-      if (ev & EV_FALL) cost += W_FALL;
+      // (Ein Sturz: jedes Neuaufsetzen zählt – nicht jeder meldet EV_FALL, und das Kart steht danach oft weiter vorn.)
+      if (((ev & EV_FALL) !== 0 || s.respawn > 0) && !falling) {
+        cost += W_FALL;
+        falls++;
+      }
+      if (ev & HIT_EV) cost += W_SPIN;
+      if (k === 3 || k === 7) cost += this.nearCost(s, tick);
       if (k === MACRO >> 1) {
-        cost += this.nearCost(s, parent.depth);
         mid[0] = s.x;
         mid[1] = s.y;
         mid[2] = s.z;
         mid[3] = s.seg;
       }
     }
-    if (s.spin > 0 && parent.s.spin === 0) cost += W_SPIN;
     const steer = cmds ? cmds[MACRO - 1].steer / 127 : ACTIONS[a][0];
     cost += Math.abs(steer - parent.steer) * W_STEER;
-    const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1, mid };
+    const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1, falls, mid };
     const v = Math.max(0, forwardSpeed(s));
     const over = Math.max(0, v - safeSpeed(s, v));
-    node.score = prog * t.step - cost + v * W_SPEED - over * over * W_OVER - (s.respawn > 0 ? W_FALL : 0);
+    node.score = prog * t.step - cost + v * W_SPEED - over * over * W_OVER - glideShort(s, v) * W_GLIDE;
     return node;
   }
 
-  /** Suchbreite so wählen, dass der Rest der Suche bis zum Ende der Rechenphase fertig wird (gemessen am bisherigen Tempo). */
-  private adapt(): void {
-    if (this.tick < 4 || this.frontier.length === 0) return;
-    const rate = this.done / this.tick;
-    const left = Math.ceil(this.horizon / MACRO) - this.frontier[0].depth;
-    const ticks = Math.max(MACRO, this.calc * MACRO - this.tick);
-    if (left <= 0) return;
-    this.beam = Math.max(PLAN.min, Math.min(PLAN.max, Math.floor((rate * ticks) / (left * NODE_COST))));
-  }
-
-  /** Strafe für die Nähe zu anderen Karts in der Mitte von Stufe d. */
-  private nearCost(s: KartState, d: number): number {
+  /** Strafe für die Nähe zu anderen Karts im Plantick tick. */
+  private nearCost(s: KartState, tick: number): number {
     let c = 0;
-    for (const o of this.others[d] ?? []) if (Math.abs(o.y - s.y) < 2 && Math.hypot(o.x - s.x, o.z - s.z) < NEAR) c += W_NEAR;
+    for (const o of this.othersAt(tick)) if (Math.abs(o.y - s.y) < 2 && Math.hypot(o.x - s.x, o.z - s.z) < NEAR) c += W_NEAR;
     return c;
   }
 
-  /** Die anderen Karts fahren in Gedanken mit ihrem jetzigen Tempo die Strecke entlang, jedes in seiner Spur. */
-  private predictOthers(list: readonly KartState[]): void {
+  /** Die anderen Karts im Plantick tick: mit ihrem zuletzt gesehenen Tempo die Strecke entlang, jedes in seiner Spur. */
+  private othersAt(tick: number): KartState[] {
     const t = TRACK;
-    const depths = Math.ceil(this.horizon / MACRO) + 1;
-    this.others = [];
-    const lanes = list.filter((o) => o.respawn === 0).map((o) => {
-      projectOnTrack(t, o.x, o.z, o.seg);
-      return { seg: proj.seg, lat: proj.lat, v: Math.max(0, forwardSpeed(o)), y: o.y - t.py[proj.seg] };
+    const key = tick >> 2;
+    const hit = this.othersCache.get(key);
+    if (hit) return hit;
+    const dt = Math.max(0, key * 4 - this.lanesAt) / 60;
+    const list = this.lanes.map((l) => {
+      const seg = walk(t, l.seg, Math.round((l.v * dt) / t.step));
+      const o = newState();
+      o.seg = seg;
+      o.x = t.px[seg] + rightX(t, seg) * l.lat;
+      o.z = t.pz[seg] + rightZ(t, seg) * l.lat;
+      o.y = t.py[seg] + l.y;
+      o.heading = Math.atan2(t.tx[seg], t.tz[seg]);
+      o.vx = t.tx[seg] * l.v;
+      o.vz = t.tz[seg] * l.v;
+      return o;
     });
-    for (let d = 0; d < depths; d++) {
-      this.others.push(
-        lanes.map((l) => {
-          const seg = walk(t, l.seg, Math.round((l.v * (d * MACRO + MACRO / 2)) / 60 / t.step));
-          const o = newState();
-          o.seg = seg;
-          o.x = t.px[seg] + rightX(t, seg) * l.lat;
-          o.z = t.pz[seg] + rightZ(t, seg) * l.lat;
-          o.y = t.py[seg] + l.y;
-          o.heading = Math.atan2(t.tx[seg], t.tz[seg]);
-          o.vx = t.tx[seg] * l.v;
-          o.vz = t.tz[seg] * l.v;
-          return o;
-        }),
-      );
-    }
+    this.othersCache.set(key, list);
+    return list;
   }
 
   private bestLeaf(): Node | null {
     let best: Node | null = null;
     for (const n of this.frontier) if (!best || n.score > best.score) best = n;
-    // (Während eine Stufe noch gerechnet wird, liegen ihre fertigen Kinder schon bereit – die zählen nicht: erst die ganze Stufe.)
     return best;
   }
 
   /**
    * Die geplante Bahn ab jetzt (für die Anzeige auf dem eigenen Bildschirm): Punkte je halben Schritt, je x, y, z,
-   * Abschnitt – zuerst das schon Festgelegte, dann der Verlauf, den er gerade für den besten hält (in der Rechenphase wächst
-   * er mit der Suche nach vorn). Leer, wenn nichts geplant ist.
+   * Abschnitt – zuerst das schon Festgelegte, dann der Verlauf, der gefahren wird (in der Rechenphase der, den er gerade
+   * für den besten hält: die Bahn wächst mit der Suche nach vorn). Leer, wenn nichts geplant ist.
    */
-  path(out: number[], whole = false): number[] {
+  path(out: number[]): number[] {
     out.length = 0;
     if (!this.root) return out;
-    // (whole: ein Plan, der noch nicht gefahren wird – von Anfang an.)
-    const j = whole ? -1 : Math.floor(this.tick / MACRO);
-    const done = this.stats.done;
-    const leaf = done || j + 1 <= this.calc ? this.bestLeaf() : this.safeLeaf(j);
+    const j = Math.floor(this.tick / MACRO);
+    const leaf = j + 1 <= this.calc ? this.bestLeaf() : this.choose(j);
     const chain: Node[] = [];
     for (let n: Node | null = leaf; n && n.depth > j; n = n.parent) chain.push(n);
     // (Das Festgelegte ist ein Teil davon – fehlt die Suche noch dahinter, gilt es allein.)
@@ -412,6 +551,9 @@ export class AutoPlanner {
   }
 }
 
+/** Zusätzliches Ereignis der Planer-Simulation: ein Hindernis oder Ding hat das Kart erwischt. */
+const HIT_EV = 1 << 30;
+
 /**
  * So schnell darf das Kart jetzt höchstens sein, um jede Stelle voraus noch mit ihrem Kurventempo zu erreichen
  * (Bremsweg mit DECEL). Gerechnet auf der Hauptlinie ab dem eigenen Abschnitt (auf einer Abzweigung: die Abzweigung).
@@ -433,17 +575,52 @@ function safeSpeed(s: KartState, v: number): number {
   return cap;
 }
 
-/** Eingabe von Steuerung a im k-ten Tick eines Schritts – die Lenkung blendet von der vorigen herüber. */
-function macroCmd(a: number, from: number, k: number): Cmd {
-  const [steer, buttons] = ACTIONS[a < PROFI ? a : 2];
-  const f = Math.min(1, (k + 1) / BLEND);
-  const st = from + (steer - from) * f;
-  return { steer: Math.round(Math.max(-1, Math.min(1, st)) * 127), buttons };
+/** Je Strecke: wie viele Abschnitte es von hier bis zum Ende der Flugstrecke sind (0 = keine Flugstrecke). */
+const glideCache = new WeakMap<Track, Int16Array>();
+function glideLeft(t: Track): Int16Array {
+  let a = glideCache.get(t);
+  if (a) return a;
+  a = new Int16Array(t.edge.length);
+  for (let i = 0; i < t.edge.length; i++) {
+    if ((t.edge[i] & EDGE_GLIDE) === 0) continue;
+    let j = i;
+    let n = 0;
+    while (n < 4000 && (t.edge[j] & EDGE_GLIDE) !== 0) {
+      j = t.next[j];
+      n++;
+    }
+    a[i] = n;
+  }
+  glideCache.set(t, a);
+  return a;
 }
 
 /**
- * Die beam besten Verläufe einer Stufe – von gleichartigen (gleiche Stelle, Richtung, Tempo, Drift) nur der beste;
- * dazu immer der Verlauf, der seit dem zuletzt festgelegten Schritt (fixedDepth) nur noch wie der Profi fährt.
+ * Über einer Flugstrecke: wie viele Meter Höhe bis zur Landung fehlen würden (ohne Aufwind, mit der Sinkrate des
+ * Gleitflugs), dazu wie weit das Kart über den sicheren Teil des Korridors hinaus ist. 0 = alles gut bzw. keine Flugstrecke.
+ */
+function glideShort(s: KartState, v: number): number {
+  const t = TRACK;
+  if (s.seg >= t.edge.length || (t.edge[s.seg] & EDGE_GLIDE) === 0) return 0;
+  const left = glideLeft(t)[s.seg];
+  const land = walk(t, s.seg, left);
+  const arrive = s.y - (GLIDE_SINK * left * t.step) / Math.max(10, v);
+  projectOnTrack(t, s.x, s.z, s.seg);
+  return Math.max(0, t.py[land] + 0.5 - arrive) + Math.max(0, Math.abs(proj.lat) - (t.wh[proj.seg] - GLIDE_MARGIN));
+}
+
+/** Eingabe von Steuerung a im k-ten Tick eines Schritts – die Lenkung blendet von der vorigen herüber. */
+function macroCmd(a: number, from: number, k: number): Cmd {
+  const [steer, buttons, release] = ACTIONS[a < PROFI ? a : 2];
+  const f = Math.min(1, (k + 1) / BLEND);
+  const st = from + (steer - from) * f;
+  return { steer: Math.round(Math.max(-1, Math.min(1, st)) * 127), buttons: release && k === 0 ? buttons & ~BTN_DRIFT : buttons };
+}
+
+/**
+ * Die beam besten Verläufe einer Stufe – von gleichartigen (gleiche Stelle, Höhe, Richtung, Tempo, Drift) nur der beste;
+ * dazu immer der Verlauf, der seit dem zuletzt festgelegten Schritt (fixedDepth) nur noch wie der Profi fährt, und der,
+ * der am frühesten in die Fahrweise des Profis übergeht (ein Ausweg, wenn die anderen sich verrennen).
  */
 function select(list: Node[], fixedDepth: number, beam: number): Node[] {
   list.sort((a, b) => b.score - a.score);
@@ -451,12 +628,18 @@ function select(list: Node[], fixedDepth: number, beam: number): Node[] {
   const out: Node[] = [];
   const key = (n: Node): string => {
     const s = n.s;
-    return `${Math.round(s.x / 0.7)},${Math.round(s.z / 0.7)},${Math.round(s.heading / 0.07)},${Math.round(forwardSpeed(s) / 1.5)},${s.driftDir}`;
+    return `${Math.round(s.x / 0.7)},${Math.round(s.z / 0.7)},${Math.round(s.y / 1.2)},${Math.round(s.heading / 0.07)},${Math.round(forwardSpeed(s) / 1.5)},${s.driftDir},${s.boost > 0 ? 1 : 0}`;
   };
-  const pure = list.find((n) => n.profiFrom <= fixedDepth);
-  if (pure) {
-    out.push(pure);
-    seen.add(key(pure));
+  let pure: Node | null = null;
+  let early: Node | null = null;
+  for (const n of list) {
+    if (!pure && n.profiFrom <= fixedDepth) pure = n;
+    if (!early || n.profiFrom < early.profiFrom) early = n;
+  }
+  for (const n of [pure, early]) {
+    if (!n || out.includes(n)) continue;
+    out.push(n);
+    seen.add(key(n));
   }
   for (const n of list) {
     if (out.length >= beam) break;
@@ -469,78 +652,56 @@ function select(list: Node[], fixedDepth: number, beam: number): Node[] {
 }
 
 /**
- * Autopilot eines Fahrers: plant beim Einschalten (und nach jeder Abweichung) und fährt den Plan; die Item-Taste bleibt
- * beim Fahrer (own). Ein Plan reicht höchstens AUTO_PLAN_TICKS über die Rechenphase hinaus – dauert der Autopilot länger
- * (Super-Autopilot), rechnet ein zweiter Planer während der letzten AUTO_CALC_TICKS des laufenden Plans das nächste Stück
- * voraus, ab dem Punkt, an dem der laufende endet; dann wird übergeben. Wer das auf welchem Gerät rechnet: der Bildschirm
- * des Fahrers für sich selbst (die Eingaben gehen wie sonst an den Host), der Host für seinen eigenen Fahrer und für die KI.
+ * Autopilot eines Fahrers: plant rollend (siehe oben) und fährt den Plan; die Item-Taste bleibt beim Fahrer (own). Wer das
+ * auf welchem Gerät rechnet: der Bildschirm des Fahrers für sich selbst (die Eingaben gehen wie sonst an den Host), der
+ * Host für seinen eigenen Fahrer und für die KI.
  */
 export class AutoPilot {
-  planner: AutoPlanner;
-  /** Das nächste Stück (Super-Autopilot). */
-  private following: AutoPlanner;
+  readonly planner: AutoPlanner;
 
   constructor(slot: number) {
     this.planner = new AutoPlanner(slot);
-    this.following = new AutoPlanner(slot);
   }
 
   /** Neu beginnen (frisch eingeschaltet). */
   stop(): void {
     this.planner.stop();
-    this.following.stop();
   }
 
   /**
-   * Eingabe für diesen Schritt. ctx.time = Rennzeit, mit der der Schritt gerechnet wird; speed = Tempo-Faktor des Karts
-   * (Menschen 1); budget = wie viel Suche dieser Aufruf darf.
+   * Eingabe für diesen Schritt. ctx.time = Rennzeit, ctx.tick = Host-Tick, mit denen der Schritt gerechnet wird; speed =
+   * Tempo-Faktor des Karts (Menschen 1); budget = wie viel Suche dieser Aufruf darf; things = Dinge auf der Strecke.
    */
-  cmd(s: KartState, others: readonly KartState[], racing: boolean, ctx: BotContext, own: Cmd, speed: number, budget: PlanBudget): Cmd {
+  cmd(s: KartState, others: readonly KartState[], racing: boolean, ctx: BotContext, own: Cmd, speed: number, budget: PlanBudget, things: readonly Obstacle[] = []): Cmd {
+    const p = this.planner;
     if (!racing || s.auto <= 0) {
-      this.stop();
+      p.stop();
       return { steer: 0, buttons: own.buttons & BTN_ITEM };
     }
-    const fresh = (): void => {
-      const calc = autoCalcLeft(s);
-      this.planner.start(s, ctx.time, Math.min(s.auto, calc + AUTO_PLAN_TICKS), speed, others, calc);
-      this.following.stop();
+    const fresh = (calc: number): void => {
+      p.start(s, ctx.time, ctx.tick, s.auto, speed, calc);
+      p.observe(others, things);
+      this.seen = 0;
     };
-    if (!this.planner.active) fresh();
-    else if (this.planner.remaining <= 0) {
-      // Das Stück ist gefahren: das nächste übernimmt, wenn es genau hier ansetzt – sonst neu planen.
-      const f = this.following;
-      if (f.active && f.startTime === ctx.time && f.startsAt(s)) {
-        this.following = this.planner;
-        this.planner = f;
-        this.following.stop();
-      } else fresh();
+    if (!p.active || p.ended) fresh(autoCalcLeft(s));
+    else if (++this.seen >= OBSERVE) {
+      p.observe(others, things);
+      this.seen = 0;
     }
-    // Das nächste Stück vorausrechnen: in den letzten AUTO_CALC_TICKS, wenn der laufende Plan fertig ist und der Autopilot länger hält.
-    const left = this.planner.remaining;
-    if (!this.following.active && s.auto > left && left <= AUTO_CALC_TICKS) {
-      const end = this.planner.endState();
-      if (end) this.following.start(end, ctx.time + left, Math.min(s.auto - left, AUTO_PLAN_TICKS), speed, others, 0);
-    }
-    let c = this.planner.cmd(s, budget);
+    let c = p.cmd(s, budget);
     if (!c) {
-      // Vom Plan abgekommen: vom jetzigen Stand neu planen (die ersten Schritte fährt dabei gleich der Profi).
-      fresh();
-      c = this.planner.cmd(s, budget)!;
+      // Nicht mehr auf dem Plan: vom jetzigen Stand neu planen (die ersten Schritte fährt dabei gleich der Profi).
+      fresh(autoCalcLeft(s));
+      c = p.cmd(s, budget)!;
     }
-    // (Der laufende Plan ist meist fertig – die Rechenzeit geht dann an das nächste Stück.)
-    if (this.following.active) this.following.think(budget);
     return { steer: c.steer, buttons: (c.buttons & ~BTN_ITEM) | (own.buttons & BTN_ITEM) };
   }
 
-  /** Die geplante Bahn ab jetzt: das laufende Stück und, wenn schon gerechnet, das nächste. */
+  private seen = 0;
+
+  /** Die geplante Bahn ab jetzt. */
   path(out: number[]): number[] {
-    this.planner.path(out);
-    if (this.following.active) {
-      const more: number[] = [];
-      this.following.path(more, true);
-      for (const v of more) out.push(v);
-    }
-    return out;
+    return this.planner.path(out);
   }
 }
 

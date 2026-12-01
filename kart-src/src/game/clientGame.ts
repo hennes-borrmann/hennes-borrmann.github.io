@@ -23,7 +23,7 @@ import {
   type SnapshotThing,
 } from '../net/protocol';
 import type { BotContext } from './ai';
-import { AutoPilot, autoPath } from './planner';
+import { AutoPilot, autoPath, obstacles } from './planner';
 import { EntityInterp, lerpState } from './interp';
 import {
   DT,
@@ -208,7 +208,7 @@ export class ClientGame implements GameView {
       const others: KartState[] = [];
       for (const r of this.remotes.values()) if (!r.info.finished) others.push(r.info.state);
       const ctx: BotContext = { tick: Math.round(this.hostTick(nowSec)), time: this.envTime, place: this.own?.place ?? 1, smoke: false };
-      cmd = this.autoPilot.cmd(this.predicted, others, canDrive, ctx, cmd, 1, { ms: AUTO_BUDGET_MS });
+      cmd = this.autoPilot.cmd(this.predicted, others, canDrive, ctx, cmd, 1, { ms: AUTO_BUDGET_MS }, obstacles(this.thingList));
     }
     this.seq++;
     this.pending.push({ seq: this.seq, cmd: { steer: cmd.steer, buttons: cmd.buttons }, canDrive, time: this.envTime });
