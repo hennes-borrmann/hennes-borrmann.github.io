@@ -36,12 +36,17 @@ import {
   OIL_RADIUS,
   TIRE_RADIUS,
   TOP_RADIUS,
+  TURBO_AT,
+  TURBO_TICKS,
+  V_BOOST,
+  V_MAX,
   autoCalcLeft,
   bankGrip,
   copyState,
   forwardSpeed,
   hitKart,
   newState,
+  turboStage,
   stepKart,
   type Cmd,
   type KartState,
@@ -75,7 +80,9 @@ const NODE_COST = 190;
 const BLEND = 4;
 /**
  * Steuerungen: Lenkung (−1 … 1, rechts positiv), Tasten – und ob der Drift im ersten Tick kurz gelöst wird (der Mini-Turbo
- * zündet, im nächsten Tick setzt ein neuer Drift an: so reiht er in langen Kurven Turbo an Turbo).
+ * zündet, gleich danach setzt ein neuer Drift an, zur Seite der Lenkung: so reiht er Turbo an Turbo – in langen Kurven zur
+ * selben Seite, auf breiter Strecke im Zickzack). Im Drift lädt Lenken in die Driftrichtung ab 0,35 doppelt so schnell;
+ * 0,45 dreht dabei deutlich weniger als voller Einschlag.
  */
 const ACTIONS: readonly (readonly [number, number, boolean])[] = [
   [-1, BTN_GAS, false],
@@ -84,11 +91,11 @@ const ACTIONS: readonly (readonly [number, number, boolean])[] = [
   [0.5, BTN_GAS, false],
   [1, BTN_GAS, false],
   [-1, BTN_GAS | BTN_DRIFT, false],
-  [-0.35, BTN_GAS | BTN_DRIFT, false],
-  [0.35, BTN_GAS | BTN_DRIFT, false],
+  [-0.45, BTN_GAS | BTN_DRIFT, false],
+  [0.45, BTN_GAS | BTN_DRIFT, false],
   [1, BTN_GAS | BTN_DRIFT, false],
-  [-1, BTN_GAS | BTN_DRIFT, true],
-  [1, BTN_GAS | BTN_DRIFT, true],
+  [-0.45, BTN_GAS | BTN_DRIFT, true],
+  [0.45, BTN_GAS | BTN_DRIFT, true],
   [0, BTN_BRAKE, false],
 ];
 /** Steuerung „wie der Profi“ (eigener Eintrag nach ACTIONS). */
@@ -96,6 +103,8 @@ const PROFI = ACTIONS.length;
 
 // Bewertung (Meter Fortschritt gleichwertig)
 const W_SPEED = 0.35;
+/** Gewicht des Werts von Drift-Ladung und Schub (siehe turboValue). */
+const W_TURBO = 1;
 const W_WALL = 25;
 const W_SPIN = 40;
 const W_FALL = 600;
@@ -359,7 +368,7 @@ export class AutoPlanner {
       }
     }
     const node = this.fixed[j + 1];
-    const c = node.cmds ? node.cmds[k] : macroCmd(node.act, node.parent ? node.parent.steer : 0, k);
+    const c = node.cmds ? node.cmds[k] : macroCmd(node.act, node.parent ? node.parent.steer : 0, k, s.driftDir);
     // Mitrechnen, was diese Eingabe bewirkt – genau wie in der Suche.
     this.simStep(e, c, this.tick);
     this.tick++;
@@ -562,7 +571,7 @@ export class AutoPlanner {
         c = botCmd(s, brain, this.othersAt(tick), true, ctx);
         c = { steer: c.steer, buttons: c.buttons & (BTN_GAS | BTN_BRAKE | BTN_DRIFT) };
         cmds.push(c);
-      } else c = macroCmd(a, parent.steer, k);
+      } else c = macroCmd(a, parent.steer, k, s.driftDir);
       const before = s.seg;
       const falling = s.respawn > 0;
       const ev = this.simStep(s, c, tick);
@@ -587,7 +596,7 @@ export class AutoPlanner {
     const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1, falls, warm: a === this.warmAct(parent) && parent.warm, mid };
     const v = Math.max(0, forwardSpeed(s));
     const over = Math.max(0, v - safeSpeed(s, v));
-    node.score = prog * t.step - cost + v * W_SPEED - over * over * W_OVER - glideShort(s, v) * W_GLIDE;
+    node.score = prog * t.step - cost + v * W_SPEED - over * over * W_OVER - glideShort(s, v) * W_GLIDE + turboValue(s);
     return node;
   }
 
@@ -748,12 +757,36 @@ function glideShort(s: KartState, v: number): number {
   return Math.max(0, t.py[land] + 0.5 - arrive) + Math.max(0, Math.abs(proj.lat) - (t.wh[proj.seg] - GLIDE_MARGIN));
 }
 
-/** Eingabe von Steuerung a im k-ten Tick eines Schritts – die Lenkung blendet von der vorigen herüber. */
-function macroCmd(a: number, from: number, k: number): Cmd {
+/**
+ * Eingabe von Steuerung a im k-ten Tick eines Schritts – die Lenkung blendet von der vorigen herüber. driftDir: Drift des
+ * Karts vor diesem Tick. Ein neuer Drift setzt erst an, wenn die Lenkung schon zur gewünschten Seite zeigt (sonst begänne
+ * er beim Seitenwechsel noch zur alten Seite – die Richtung legt die Lenkung beim Ansetzen fest).
+ */
+function macroCmd(a: number, from: number, k: number, driftDir: number): Cmd {
   const [steer, buttons, release] = ACTIONS[a < PROFI ? a : 2];
   const f = Math.min(1, (k + 1) / BLEND);
-  const st = from + (steer - from) * f;
-  return { steer: Math.round(Math.max(-1, Math.min(1, st)) * 127), buttons: release && k === 0 ? buttons & ~BTN_DRIFT : buttons };
+  const st = Math.max(-1, Math.min(1, from + (steer - from) * f));
+  let b = buttons;
+  if (b & BTN_DRIFT) {
+    if (release && k === 0) b &= ~BTN_DRIFT;
+    else if (driftDir === 0 && (st * steer <= 0 || Math.abs(st) <= 0.25)) b &= ~BTN_DRIFT;
+  }
+  return { steer: Math.round(st * 127), buttons: b };
+}
+
+/**
+ * Was die Ladung im Drift und der laufende Schub noch wert sind (Meter): Stufe des Mini-Turbos, als zündete er jetzt (vor
+ * Stufe 1 anteilig zur Hälfte), dazu die restlichen Schub-Ticks – je Sekunde Schub rund (V_BOOST − V_MAX) · 0,8 Meter. Ohne
+ * das verwürfe die Suche einen Drift, bevor sein Turbo zündet: Solange er lädt, sieht er nur schräger und langsamer aus.
+ */
+function turboValue(s: KartState): number {
+  const perTick = ((V_BOOST - V_MAX) * 0.8) / 60;
+  let ticks = s.boost;
+  if (s.driftDir !== 0) {
+    const stage = turboStage(s.driftCharge, s.char);
+    ticks += stage > 0 ? TURBO_TICKS[stage - 1] : (0.5 * TURBO_TICKS[0] * s.driftCharge) / TURBO_AT[0];
+  }
+  return ticks * perTick * W_TURBO;
 }
 
 /**

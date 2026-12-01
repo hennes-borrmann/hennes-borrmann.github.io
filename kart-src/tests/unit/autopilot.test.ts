@@ -273,9 +273,10 @@ describe('Autopilot', () => {
     console.log(
       `Planer gegen Profi, je 13 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter · Mini-Turbos ${sum.turbos} (Profi ${sum.proTurbos}) · Wand-Ticks ${sum.walls} (Profi ${sum.proWalls})`,
     );
-    expect(gain / n).toBeGreaterThan(12);
-    // In langen Kurven reiht er Mini-Turbos aneinander (Drift kurz lösen, gleich wieder ansetzen) – viel öfter als der Profi.
-    expect(sum.turbos).toBeGreaterThan(sum.proTurbos * 2);
+    expect(gain / n).toBeGreaterThan(35);
+    // Er reiht Mini-Turbos aneinander (Drift kurz lösen, gleich wieder ansetzen – in Kurven zur selben Seite, auf breiter
+    // Strecke im Zickzack) – viel öfter als der Profi.
+    expect(sum.turbos).toBeGreaterThan(sum.proTurbos * 5);
     // Und nicht auf Kosten der Bande.
     expect(sum.walls).toBeLessThanOrEqual(sum.proWalls + n / 4);
   });
@@ -369,6 +370,37 @@ describe('Autopilot', () => {
       ),
     )!;
     expect([snap.karts[0].state.auto, snap.karts[0].state.item, snap.karts[0].state.nextItem]).toEqual([437, ITEM_AUTO, ITEM_AUTO]);
+  });
+
+  it('Planer driftet auf breiter Gerade im Zickzack (Turbo an Turbo) – nahe an dem, was die Physik hergibt', { timeout: 120000 }, () => {
+    useTrack(longOval());
+    const run = (plan: boolean): { meters: number; turbos: number; walls: number } => {
+      const s = gridState(0);
+      placeAt(s, 10, 0, V_MAX);
+      s.auto = AUTO_TICKS;
+      const pilot = new AutoPilot(0);
+      const brain = newAutoBrain(0);
+      let prog = 0;
+      let turbos = 0;
+      let walls = 0;
+      for (let k = 0; k < AUTO_TICKS; k++) {
+        const ctx = { tick: k, time: k, place: 1, smoke: false };
+        const c = plan ? pilot.cmd(s, [], true, ctx, NEUTRAL, 1, { steps: 1200 }) : botCmd(s, brain, [], true, ctx);
+        const charge = s.driftCharge;
+        const before = s.seg;
+        if (stepKart(s, c, ENV) & EV_WALL) walls++;
+        if (charge > 0 && s.driftDir === 0 && s.boost > 0) turbos++;
+        if (k >= AUTO_CALC_TICKS) prog = addProgress(TRACK, prog, before, s.seg);
+      }
+      return { meters: prog * TRACK.step, turbos, walls };
+    };
+    const plan = run(true);
+    const pro = run(false);
+    console.log(`Gerade, 10 s Plan: Planer ${plan.meters.toFixed(0)} m (${plan.turbos} Turbos, ${plan.walls} Wand-Ticks), Profi ${pro.meters.toFixed(0)} m (${pro.turbos} Turbos)`);
+    // Dauerhaft im Schub wären es rund 330 m (gemessen mit einem festen Zickzack-Muster); geradeaus ohne Drift gut 260 m.
+    expect(plan.meters).toBeGreaterThan(pro.meters + 25);
+    expect(plan.turbos).toBeGreaterThanOrEqual(12);
+    expect(plan.walls).toBe(0);
   });
 
   it('Planer weicht pendelnden Hindernissen aus (Krabbe, Container, Gondel …) – zu jedem Zeitpunkt der Pendelbewegung', { timeout: 300000 }, () => {
@@ -485,7 +517,7 @@ describe('Autopilot', () => {
       const plan = run(true);
       rows.push(`${TRACK.def.name}: Planer ${plan.meters.toFixed(0)} m, Profi ${pro.meters.toFixed(0)} m`);
       expect(plan.falls, TRACK.def.name).toBe(0);
-      expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters + 50);
+      expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters + 200);
     }
     console.log(`Super-Autopilot, 63 s: ${rows.join(' · ')}`);
   });
