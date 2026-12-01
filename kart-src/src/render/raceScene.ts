@@ -42,7 +42,8 @@ import {
   GLUE_FIRE,
   GLUE_HIT,
   ROBOT_LEAP_AT,
-  AUTO_PLAN_TICKS,
+  AUTO_TICKS,
+  autoCalcLeft,
   goldOn,
   PAD_TICKS,
   SPIN_TICKS,
@@ -630,7 +631,7 @@ let autoWheelParts: { geos: THREE.BufferGeometry[]; mats: THREE.Material[] } | n
  * Autopilot: ein kleines Lenkrad über der Figur – türkiser Kranz mit Kontur, drei Speichen, gelbe Nabe. Es zeigt immer zur
  * Kamera und dreht sich mit der Fahrtrichtung des Karts (raceScene.frame). Teile einmal gebaut, von allen Karts geteilt.
  */
-function autoWheel(): THREE.Group {
+function autoWheel(superPilot: boolean): THREE.Group {
   if (!autoWheelParts) {
     const ring = new THREE.TorusGeometry(AUTO_WHEEL_R, 0.075, 8, 28);
     const spoke = new THREE.BoxGeometry(0.075, AUTO_WHEEL_R, 0.05);
@@ -641,12 +642,17 @@ function autoWheel(): THREE.Group {
     const rim = new THREE.MeshBasicMaterial({ color: 0x1fc8b6 });
     const steel = new THREE.MeshBasicMaterial({ color: 0x2d2a36 });
     const yel = new THREE.MeshBasicMaterial({ color: 0xffd23f });
-    autoWheelParts = { geos: [ring, spoke, hub], mats: [ink, rim, steel, yel] };
+    // (Super-Autopilot: goldener Kranz, rote Nabe)
+    const gold = new THREE.MeshBasicMaterial({ color: 0xffc21a });
+    const red = new THREE.MeshBasicMaterial({ color: 0xff5a4e });
+    autoWheelParts = { geos: [ring, spoke, hub], mats: [ink, rim, steel, yel, gold, red] };
   }
   const [ring, spoke, hub] = autoWheelParts.geos;
-  const [ink, rim, steel, yel] = autoWheelParts.mats;
+  const [ink, rimT, steel, yelT, gold, red] = autoWheelParts.mats;
+  const rim = superPilot ? gold : rimT;
+  const yel = superPilot ? red : yelT;
   const g = new THREE.Group();
-  g.name = 'Autopilot-Lenkrad';
+  g.name = superPilot ? 'Super-Autopilot-Lenkrad' : 'Autopilot-Lenkrad';
   const outline = new THREE.Mesh(ring, ink);
   outline.scale.setScalar(1.12);
   g.add(outline, new THREE.Mesh(ring, rim));
@@ -2605,7 +2611,7 @@ export class RaceScene {
       }
       // Autopilot: übernimmt (Funken um das Lenkrad) – und gibt ab
       if (e.auto > 0 && k.auto === 0) {
-        this.popAhead('AUTOPILOT!', e, 'cool', 3.4);
+        this.popAhead(e.autoLen > AUTO_TICKS ? 'SUPER-AUTOPILOT!' : 'AUTOPILOT!', e, 'cool', 3.4);
         this.burst(e.x, e.y + AUTO_WHEEL_Y, e.z, 10, 4, 0x7ff0e4, true, 0.14, 0.3, 2.5);
         this.emit('use-auto', k, local);
       }
@@ -3070,7 +3076,13 @@ export class RaceScene {
       // fremden Karts – beim eigenen stünde es mitten im Blick nach vorn (dort zeigt die Anzeige oben die Restzeit).
       k.autoK = Math.max(0, Math.min(1, e.auto > 0 && !local ? k.autoK + dt / 0.25 : k.autoK - dt / 0.2));
       if (k.autoK > 0) {
-        if (!k.autoWheel) this.scene.add((k.autoWheel = autoWheel()));
+        // (Gold für den Super-Autopiloten – wechselt die Art, wird das Lenkrad neu gebaut.)
+        const sup = e.autoLen > AUTO_TICKS;
+        if (k.autoWheel && (k.autoWheel.name === 'Super-Autopilot-Lenkrad') !== sup) {
+          this.scene.remove(k.autoWheel);
+          k.autoWheel = null;
+        }
+        if (!k.autoWheel) this.scene.add((k.autoWheel = autoWheel(sup)));
         const w = k.autoWheel;
         const yaw = dt > 0 ? Math.atan2(Math.sin(e.heading - k.autoHeading), Math.cos(e.heading - k.autoHeading)) / dt : 0;
         // (Rechts herum wird die Blickrichtung kleiner: Lenkrad im Uhrzeigersinn.)
@@ -3113,7 +3125,7 @@ export class RaceScene {
     }
     this.bumps(entities, localSlot);
     // Autopilot: die geplante Bahn vor dem eigenen Kart (nur hier – die anderen sehen sie nicht)
-    this.autoPathView.update(me ? this.autoPath : [], me ? [me.x, me.y, me.z, me.seg] : [], !!me && me.auto > AUTO_PLAN_TICKS, this.time, dt);
+    this.autoPathView.update(me ? this.autoPath : [], me ? [me.x, me.y, me.z, me.seg] : [], !!me && autoCalcLeft(me) > 0, this.time, dt);
     // Kurzschluss: vom Auslöser springt ein Blitz zu jedem, den es erwischt hat.
     for (const from of this.empFrom) {
       for (const hit of this.empHit) {

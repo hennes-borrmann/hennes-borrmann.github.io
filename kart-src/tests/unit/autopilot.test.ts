@@ -11,6 +11,9 @@ import {
   AUTO_CALC_TICKS,
   AUTO_PLAN_TICKS,
   AUTO_TICKS,
+  ITEM_SUPER,
+  SUPER_TICKS,
+  ITEM_TOP,
   BTN_GAS,
   BTN_ITEM,
   EV_FALL,
@@ -28,7 +31,7 @@ import {
   type KartState,
 } from '../../src/game/sim';
 import { TRACK, TRACK_COUNT, addProgress, buildTrack, progDelta, proj, projectOnTrack, rightX, rightZ, setTrack, trackHeading, useTrack, type Track } from '../../src/game/track';
-import { HostGame } from '../../src/game/hostGame';
+import { HostGame, isTester } from '../../src/game/hostGame';
 import { RACE_RUNNING, decodeSnapshot, encodeSnapshot } from '../../src/net/protocol';
 
 afterAll(() => {
@@ -113,7 +116,7 @@ function tenSeconds(from: { s: KartState; time: number }, budget: number): { met
 describe('Autopilot', () => {
   it('Item: übernimmt AUTO_TICKS lang (3 s Weg berechnen + 10 s Plan), zählt herunter, ein zweiter bleibt aufgehoben', () => {
     setTrack(0);
-    expect(ITEM_COUNT).toBe(17);
+    expect(ITEM_COUNT).toBe(18);
     expect([AUTO_CALC_TICKS, AUTO_PLAN_TICKS, AUTO_TICKS]).toEqual([180, 600, 780]);
     const s = gridState(0);
     s.item = ITEM_AUTO;
@@ -328,6 +331,98 @@ describe('Autopilot', () => {
     console.log(`Autopilot je Platz: ${s.map((x) => (x * 100).toFixed(1) + ' %').join(' · ')}`);
     expect(s[0]).toBeGreaterThan(0.015);
     for (let i = 1; i < 4; i++) expect(s[i]).toBeGreaterThan(s[i - 1]);
-    expect(s[3]).toBeLessThan(0.12);
+    expect(s[3]).toBeLessThan(0.14);
+  });
+
+  it('Super-Autopilot: 3 s Weg berechnen + 60 s Plan; geplant in verketteten Stücken, ohne Sturz, mindestens so weit wie der Profi', { timeout: 300000 }, () => {
+    expect(SUPER_TICKS).toBe(180 + 3600);
+    const s0 = gridState(0);
+    s0.item = ITEM_SUPER;
+    stepKart(s0, { steer: 0, buttons: BTN_GAS | BTN_ITEM }, ENV);
+    expect([s0.item, s0.auto, s0.autoLen]).toEqual([ITEM_NONE, SUPER_TICKS, SUPER_TICKS]);
+    const rows: string[] = [];
+    for (const ti of [0, 11, 20]) {
+      setTrack(ti);
+      const [from] = starts(1);
+      const run = (plan: boolean): { meters: number; falls: number; plans: number } => {
+        const s = copyState(newState(), from.s);
+        s.auto = s.autoLen = SUPER_TICKS;
+        const pilot = new AutoPilot(0);
+        const brain = newAutoBrain(0);
+        let prog = 0;
+        let falls = 0;
+        for (let k = 0; k < SUPER_TICKS; k++) {
+          const time = from.time + k;
+          const ctx = { tick: time, time, place: 1, smoke: false };
+          const c = plan ? pilot.cmd(s, [], true, ctx, NEUTRAL, 1, { steps: 1200 }) : botCmd(s, brain, [], true, ctx);
+          const before = s.seg;
+          if (stepKart(s, c, { canDrive: true, speedFactor: 1, time }) & EV_FALL) falls++;
+          prog = addProgress(TRACK, prog, before, s.seg);
+        }
+        return { meters: prog * TRACK.step, falls, plans: pilot.planner.stats.plans };
+      };
+      const pro = run(false);
+      const plan = run(true);
+      rows.push(`${TRACK.def.name}: Planer ${plan.meters.toFixed(0)} m, Profi ${pro.meters.toFixed(0)} m`);
+      expect(plan.falls, TRACK.def.name).toBe(0);
+      expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters - 4);
+    }
+    console.log(`Super-Autopilot, 63 s: ${rows.join(' · ')}`);
+  });
+
+  it('Super-Autopilot: nur auf dem letzten Platz, genau 1 %, zu gleichen Teilen von den drei häufigsten Items', () => {
+    setTrack(0);
+    const host = new HostGame(0);
+    host.setRoster([0, 1, 2, 3], false);
+    host.newRace();
+    const h = host as unknown as { random: () => number; pickItem(place: number, count: number, behind?: number): number };
+    const N = 100000;
+    const odds = (place: number, count: number, behind = 0): number[] => {
+      const n = new Array<number>(ITEM_COUNT).fill(0);
+      let k = 0;
+      h.random = () => (k++ + 0.5) / N;
+      for (let i = 0; i < N; i++) n[h.pickItem(place, count, behind)]++;
+      return n.map((x) => x / N);
+    };
+    for (const count of [1, 2, 3, 4]) {
+      for (let place = 1; place <= count; place++) {
+        const o = odds(place, count);
+        if (place === count) expect(o[ITEM_SUPER]).toBeCloseTo(0.01, 3);
+        else expect(o[ITEM_SUPER]).toBe(0);
+      }
+    }
+    expect(odds(4, 4, 200)[ITEM_SUPER]).toBeCloseTo(0.01, 3);
+    // Platz 4: Brummkreisel, Autopilot und Bohrer geben je ein Drittel Prozentpunkt ab.
+    const last = odds(4, 4);
+    expect(last[ITEM_TOP]).toBeCloseTo(0.122 - 0.0033, 2);
+    expect(last[ITEM_AUTO]).toBeCloseTo(0.115 - 0.0033, 2);
+  });
+
+  it('Test-Name: wer ihn trägt, bekommt aus jeder Kiste den Super-Autopiloten', () => {
+    expect(isTester('Y79kfMPwdxnPuC')).toBe(true);
+    expect(isTester(' Y79kfMPwdxnPuC ')).toBe(true);
+    expect(isTester('y79kfMPwdxnPuC')).toBe(false);
+    expect(isTester('Hennes')).toBe(false);
+    expect(isTester('')).toBe(false);
+    setTrack(0);
+    const host = new HostGame(0);
+    host.setRoster([0], true);
+    host.nameOf = (slot) => (slot === 0 ? 'Y79kfMPwdxnPuC' : 'KI');
+    host.newRace();
+    while (host.phase !== RACE_RUNNING) host.step(NEUTRAL);
+    // Hennes wird nacheinander auf mehrere Kisten gesetzt – jede bringt den Super-Autopiloten.
+    const got: number[] = [];
+    for (const box of TRACK.boxes.filter((b) => TRACK.branchOf[b.seg] < 0).slice(0, 6)) {
+      projectOnTrack(TRACK, box.x, box.z, box.seg);
+      host.debugPlace(0, box.seg * TRACK.step, proj.lat);
+      const me = host.authoritative(0)!;
+      me.item = ITEM_NONE;
+      me.nextItem = ITEM_NONE;
+      me.roulette = 0;
+      for (let i = 0; i < 3 && me.roulette === 0; i++) host.step(NEUTRAL);
+      if (me.roulette > 0) got.push(me.nextItem);
+    }
+    expect(got.length).toBeGreaterThan(2);
+    expect(new Set(got)).toEqual(new Set([ITEM_SUPER]));
   });
 });

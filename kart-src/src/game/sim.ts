@@ -221,7 +221,13 @@ export const ITEM_HOOK = 15;
  * (bzw. der Host für KI und den eigenen Fahrer) mit ai.ts aus – siehe autoCmd.
  */
 export const ITEM_AUTO = 16;
-export const ITEM_COUNT = 17;
+/**
+ * "Super-Autopilot": derselbe Autopilot, nur hält er eine Minute (nach den drei Sekunden „Weg wird berechnet“). Selten –
+ * in einem von hundert Fällen – und nur für den Letzten. Der Planer rechnet die Minute in Stücken von AUTO_PLAN_TICKS:
+ * das nächste jeweils während der letzten AUTO_CALC_TICKS des laufenden voraus (planner.ts).
+ */
+export const ITEM_SUPER = 17;
+export const ITEM_COUNT = 18;
 /**
  * Autopilot: so lange übernimmt er (Ticks) – zuerst AUTO_CALC_TICKS lang „Weg wird berechnet“ (es fährt schon der Profi,
  * dessen Fahrt der Planer genau vorhersagen kann), danach AUTO_PLAN_TICKS lang der berechnete Plan.
@@ -229,6 +235,17 @@ export const ITEM_COUNT = 17;
 export const AUTO_CALC_TICKS = 180;
 export const AUTO_PLAN_TICKS = 600;
 export const AUTO_TICKS = AUTO_CALC_TICKS + AUTO_PLAN_TICKS;
+/** Super-Autopilot: so lange fährt er den Plan (Ticks) und so lange übernimmt er insgesamt. */
+export const SUPER_PLAN_TICKS = 3600;
+export const SUPER_TICKS = AUTO_CALC_TICKS + SUPER_PLAN_TICKS;
+
+/** Autopilot: so viele Ticks dauert die Rechenphase noch (0 = vorbei oder aus). */
+export function autoCalcLeft(s: KartState): number {
+  if (s.auto <= 0) return 0;
+  // (Ohne Angabe der Länge: die übliche, die zur Restzeit passt.)
+  const len = s.autoLen >= s.auto ? s.autoLen : s.auto > AUTO_TICKS ? SUPER_TICKS : AUTO_TICKS;
+  return Math.max(0, AUTO_CALC_TICKS - (len - s.auto));
+}
 
 /** Eine Eingabe für genau einen Simulationsschritt. */
 export interface Cmd {
@@ -352,8 +369,10 @@ export interface KartState {
    * aimSeg) – bis es dort ist, längstens HOOK_PULL_MAX Ticks.
    */
   hook: number;
-  /** Autopilot: verbleibende Ticks (0 = aus). Solange er läuft, kommen die Eingaben aus ai.ts (autoCmd). */
+  /** Autopilot: verbleibende Ticks (0 = aus). Solange er läuft, kommen die Eingaben aus dem Planer (planner.ts). */
   auto: number;
+  /** Autopilot: so lange lief er beim Einschalten (AUTO_TICKS oder SUPER_TICKS) – daraus folgt die Rechenphase. */
+  autoLen: number;
   /**
    * Enterhaken: Platz des Karts, an dem er hängt (−1 = keins: er krallt sich bei aim* in die Fahrbahn). Setzt der Host beim
    * Wurf; solange der Haken an einem Kart hängt, führt er aim* jeden Tick dessen Lage nach.
@@ -724,6 +743,7 @@ export function newState(): KartState {
     plant: 0,
     hook: 0,
     auto: 0,
+    autoLen: 0,
     hookAim: -1,
     aimV: 0,
   };
@@ -770,6 +790,7 @@ export function copyState(dst: KartState, src: KartState): KartState {
   dst.plant = src.plant;
   dst.hook = src.hook;
   dst.auto = src.auto;
+  dst.autoLen = src.autoLen;
   dst.hookAim = src.hookAim;
   dst.aimV = src.aimV;
   return dst;
@@ -2704,7 +2725,11 @@ function useItem(s: KartState, air: boolean, onRail = false): number {
     case ITEM_AUTO:
       // Der Autopilot übernimmt (ab dem nächsten Schritt kommen die Eingaben aus ai.ts). Läuft schon einer, bleibt er aufgehoben.
       if (s.auto > 0) used = false;
-      else s.auto = AUTO_TICKS;
+      else s.auto = s.autoLen = AUTO_TICKS;
+      break;
+    case ITEM_SUPER:
+      if (s.auto > 0) used = false;
+      else s.auto = s.autoLen = SUPER_TICKS;
       break;
     case ITEM_DRILL:
       // Einstecken beginnt (das Kart fährt weiter). Ein zweiter Bohrer bleibt aufgehoben, bis der erste im Boden steckt.

@@ -314,6 +314,11 @@ export class HostLobby {
     return this.seats.filter((s): s is Seat => s !== null).map((s) => s.slot);
   }
 
+  /** Name des Fahrers auf diesem Platz ('' = frei). */
+  nameOf(slot: number): string {
+    return this.seats[slot]?.name ?? '';
+  }
+
   linkOf(slot: number): Link | null {
     return this.seats[slot]?.link ?? null;
   }

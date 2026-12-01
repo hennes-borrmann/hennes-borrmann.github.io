@@ -26,7 +26,6 @@ import type { BotContext } from './ai';
 import { AutoPilot, autoPath } from './planner';
 import { EntityInterp, lerpState } from './interp';
 import {
-  AUTO_TICKS,
   DT,
   EV_BLOCK,
   EV_DRAFT,
@@ -205,7 +204,7 @@ export class ClientGame implements GameView {
     // wie jede Eingabe); die Item-Taste bleibt beim Fahrer.
     if (this.predicted.auto > 0) {
       this.autoPilot ??= new AutoPilot(this.localSlot);
-      if (this.predicted.auto >= AUTO_TICKS) this.autoPilot.planner.stop();
+      if (this.predicted.auto >= this.predicted.autoLen) this.autoPilot.stop();
       const others: KartState[] = [];
       for (const r of this.remotes.values()) if (!r.info.finished) others.push(r.info.state);
       const ctx: BotContext = { tick: Math.round(this.hostTick(nowSec)), time: this.envTime, place: this.own?.place ?? 1, smoke: false };

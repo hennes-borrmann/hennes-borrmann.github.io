@@ -2,6 +2,7 @@
 
 import {
   ITEM_AUTO,
+  ITEM_SUPER,
   ITEM_BOOST,
   ITEM_DRILL,
   ITEM_EMP,
@@ -133,6 +134,16 @@ export const ITEMS: Record<number, ItemInfo> = {
       '<circle cx="11" cy="13" r="2.600" fill="currentColor"/>' +
       `<path d="M3.800 12h4.600M13.600 12h4.600M11 15.600v4.700" ${STROKE}/>` +
       '<path d="M20 0.800l1 2.600 2.600 1-2.600 1-1 2.600-1-2.600-2.600-1 2.600-1z" fill="currentColor"/>',
+  },
+  [ITEM_SUPER]: {
+    name: 'Super-Autopilot',
+    hint: 'Fährt 1 Minute für dich',
+    // Lenkrad mit Krone darüber.
+    icon:
+      '<circle cx="12" cy="14.600" r="7.400" fill="none" stroke="currentColor" stroke-width="2.400"/>' +
+      '<circle cx="12" cy="14.600" r="2.300" fill="currentColor"/>' +
+      `<path d="M5.400 13.700h4.200M14.400 13.700h4.200M12 17v4.300" ${STROKE}/>` +
+      '<path d="M5.600 5.800 8.200 2.400l2.300 3 1.500-3.800 1.500 3.800 2.300-3 2.600 3.400-1 1.700H6.600z" fill="currentColor"/>',
   },
 };
 

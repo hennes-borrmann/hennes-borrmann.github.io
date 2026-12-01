@@ -38,6 +38,7 @@ import {
   ITEM_SMOKE,
   ITEM_ROBOT,
   ITEM_AUTO,
+  ITEM_SUPER,
   ITEM_GLUE,
   GLUE_RANGE,
   ITEM_HOOK,
@@ -1468,7 +1469,8 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
         break;
       }
       case ITEM_AUTO:
-        // Autopilot: gleich einschalten – er fährt besser als jede Stärke darunter (und der Profi verliert nichts).
+      case ITEM_SUPER:
+        // Autopilot (und Super-Autopilot): gleich einschalten – er fährt besser als jede Stärke darunter (und der Profi verliert nichts).
         press = s.auto === 0 && b.holding > 20;
         break;
       case ITEM_GLUE:
