@@ -1181,12 +1181,104 @@ function crawlerBlocks(t: Track, x: number, y: number, z: number, radius: number
  * seitlich streift man an ihnen entlang wie an einer Bande; wer mit viel
  * Überschuss auffährt (oder überrollt wird), schleudert.
  */
+/**
+ * Verkehr, vorsortiert (je Strecke einmal): Fahrzeuge mit festem Tempo je Tempo-Gruppe nach ihrer Lage zur Zeit 0, dazu
+ * die übrigen (U-Bahn, Straßenbahn). So prüft stepTraffic nur die, die überhaupt in der Nähe sein können – in derselben
+ * Reihenfolge wie t.vehicles, mit genau denselben Prüfungen.
+ */
+interface TrafficIndex {
+  groups: { speed: number; offs: Float64Array; ids: Int32Array; m1: number; m2: number }[];
+  rest: Int32Array;
+}
+const trafficCache = new WeakMap<Track, TrafficIndex>();
+const NEAR_IDS = new Int32Array(512);
+function trafficIndex(t: Track): TrafficIndex {
+  let ix = trafficCache.get(t);
+  if (ix) return ix;
+  const lap = t.n * t.step;
+  const bySpeed = new Map<number, number[]>();
+  const rest: number[] = [];
+  t.vehicles.forEach((v, i) => {
+    if (v.plan || v.line) rest.push(i);
+    else {
+      const g = bySpeed.get(v.speed) ?? [];
+      g.push(i);
+      bySpeed.set(v.speed, g);
+    }
+  });
+  const groups: TrafficIndex['groups'] = [];
+  for (const [speed, list] of bySpeed) {
+    const norm = (i: number): number => {
+      const o = t.vehicles[i].offset % lap;
+      return o < 0 ? o + lap : o;
+    };
+    list.sort((a, b) => norm(a) - norm(b));
+    let m1 = 0;
+    let m2 = 0;
+    for (const i of list) {
+      const v = t.vehicles[i];
+      m1 = Math.max(m1, v.half + 8);
+      m2 = Math.max(m2, (v.cars - 1) * v.pitch + v.half + WAKE_LENGTH + 8);
+    }
+    groups.push({ speed, offs: Float64Array.from(list, norm), ids: Int32Array.from(list), m1: m1 + 1, m2: m2 + 1 });
+  }
+  ix = { groups, rest: Int32Array.from(rest) };
+  trafficCache.set(t, ix);
+  return ix;
+}
+
+/** Erste Stelle in offs (aufsteigend) mit Wert ≥ x. */
+function lowerBound(offs: Float64Array, x: number): number {
+  let lo = 0;
+  let hi = offs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (offs[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Die Fahrzeuge, die zur Zeit time beim Fortschritt mine (m) überhaupt in Reichweite sein können – nach Nummer sortiert. */
+function nearVehicles(t: Track, mine: number, time: number): number {
+  const ix = trafficIndex(t);
+  const lap = t.n * t.step;
+  let n = 0;
+  const add = (i: number): void => {
+    if (n >= NEAR_IDS.length) return;
+    // (einsortieren: nach Nummer aufsteigend)
+    let k = n++;
+    while (k > 0 && NEAR_IDS[k - 1] > i) {
+      NEAR_IDS[k] = NEAR_IDS[k - 1];
+      k--;
+    }
+    NEAR_IDS[k] = i;
+  };
+  for (let r = 0; r < ix.rest.length; r++) add(ix.rest[r]);
+  for (const g of ix.groups) {
+    const len = g.m1 + g.m2;
+    if (len >= lap) {
+      for (let q = 0; q < g.ids.length; q++) add(g.ids[q]);
+      continue;
+    }
+    let a = (mine - g.m1 - (g.speed * time) / 60) % lap;
+    if (a < 0) a += lap;
+    const b = a + len;
+    for (let q = lowerBound(g.offs, a); q < g.offs.length && g.offs[q] <= b; q++) add(g.ids[q]);
+    if (b > lap) for (let q = 0; q < g.offs.length && g.offs[q] <= b - lap; q++) add(g.ids[q]);
+  }
+  return n;
+}
+
 function stepTraffic(t: Track, s: KartState, time: number): number {
   let ev = 0;
   const lap = t.n * t.step;
   const mine = t.prog[s.seg] * t.step;
   let inWake = false;
-  for (const v of t.vehicles) {
+  const near = t.vehicles.length > 8 ? nearVehicles(t, mine, time) : -1;
+  const count = near >= 0 ? near : t.vehicles.length;
+  for (let vi = 0; vi < count; vi++) {
+    const v = t.vehicles[near >= 0 ? NEAR_IDS[vi] : vi];
     // Grob: nur Fahrzeuge in der Nähe (gemessen am Fortschritt auf der Hauptstrecke; die U-Bahn nach der Entfernung).
     if (v.plan) {
       if (!metroNear(t, v, s.x, s.z, time)) continue;

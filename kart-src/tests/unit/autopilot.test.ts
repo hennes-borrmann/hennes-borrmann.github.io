@@ -281,7 +281,7 @@ describe('Autopilot', () => {
     expect(sum.walls).toBeLessThanOrEqual(sum.proWalls + n / 4);
   });
 
-  it('Planer: in der Rechenphase fährt der Profi und die Bahn wächst nach vorn; danach steht der ganze Plan', () => {
+  it('Planer: zu Beginn der Rechenphase fährt der Profi und die Bahn wächst nach vorn; danach steht der ganze Plan', () => {
     setTrack(0);
     const [from] = starts(1);
     const s = copyState(newState(), from.s);
@@ -295,8 +295,9 @@ describe('Autopilot', () => {
       const time = from.time + k;
       const ctx = { tick: time, time, place: 1, smoke: false };
       const c = pilot.cmd(s, [], true, ctx, NEUTRAL, 1, { steps: 1200 });
-      // In der Rechenphase genau die Eingaben des Profis (mit Autopilot-Regeln).
-      if (k < AUTO_CALC_TICKS) {
+      // In den ersten zwei Dritteln der Rechenphase genau die Eingaben des Profis (mit Autopilot-Regeln) – danach darf der
+      // Planer schon übernehmen, wenn seine Suche weit genug voraus ist.
+      if (k < AUTO_CALC_TICKS * 0.6) {
         const p = botCmd(ghost, brain, [], true, ctx);
         expect([c.steer, c.buttons]).toEqual([p.steer, p.buttons & ~BTN_ITEM]);
         stepKart(ghost, p, { canDrive: true, speedFactor: 1, time });

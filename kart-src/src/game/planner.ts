@@ -63,6 +63,11 @@ const MACRO = 10;
 const WINDOW = 60;
 /** Auf eine Abweichung vom Profi legt er sich erst fest, wenn die Suche so viele Schritte weiter ist (fünf Sekunden). */
 const LOOK = 30;
+/**
+ * Rechenphase: Der Profi fährt nur diesen Anteil davon fest; danach darf der Planer schon abweichen, sobald seine Suche
+ * weit genug voraus ist (zum Ende der angezeigten Rechenphase steht dann der ganze Plan). So driftet er früher los.
+ */
+const CALC_SHARE = 0.66;
 /** Nachbessern: neu gesucht wird ab diesem Anteil der restlichen Plan-Schritte voraus (siehe refine). */
 const REFINE = 0.35;
 /** Fehlen der Suche so viele Schritte Vorausschau (nach einem Neustart), rechnet sie doppelt so schnell nach vorn. */
@@ -221,6 +226,8 @@ export class AutoPlanner {
   private speed = 1;
   /** Bis zu dieser Stufe fährt der Profi (Rechenphase): dort wird nichts anderes gesucht. */
   private calc = LEAD;
+  /** Bis zu dieser Stufe soll die Suche zum ersten Mal bis zum Ende reichen (Ende der angezeigten Rechenphase). */
+  private calcEnd = LEAD;
   /** Breite der Suche für die nächste Stufe; geschätzte Rechenleistung (Schritte je Tick, über Neustarts hinweg). */
   private beam = PLAN.beam;
   private rate = PLAN.rate;
@@ -264,7 +271,8 @@ export class AutoPlanner {
     this.hostTick0 = hostTick;
     this.end = Math.max(MACRO, ticks);
     this.speed = speed;
-    this.calc = Math.max(LEAD, Math.ceil(calcTicks / MACRO));
+    this.calcEnd = Math.max(LEAD, Math.ceil(calcTicks / MACRO));
+    this.calc = Math.max(LEAD, Math.ceil((calcTicks * CALC_SHARE) / MACRO));
     this.beam = PLAN.beam;
     this.tick = 0;
     this.lanes = [];
@@ -481,7 +489,7 @@ export class AutoPlanner {
     const fd = this.frontier[0].depth;
     const missing = Math.max(1, this.maxDepth() - fd);
     let beam: number;
-    if (j + 1 <= this.calc) beam = (this.rate * Math.max(MACRO, this.calc * MACRO - this.tick)) / (missing * NODE_COST);
+    if (j + 1 <= this.calcEnd && fd < this.maxDepth()) beam = (this.rate * Math.max(MACRO, this.calcEnd * MACRO - this.tick)) / (missing * NODE_COST);
     else if (this.refining) beam = (this.rate * Math.max(MACRO, this.refineBy - this.tick)) / (missing * NODE_COST);
     else if (fd < j + 1 + LOOK) beam = PLAN.min;
     else beam = (this.rate * MACRO * 0.85) / (NODE_COST * (1 + Math.min(1, (missing - 1) / CATCH_UP)));
@@ -710,17 +718,36 @@ function safeSpeed(s: KartState, v: number): number {
   const t = TRACK;
   if (s.seg >= t.total) return 99;
   const aLat = A_LAT * CORNER * (CHARACTERS[s.char] ?? CHARACTERS[0]).grip;
+  const effs = curveEff(t);
   const reach = (v * v) / (2 * DECEL) + 20;
   let cap = 99;
+  // (Schrittweise die Strecke entlang – walk(walk(i, a), b) = walk(i, a + b).)
+  let i = s.seg;
+  let at = 0;
   for (let d = 0; d <= reach; d += 3) {
-    const i = walk(t, s.seg, Math.round(d / t.step));
-    const c = curvSeen(t, i);
-    const eff = Math.abs(c) / (bankGrip(t, i, c > 0 ? 1 : -1) * (SURFACES[t.surf[i]] ?? SURFACES[0]).grip);
+    const n = Math.round(d / t.step);
+    i = walk(t, i, n - at);
+    at = n;
+    const eff = effs[i];
     if (eff < 1e-4) continue;
     const vc = Math.sqrt(aLat / eff);
     cap = Math.min(cap, Math.sqrt(vc * vc + 2 * DECEL * Math.max(0, d - 3)));
   }
   return cap;
+}
+
+/** Je Strecke: wie sehr jeder Abschnitt das Kurventempo begrenzt (Krümmung durch Griff aus Neigung und Belag). */
+const effCache = new WeakMap<Track, Float64Array>();
+function curveEff(t: Track): Float64Array {
+  let a = effCache.get(t);
+  if (a) return a;
+  a = new Float64Array(t.total);
+  for (let i = 0; i < t.total; i++) {
+    const c = curvSeen(t, i);
+    a[i] = Math.abs(c) / (bankGrip(t, i, c > 0 ? 1 : -1) * (SURFACES[t.surf[i]] ?? SURFACES[0]).grip);
+  }
+  effCache.set(t, a);
+  return a;
 }
 
 /** Je Strecke: wie viele Abschnitte es von hier bis zum Ende der Flugstrecke sind (0 = keine Flugstrecke). */

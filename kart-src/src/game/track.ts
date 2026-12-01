@@ -1925,21 +1925,90 @@ export function newVehiclePose(): VehiclePose {
  * Lage des Wagens car (0 = vorderster) von Fahrzeug v zur Rennzeit time
  * (Ticks seit "Los", auch gebrochen oder negativ).
  */
+/**
+ * Zug mit befahrbaren Dächern: Lage jedes Wagens (m) zu den zuletzt gefragten Zeitpunkten (siehe vehiclePose) – vier
+ * Fächer nach dem Tick, denn stepKart fragt je Schritt zwei Zeitpunkte ab (davor und jetzt).
+ */
+const trainChain = new WeakMap<Vehicle, { time: number; s: Float64Array; n: number }[]>();
+
+/**
+ * Gemerkte Wagen-Lagen (Fahrzeuge mit festem Tempo): je Fahrzeug 32 Fächer nach dem Tick, je Wagen x, y, z, heading,
+ * slope, bank, seg, lat. Dieselbe Lage wird oft gefragt – von stepKart mehrmals je Tick, vom Autopiloten für jede Variante,
+ * die er durchspielt, wieder für dieselben Ticks.
+ */
+const POSE_SLOTS = 32;
+const poseCache = new WeakMap<Vehicle, { time: number; have: Uint8Array; data: Float64Array }[]>();
+
 export function vehiclePose(t: Track, v: Vehicle, car: number, time: number, out: VehiclePose): VehiclePose {
   if (v.plan) return metroPose(t, v, car, time, out);
-  const lap = t.n * t.step;
   if (v.line) return tramPose(t, v, car, time, out);
+  let slots = poseCache.get(v);
+  if (!slots) {
+    slots = Array.from({ length: POSE_SLOTS }, () => ({ time: Number.NaN, have: new Uint8Array(v.cars), data: new Float64Array(v.cars * 8) }));
+    poseCache.set(v, slots);
+  }
+  const slot = slots[Math.floor(time) & (POSE_SLOTS - 1)];
+  if (slot.time !== time) {
+    slot.time = time;
+    slot.have.fill(0);
+  }
+  const o = car * 8;
+  const d = slot.data;
+  if (car >= 0 && car < v.cars && slot.have[car]) {
+    out.x = d[o];
+    out.y = d[o + 1];
+    out.z = d[o + 2];
+    out.heading = d[o + 3];
+    out.slope = d[o + 4];
+    out.bank = d[o + 5];
+    out.seg = d[o + 6];
+    out.lat = d[o + 7];
+    return out;
+  }
+  fixedPose(t, v, car, time, out);
+  if (car >= 0 && car < v.cars) {
+    slot.have[car] = 1;
+    d[o] = out.x;
+    d[o + 1] = out.y;
+    d[o + 2] = out.z;
+    d[o + 3] = out.heading;
+    d[o + 4] = out.slope;
+    d[o + 5] = out.bank;
+    d[o + 6] = out.seg;
+    d[o + 7] = out.lat;
+  }
+  return out;
+}
+
+/** Lage eines Wagens eines Fahrzeugs mit festem Tempo (ungemerkt – siehe vehiclePose). */
+function fixedPose(t: Track, v: Vehicle, car: number, time: number, out: VehiclePose): VehiclePose {
+  const lap = t.n * t.step;
   let s = vehicleAt(v, time, lap);
   if (car > 0 && v.roofs) {
     // Ein langer Zug reicht durch mehrere Kurven: Jeder Wagen folgt dem vor ihm im Abstand der Kupplung, gemessen
     // auf der eigenen Spur an der Stelle, an der er gerade ist – sonst klafften die Kupplungen in einer S-Kurve
     // meterweit auf (und wer über die Dächer fährt, fiele hinein).
-    for (let c = 0; c < car; c++) {
-      const at = Math.min(t.n - 1, Math.floor(s / t.step));
-      const scale = Math.max(0.6, Math.min(1.6, 1 - ((v.lat * t.rh[at]) / t.def.roadHalf) * t.curv[at]));
-      s -= v.pitch / scale;
-      if (s < 0) s += lap;
+    // (Die Kette wird je Zeitpunkt nur einmal gerechnet und gemerkt – gefragt wird oft für jeden Wagen, mehrmals je Tick.)
+    let slots = trainChain.get(v);
+    if (!slots) {
+      slots = [0, 1, 2, 3].map(() => ({ time: Number.NaN, s: new Float64Array(v.cars), n: 0 }));
+      trainChain.set(v, slots);
     }
+    const c = slots[Math.floor(time) & 3];
+    if (c.time !== time) {
+      c.time = time;
+      c.s[0] = s;
+      c.n = 1;
+    }
+    while (c.n <= car) {
+      let x = c.s[c.n - 1];
+      const at = Math.min(t.n - 1, Math.floor(x / t.step));
+      const scale = Math.max(0.6, Math.min(1.6, 1 - ((v.lat * t.rh[at]) / t.def.roadHalf) * t.curv[at]));
+      x -= v.pitch / scale;
+      if (x < 0) x += lap;
+      c.s[c.n++] = x;
+    }
+    s = c.s[car];
   } else if (car > 0) {
     // Hintere Wagen folgen im Abstand der Kupplung – gemessen auf der eigenen Spur, nicht auf der
     // Mittellinie: außen in der Kurve ist der Weg länger, innen kürzer (curv > 0 = Rechtskurve).
