@@ -94,7 +94,7 @@ const PROFI = ACTIONS.length;
 
 // Bewertung (Meter Fortschritt gleichwertig)
 const W_SPEED = 0.35;
-const W_WALL = 8;
+const W_WALL = 25;
 const W_SPIN = 40;
 const W_FALL = 600;
 const W_NEAR = 15;
@@ -114,13 +114,20 @@ const DECEL = 34;
  */
 const W_GLIDE = 30;
 const GLIDE_MARGIN = 1.5;
-/** So nah (Mitte zu Mitte, m) an einem anderen Kart kostet es W_NEAR (zweimal je Schritt geprüft). */
-const NEAR = 2.4;
+/**
+ * Andere Karts (zweimal je Schritt geprüft, Mitte zu Mitte): näher als NEAR (fast Berührung) kostet W_NEAR, näher als
+ * CLOSE ein wenig (W_CLOSE) – so überholt er mit etwas Luft, wo Platz ist, und eng nur, wo es sich lohnt.
+ */
+const NEAR = 2.3;
+const CLOSE = 2.9;
+const W_CLOSE = 2;
+/** Wie lange (s) die Querbewegung eines anderen Karts in die Vorausschätzung eingeht (danach bleibt es in seiner Spur). */
+const LAT_AHEAD = 0.5;
 /** Ab so viel Abweichung vom Erwarteten (m bzw. m/s) wird neu geplant. */
 const OFF_POS = 0.25;
 const OFF_V = 1;
 /** Alle so viele Ticks wird nachgesehen, wo die anderen Karts und die Dinge auf der Strecke gerade sind. */
-const OBSERVE = 30;
+const OBSERVE = 10;
 
 /** Ein Ding auf der Strecke, in das man nicht hineinfahren will (Ölfleck, Rollreifen, Brummkreisel). */
 export interface Obstacle {
@@ -200,7 +207,7 @@ export class AutoPlanner {
   /** Was der Plan für jetzt erwartet (jeden Tick mitgerechnet, mit genau den Eingaben, die gefahren werden). */
   private readonly expect = newState();
   /** Die anderen Karts zuletzt (Spur, Tempo, wann gesehen) und ihre vorausgeschätzten Orte je Planticks. */
-  private lanes: { seg: number; lat: number; v: number; y: number }[] = [];
+  private lanes: { seg: number; lat: number; vl: number; v: number; y: number }[] = [];
   private lanesAt = 0;
   private readonly othersCache = new Map<number, KartState[]>();
   /** Ölflecken, Rollreifen, Brummkreisel (wann gesehen). */
@@ -267,7 +274,8 @@ export class AutoPlanner {
       .filter((o) => o.respawn === 0)
       .map((o) => {
         projectOnTrack(t, o.x, o.z, o.seg);
-        return { seg: proj.seg, lat: proj.lat, v: Math.max(0, forwardSpeed(o)), y: o.y - t.py[proj.seg] };
+        const vl = o.vx * rightX(t, proj.seg) + o.vz * rightZ(t, proj.seg);
+        return { seg: proj.seg, lat: proj.lat, vl, v: Math.max(0, forwardSpeed(o)), y: o.y - t.py[proj.seg] };
       });
     this.lanesAt = this.tick;
     this.othersCache.clear();
@@ -471,11 +479,19 @@ export class AutoPlanner {
   /** Strafe für die Nähe zu anderen Karts im Plantick tick. */
   private nearCost(s: KartState, tick: number): number {
     let c = 0;
-    for (const o of this.othersAt(tick)) if (Math.abs(o.y - s.y) < 2 && Math.hypot(o.x - s.x, o.z - s.z) < NEAR) c += W_NEAR;
+    for (const o of this.othersAt(tick)) {
+      if (Math.abs(o.y - s.y) > 2) continue;
+      const d = Math.hypot(o.x - s.x, o.z - s.z);
+      if (d < NEAR) c += W_NEAR;
+      else if (d < CLOSE) c += W_CLOSE;
+    }
     return c;
   }
 
-  /** Die anderen Karts im Plantick tick: mit ihrem zuletzt gesehenen Tempo die Strecke entlang, jedes in seiner Spur. */
+  /**
+   * Die anderen Karts im Plantick tick: mit ihrem zuletzt gesehenen Tempo die Strecke entlang, jedes in seiner Spur (die
+   * es eine halbe Sekunde lang noch mit seiner Querbewegung wechselt).
+   */
   private othersAt(tick: number): KartState[] {
     const t = TRACK;
     const key = tick >> 2;
@@ -484,10 +500,11 @@ export class AutoPlanner {
     const dt = Math.max(0, key * 4 - this.lanesAt) / 60;
     const list = this.lanes.map((l) => {
       const seg = walk(t, l.seg, Math.round((l.v * dt) / t.step));
+      const lat = Math.max(-t.wh[seg], Math.min(t.wh[seg], l.lat + l.vl * Math.min(dt, LAT_AHEAD)));
       const o = newState();
       o.seg = seg;
-      o.x = t.px[seg] + rightX(t, seg) * l.lat;
-      o.z = t.pz[seg] + rightZ(t, seg) * l.lat;
+      o.x = t.px[seg] + rightX(t, seg) * lat;
+      o.z = t.pz[seg] + rightZ(t, seg) * lat;
       o.y = t.py[seg] + l.y;
       o.heading = Math.atan2(t.tx[seg], t.tz[seg]);
       o.vx = t.tx[seg] * l.v;
