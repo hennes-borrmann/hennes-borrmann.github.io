@@ -22,7 +22,7 @@ import {
   type SnapshotKart,
   type SnapshotThing,
 } from '../net/protocol';
-import { AI_MEDIUM, botCmd, botSpeed, newBrain, rubberBand, type BotBrain, type BotContext } from './ai';
+import { AI_MEDIUM, autoCmd, botCmd, botSpeed, newAutoBrain, newBrain, rubberBand, type BotBrain, type BotContext } from './ai';
 import { SIZE_MASS, sizeClass, sizeScale } from './mechanics';
 import { EntityInterp, lerpState } from './interp';
 import {
@@ -62,6 +62,8 @@ import {
   GLUE_RANGE,
   glueKart,
   ITEM_HOOK,
+  ITEM_AUTO,
+  AUTO_TICKS,
   HOOK_ANCHOR,
   HOOK_LATCH,
   HOOK_REACH,
@@ -169,6 +171,11 @@ const GOLD_SHOVE = 5;
 /** Bohrer: Gewicht in der Auslosung des Letzten; davor weniger, je weiter vorn (siehe pickItem) – der Erste bekommt ihn nie. */
 const DRILL_WEIGHT_LAST = 12;
 /**
+ * Autopilot: auf jedem Platz zu haben, je weiter hinten, desto häufiger – Gewicht von AUTO_WEIGHT[0] (Platz 1) linear bis
+ * AUTO_WEIGHT[1] (letzter Platz); allein AUTO_WEIGHT[0]. Bei vier Fahrern etwa jede 30. Kiste vorn, jede 12. hinten.
+ */
+const AUTO_WEIGHT = [3.5, 9.5];
+/**
  * Enterhaken: Gewicht in der Auslosung je Platz (Stelle = Platz; ab Platz 4 das letzte). Am häufigsten für den Zweiten
  * (bei rund 117 insgesamt: gut jede siebte Kiste), dann für den Dritten (jede zehnte) und Vierten (jede vierzehnte); der
  * Erste bekommt ihn nie – vor ihm fährt niemand, an den er sich heranziehen könnte. Seinen Anteil nimmt er den
@@ -211,6 +218,8 @@ interface HostKart {
   /** Verbindung des Mitspielers steht (bei Host und KI immer true). */
   online: boolean;
   brain: BotBrain | null;
+  /** Autopilot (Item): sein Gehirn – neu bei jedem Einschalten (null = keiner gelaufen). */
+  autoBrain: BotBrain | null;
   state: KartState;
   prev: KartState;
   ptick: number;
@@ -430,7 +439,7 @@ export class HostGame implements GameView {
 
       if (k.local) {
         copyState(k.prev, k.state);
-        this.advance(k, localCmd);
+        this.advance(k, k.state.auto > 0 ? this.autoInput(k, localCmd, canDrive, raceTime) : localCmd);
         continue;
       }
 
@@ -454,7 +463,11 @@ export class HostGame implements GameView {
         const cmd = botCmd(k.state, k.brain, others, canDrive, this.botCtx);
         this.env.canDrive = canDrive;
         this.env.speedFactor = botSpeed(k.brain, this.env.speedFactor);
-        this.advance(k, cmd);
+        // Mit Autopilot fährt auch die KI wie der Autopilot – im Tempo eines Menschen (ohne Gummiband und eigene Stärke).
+        if (k.state.auto > 0) {
+          this.env.speedFactor = 1;
+          this.advance(k, this.autoInput(k, NEUTRAL, canDrive, raceTime));
+        } else this.advance(k, cmd);
         if (!k.bot) {
           k.starved++;
           if (k.queue.length > 0) k.queue = [];
@@ -684,6 +697,7 @@ export class HostGame implements GameView {
       bot,
       online: true,
       brain: bot ? newBrain(slot, this.aiLevel) : null,
+      autoBrain: null,
       state,
       prev: copyState(newState(), state),
       ptick: 0,
@@ -767,7 +781,7 @@ export class HostGame implements GameView {
   /** Wer vorn liegt, bekommt eher Abwehr; wer hinten liegt, eher Schub und Angriff. */
   private pickItem(place: number, count: number, behind = 0): number {
     let table: number[];
-    // Reihenfolge: Zisch, Rollreifen, Ölfleck, Brummkreisel, Stoßfänger, Kurzschluss, Nebelkerze, Roboter, Abschleppdrache, Rakete, Gleiter, Get Gold, Bohrer, Kleber, Enterhaken
+    // Reihenfolge: Zisch, Rollreifen, Ölfleck, Brummkreisel, Stoßfänger, Kurzschluss, Nebelkerze, Kugel, Abschleppdrache, Rakete, Gleiter, Get Gold, Bohrer, Kleber, Enterhaken (+ Autopilot)
     // (Den Gleiter bekommt jeder; vorn etwas seltener. Get Gold auch – vorn selten, hinten etwa jede zehnte Kiste.
     // Den Bohrer nie auf Platz 1; dahinter mit (Platzanteil)^1,5 steigend bis DRILL_WEIGHT_LAST auf dem letzten Platz –
     // bei vier Fahrern auf Platz 2 in knapp 2 %, auf Platz 3 in gut 5 %, hinten in jeder neunten Kiste. Den Kleber
@@ -794,8 +808,10 @@ export class HostGame implements GameView {
       const keep = Math.max(0, (plain - hook) / plain);
       for (const i of HOOK_FROM) table[i] *= keep;
     }
+    // Der Autopilot kommt obendrauf: auf jedem Platz, nach hinten häufiger.
+    table.push(count > 1 ? AUTO_WEIGHT[0] + ((AUTO_WEIGHT[1] - AUTO_WEIGHT[0]) * (place - 1)) / (count - 1) : AUTO_WEIGHT[0]);
     // Die Rakete gibt es nur auf dem letzten Platz, und selten (etwa jede elfte Kiste) – unabhängig vom Drachen, der dort auch drin bleibt.
-    const items = [ITEM_BOOST, ITEM_TIRE, ITEM_OIL, ITEM_TOP, ITEM_GUARD, ITEM_EMP, ITEM_SMOKE, ITEM_ROBOT, ITEM_KITE, ITEM_ROCKET, ITEM_WING, ITEM_GOLD, ITEM_DRILL, ITEM_GLUE, ITEM_HOOK];
+    const items = [ITEM_BOOST, ITEM_TIRE, ITEM_OIL, ITEM_TOP, ITEM_GUARD, ITEM_EMP, ITEM_SMOKE, ITEM_ROBOT, ITEM_KITE, ITEM_ROCKET, ITEM_WING, ITEM_GOLD, ITEM_DRILL, ITEM_GLUE, ITEM_HOOK, ITEM_AUTO];
     let total = 0;
     for (const w of table) total += w;
     let r = this.random() * total;
@@ -1298,6 +1314,19 @@ export class HostGame implements GameView {
     const r = hitKart(k.state);
     if (r === HIT_BLOCKED) this.fx(k, 'block');
     else if (r !== HIT_NONE) this.fx(k, 'hit');
+  }
+
+  /** Autopilot: die Eingabe für kart k (own = die eigene des Fahrers – nur seine Item-Taste zählt). */
+  private autoInput(k: HostKart, own: Cmd, canDrive: boolean, raceTime: number): Cmd {
+    // (Frisch eingeschaltet steht der Zähler noch auf AUTO_TICKS: dann ein neues Gehirn, ohne Reste vom letzten Mal.)
+    if (!k.autoBrain || k.state.auto >= AUTO_TICKS) k.autoBrain = newAutoBrain(k.slot);
+    const others: KartState[] = [];
+    for (const o of this.karts.values()) if (o !== k && !o.finished) others.push(o.state);
+    const ctx: BotContext = { tick: this.tick, time: raceTime, place: k.place, smoke: false, boxes: this.boxTimers };
+    const cmd = autoCmd(k.state, k.autoBrain, others, canDrive, ctx, own);
+    this.env.canDrive = canDrive;
+    this.env.time = raceTime;
+    return cmd;
   }
 
   private inSmoke(s: KartState): boolean {

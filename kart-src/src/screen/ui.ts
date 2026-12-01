@@ -3,7 +3,10 @@
 
 import { BOT_NAMES } from '../game/ai';
 import type { CupDraw, LobbyPlayer, SnapshotThing } from '../net/protocol';
-import { CHARACTERS, ITEM_NONE, MAX_PLAYERS } from '../game/sim';
+import { AUTO_TICKS, CHARACTERS, ITEM_NONE, MAX_PLAYERS, TICK_RATE } from '../game/sim';
+
+/** Autopilot: so lange lenkt er (Sekunden) – der volle Balken. */
+const AUTO_SECONDS = AUTO_TICKS / TICK_RATE;
 import { CODE_ALPHABET, ROOM_CODE_LENGTH, isValidCode, normalizeCode } from '../net/codes';
 import { $, h, ms } from '../util/dom';
 import { getTrack, type Track } from '../game/track';
@@ -109,6 +112,8 @@ export interface RaceHudModel {
   glue: number;
   /** Kleber: zählt die Treffer – ein neuer Treffer bringt neue Kleckse. */
   glueHits: number;
+  /** Autopilot: so viele Sekunden lenkt er noch (0 = aus). */
+  auto: number;
 }
 
 export interface SettingsModel {
@@ -803,6 +808,14 @@ export class ScreenUi {
     if (!m.frozenTime) this.shownTime = m.timeSec;
     this.setText('rh-time', formatTime(this.shownTime));
     this.setText('rh-speed', String(m.speedKmh));
+    // Autopilot: Restzeit (Zehntel) und Balken; in den letzten zwei Sekunden blinkt die Anzeige.
+    const autoBox = $('rh-auto');
+    if (m.auto > 0) {
+      autoBox.hidden = false;
+      this.setText('rh-auto-time', m.auto.toFixed(1).replace('.', ','));
+      $('rh-auto-fill').style.transform = `scaleX(${Math.min(1, m.auto / AUTO_SECONDS)})`;
+      autoBox.dataset.ending = String(m.auto < 2);
+    } else autoBox.hidden = true;
     if (this.hudCache.placeAttr !== String(m.place)) {
       this.hudCache.placeAttr = String(m.place);
       $('rh-place-box').dataset.place = String(m.place);

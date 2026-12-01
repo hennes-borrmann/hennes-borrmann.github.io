@@ -145,6 +145,9 @@ export interface SceneEvent {
     | 'use-rocket'
     /** Gleiter: Absprung (die Flügel gehen dann mit 'wings' auf). */
     | 'use-wing'
+    /** Autopilot: übernimmt / gibt die Steuerung zurück. */
+    | 'use-auto'
+    | 'auto-end'
     /** Kugel: das Kart rollt sich zusammen / sie landet und springt auf / Satz nach vorn. */
     | 'use-robot'
     | 'robot-step'
@@ -407,7 +410,13 @@ interface KartView {
   inCastle: boolean;
   /** Get Gold: Restzeit im letzten Bild (Ticks, wie KartState.gold). */
   gold: number;
-  /** Roboter: Ticks seit dem Auslösen im letzten Bild, dieselbe Zeit weich in Sekunden, zuletzt gesehene Schrittzahl. */
+  /** Autopilot: Restzeit im letzten Bild (Ticks), wie weit das Lenkrad zu sehen ist (0 … 1), sein Einschlag (rad), Blickrichtung im letzten Bild. */
+  auto: number;
+  autoK: number;
+  autoTurn: number;
+  autoHeading: number;
+  autoWheel: THREE.Group | null;
+  /** Kugel: Ticks seit dem Auslösen im letzten Bild, dieselbe Zeit weich in Sekunden. */
   robot: number;
   robotT: number;
   /** Kleber: Restzeit im letzten Bild (Ticks); Pistole: Zeit seit dem Auslösen (weich, Sekunden); der Schuss ist raus / angekommen. */
@@ -608,6 +617,47 @@ function labelRenderables(root: THREE.Object3D): { obj: THREE.Object3D; label: s
   };
   walk(root, '');
   return out;
+}
+
+/** Autopilot: so hoch über der Fahrbahn schwebt das Lenkrad (m, mal Maßstab des Karts), so groß ist es (Halbmesser, m). */
+const AUTO_WHEEL_Y = 2.05;
+const AUTO_WHEEL_R = 0.42;
+let autoWheelParts: { geos: THREE.BufferGeometry[]; mats: THREE.Material[] } | null = null;
+
+/**
+ * Autopilot: ein kleines Lenkrad über der Figur – türkiser Kranz mit Kontur, drei Speichen, gelbe Nabe. Es zeigt immer zur
+ * Kamera und dreht sich mit der Fahrtrichtung des Karts (raceScene.frame). Teile einmal gebaut, von allen Karts geteilt.
+ */
+function autoWheel(): THREE.Group {
+  if (!autoWheelParts) {
+    const ring = new THREE.TorusGeometry(AUTO_WHEEL_R, 0.075, 8, 28);
+    const spoke = new THREE.BoxGeometry(0.075, AUTO_WHEEL_R, 0.05);
+    spoke.translate(0, -AUTO_WHEEL_R / 2, 0);
+    const hub = new THREE.CylinderGeometry(0.13, 0.13, 0.08, 16);
+    hub.rotateX(Math.PI / 2);
+    const ink = new THREE.MeshBasicMaterial({ color: 0x16131c, side: THREE.BackSide });
+    const rim = new THREE.MeshBasicMaterial({ color: 0x1fc8b6 });
+    const steel = new THREE.MeshBasicMaterial({ color: 0x2d2a36 });
+    const yel = new THREE.MeshBasicMaterial({ color: 0xffd23f });
+    autoWheelParts = { geos: [ring, spoke, hub], mats: [ink, rim, steel, yel] };
+  }
+  const [ring, spoke, hub] = autoWheelParts.geos;
+  const [ink, rim, steel, yel] = autoWheelParts.mats;
+  const g = new THREE.Group();
+  g.name = 'Autopilot-Lenkrad';
+  const outline = new THREE.Mesh(ring, ink);
+  outline.scale.setScalar(1.12);
+  g.add(outline, new THREE.Mesh(ring, rim));
+  for (const a of [Math.PI / 2, -Math.PI / 2, 0]) {
+    const m = new THREE.Mesh(spoke, steel);
+    m.rotation.z = a;
+    g.add(m);
+  }
+  g.add(new THREE.Mesh(hub, yel));
+  // (Über allem anderen, damit es auch hinter einer Bande noch zu sehen ist – wie die Namensschilder.)
+  g.traverse((o) => (o.renderOrder = 6));
+  g.visible = false;
+  return g;
 }
 
 function labelSprite(name: string, color: string): THREE.Sprite {
@@ -1074,6 +1124,7 @@ export class RaceScene {
       if (!d) {
         this.scene.remove(k.visual.root);
         if (k.label) this.scene.remove(k.label);
+        if (k.autoWheel) this.scene.remove(k.autoWheel);
         k.visual.dispose();
         this.karts.delete(slot);
       } else if (k.label && k.label.name !== d.name) {
@@ -1129,6 +1180,7 @@ export class RaceScene {
       // Andere Figur gewählt als im letzten Rennen: Kart neu bauen.
       this.scene.remove(k.visual.root);
       if (k.label) this.scene.remove(k.label);
+      if (k.autoWheel) this.scene.remove(k.autoWheel);
       k.visual.dispose();
       this.karts.delete(slot);
     }
@@ -1209,6 +1261,11 @@ export class RaceScene {
       sizeK: 1,
       inCastle: false,
       gold: 0,
+      auto: 0,
+      autoK: 0,
+      autoTurn: 0,
+      autoHeading: 0,
+      autoWheel: null,
       robot: 0,
       robotT: 0,
       glue: 0,
@@ -2541,6 +2598,16 @@ export class RaceScene {
           this.shake = Math.max(this.shake, 0.8);
         }
       }
+      // Autopilot: übernimmt (Funken um das Lenkrad) – und gibt ab
+      if (e.auto > 0 && k.auto === 0) {
+        this.popAhead('AUTOPILOT!', e, 'cool', 3.4);
+        this.burst(e.x, e.y + AUTO_WHEEL_Y, e.z, 10, 4, 0x7ff0e4, true, 0.14, 0.3, 2.5);
+        this.emit('use-auto', k, local);
+      }
+      if (e.auto === 0 && k.auto > 0 && k.auto < 30) {
+        this.burst(e.x, e.y + AUTO_WHEEL_Y, e.z, 6, 3, 0xffd23f, true, 0.12, 0.25, 2);
+        this.emit('auto-end', k, local);
+      }
       // Kugel: das Kart rollt sich zusammen (Funken an der Naht), Satz nach vorn (Staub vom Absprung), Landung (Hülle springt auf)
       if (e.robot > 0 && k.robot === 0) {
         this.popAhead('KUGEL!', e, 'cool', 3.6);
@@ -2727,6 +2794,7 @@ export class RaceScene {
     k.rocket = e.rocket;
     k.gold = e.gold;
     k.robot = e.robot;
+    k.auto = e.auto;
     k.glue = e.glue;
     k.plant = e.plant;
     k.boost = e.boost;
@@ -2993,6 +3061,25 @@ export class RaceScene {
       // (Als Kugel rollt es auf der Hülle – keine Reifenspuren.)
       this.trail(k, e, speed, air || twistK || k.hoverK > 0.5 || k.robotT > 0, pose.driftStage, dt);
 
+      // Autopilot: Lenkrad über der Figur, zur Kamera gedreht; es lenkt mit, so wie sich das Kart gerade dreht. Nur über
+      // fremden Karts – beim eigenen stünde es mitten im Blick nach vorn (dort zeigt die Anzeige oben die Restzeit).
+      k.autoK = e.auto > 0 && !local ? Math.min(1, k.autoK + dt / 0.25) : Math.max(0, k.autoK - dt / 0.2);
+      if (k.autoK > 0) {
+        if (!k.autoWheel) this.scene.add((k.autoWheel = autoWheel()));
+        const w = k.autoWheel;
+        const yaw = dt > 0 ? Math.atan2(Math.sin(e.heading - k.autoHeading), Math.cos(e.heading - k.autoHeading)) / dt : 0;
+        // (Rechts herum wird die Blickrichtung kleiner: Lenkrad im Uhrzeigersinn.)
+        k.autoTurn += (Math.max(-1.7, Math.min(1.7, yaw * 1.1)) - k.autoTurn) * Math.min(1, dt * 8);
+        const sc = root.scale.y * (k.autoK < 1 ? 1 + 0.25 * Math.sin(k.autoK * Math.PI) : 1) * k.autoK;
+        w.visible = true;
+        w.position.set(e.x, e.y + AUTO_WHEEL_Y * root.scale.y + Math.sin(this.time * 3 + e.slot) * 0.06, e.z);
+        if (twistK && this.twistTurn(e.x, e.z, e.seg)) this.twistApply(w.position);
+        w.quaternion.copy(this.camera.quaternion);
+        w.rotateZ(k.autoTurn);
+        w.scale.setScalar(Math.max(0.001, sc));
+      } else if (k.autoWheel) k.autoWheel.visible = false;
+      k.autoHeading = e.heading;
+
       if (local) {
         me = e;
         meView = k;
@@ -3006,7 +3093,8 @@ export class RaceScene {
         // Auf jede Entfernung etwa gleich groß; ganz nah stört das Schild nur.
         const ls = Math.max(0.5, Math.min(1.7, dist / 20));
         k.label.scale.set(3.6 * ls, 0.9 * ls, 1);
-        k.label.position.set(e.x, e.y + 2.5 + ls * 0.4, e.z);
+        // (Mit Autopilot steht das Lenkrad an seiner Stelle: das Schild rückt darüber.)
+        k.label.position.set(e.x, e.y + 2.5 + ls * 0.4 + k.autoK * 0.75, e.z);
         if (twistK && this.twistTurn(e.x, e.z, e.seg)) this.twistApply(k.label.position);
         k.label.visible = dist < 90 && dist > 8;
       }
@@ -3015,6 +3103,7 @@ export class RaceScene {
       if (k.seen) continue;
       k.visual.root.visible = false;
       if (k.label) k.label.visible = false;
+      if (k.autoWheel) k.autoWheel.visible = false;
       k.fresh = true;
     }
     this.bumps(entities, localSlot);

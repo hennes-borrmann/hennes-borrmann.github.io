@@ -3242,7 +3242,8 @@ const I_GOLD = 12;
 const I_DRILL = 13;
 // (14 ist der Kleber.)
 const I_HOOK = 15;
-const I_COUNT = 16;
+const I_AUTO = 16;
+const I_COUNT = 17;
 
 // Farben des Brummkreisels auf der Strecke (things.ts) – auch sonst die Item-Farben.
 const I_RED = 0xff5a4e;
@@ -3508,6 +3509,21 @@ function buildToyBall(b: Builder): void {
   b.put(cyl(0.153, 0.153, 0.05, 16), { bone: 0, color: I_YEL, pos: [0, 0.2, 0], rot: [0, 0, HALF_PI], outline: 0.4 });
   for (const z of [-0.155, 0.155]) b.put(sphere(0.022, 0.022, 0.012, 8, 6), { bone: 0, color: I_INK, pos: [0, 0.2, z], rot: [0, z > 0 ? 0 : Math.PI, 0], outline: 0 });
   b.put(sphere(0.035, 0.025, 0.012, 8, 6), { bone: 0, color: 0xffffff, pos: [-0.06, 0.29, 0.1], rot: [-0.7, -0.5, 0], outline: 0 });
+}
+
+/** Autopilot: kleines Lenkrad zum Einstecken – türkiser Kranz, drei Speichen, gelbe Nabe mit leuchtendem Chip. */
+function buildAutoProp(b: Builder): void {
+  const ring: V3[] = [];
+  for (let k = 0; k <= 18; k++) {
+    const a = (k / 18) * TAU;
+    ring.push([Math.sin(a) * 0.14, 0.2 + Math.cos(a) * 0.14, 0]);
+  }
+  b.put(sweep(ring, 0.028, 8), { bone: 0, color: I_TURQ, outline: 0.5 });
+  for (const a of [HALF_PI, -HALF_PI, Math.PI]) {
+    b.put(box(0.026, 0.13, 0.02), { bone: 0, color: STEEL, pos: [Math.sin(a) * 0.07, 0.2 + Math.cos(a) * 0.07, 0], rot: [0, 0, -a], outline: 0.4 });
+  }
+  b.put(cyl(0.045, 0.045, 0.04, 12), { bone: 0, color: I_YEL, pos: [0, 0.2, 0.005], rot: [HALF_PI, 0, 0], outline: 0.5 });
+  b.put(sphere(0.022, 0.022, 0.012, 8, 6), { bone: 0, color: 0xffffff, pos: [0, 0.2, 0.03], outline: 0 });
 }
 
 /** Kleber: weiße Tube mit gelbem Etikett, die rote Tülle offen – vorn quillt schon Kleber heraus. */
@@ -4069,6 +4085,7 @@ function getItemGeos(): ItemGeo[] {
     buildDrill,
     buildGlueTube,
     buildHookProp,
+    buildAutoProp,
   ];
   const out: ItemGeo[] = [];
   for (let i = 0; i < I_COUNT; i++) {
@@ -4350,6 +4367,8 @@ const GESTURES: (Gesture | null)[] = [
   // Enterhaken: keine Geste – Schwingen, Wurf und Ziehen folgen dem Spielstand (pose.hook, siehe planItem und hookHands).
   null,
 ];
+// Autopilot: wie die Kugel hochhalten und aufs Armaturenbrett drücken – das kleine Lenkrad rastet ein und verschwindet.
+GESTURES[I_AUTO] = GESTURES[I_ROBOT];
 
 // ───────────────────────────── Get Gold ─────────────────────────────
 //

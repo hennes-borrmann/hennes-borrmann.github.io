@@ -212,7 +212,17 @@ export const ITEM_GLUE = 14;
  * nie für den Ersten.
  */
 export const ITEM_HOOK = 15;
-export const ITEM_COUNT = 16;
+/**
+ * "Autopilot": Zehn Sekunden lang lenkt, bremst und driftet der Computer – auf der Ideallinie, mit Drift-Turbos (auch auf
+ * breiten Geraden), über die Boost-Felder, auf den schnellsten Weg, und er überholt mit Abstand. Schneller als das Kart
+ * fahren kann, wird es dabei nicht; Items setzt er keine ein (das bleibt beim Fahrer). Das Kart zeigt ein kleines Lenkrad
+ * über der Figur. Auf jedem Platz, je weiter hinten, desto häufiger. Die Eingaben rechnet der Bildschirm des Fahrers
+ * (bzw. der Host für KI und den eigenen Fahrer) mit ai.ts aus – siehe autoCmd.
+ */
+export const ITEM_AUTO = 16;
+export const ITEM_COUNT = 17;
+/** Autopilot: so lange übernimmt er (Ticks). */
+export const AUTO_TICKS = 600;
 
 /** Eine Eingabe für genau einen Simulationsschritt. */
 export interface Cmd {
@@ -336,6 +346,8 @@ export interface KartState {
    * aimSeg) – bis es dort ist, längstens HOOK_PULL_MAX Ticks.
    */
   hook: number;
+  /** Autopilot: verbleibende Ticks (0 = aus). Solange er läuft, kommen die Eingaben aus ai.ts (autoCmd). */
+  auto: number;
   /**
    * Enterhaken: Platz des Karts, an dem er hängt (−1 = keins: er krallt sich bei aim* in die Fahrbahn). Setzt der Host beim
    * Wurf; solange der Haken an einem Kart hängt, führt er aim* jeden Tick dessen Lage nach.
@@ -705,6 +717,7 @@ export function newState(): KartState {
     glueAim: -1,
     plant: 0,
     hook: 0,
+    auto: 0,
     hookAim: -1,
     aimV: 0,
   };
@@ -750,6 +763,7 @@ export function copyState(dst: KartState, src: KartState): KartState {
   dst.glueAim = src.glueAim;
   dst.plant = src.plant;
   dst.hook = src.hook;
+  dst.auto = src.auto;
   dst.hookAim = src.hookAim;
   dst.aimV = src.aimV;
   return dst;
@@ -1435,6 +1449,8 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   }
   // Roboter: Verwandeln, Laufen, Satz – spätestens jetzt ist er wieder ein Kart.
   if (s.robot > 0 && ++s.robot > ROBOT_TICKS) s.robot = 0;
+  // Autopilot: läuft ab (auch im Schleudern, in der Luft, am Drachen – die Zeit ist die Zeit).
+  if (s.auto > 0) s.auto--;
   // Kleber: läuft ab; beim Schützen klappt die Pistole nach dem Schuss wieder ein.
   if (s.glue > 0) s.glue--;
   if (s.glueShot > 0 && ++s.glueShot > GLUE_SHOT_TICKS) {
@@ -2678,6 +2694,11 @@ function useItem(s: KartState, air: boolean, onRail = false): number {
         s.aimZ = s.z;
         s.aimSeg = s.seg;
       }
+      break;
+    case ITEM_AUTO:
+      // Der Autopilot übernimmt (ab dem nächsten Schritt kommen die Eingaben aus ai.ts). Läuft schon einer, bleibt er aufgehoben.
+      if (s.auto > 0) used = false;
+      else s.auto = AUTO_TICKS;
       break;
     case ITEM_DRILL:
       // Einstecken beginnt (das Kart fährt weiter). Ein zweiter Bohrer bleibt aufgehoben, bis der erste im Boden steckt.

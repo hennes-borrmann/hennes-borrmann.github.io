@@ -87,6 +87,7 @@ const EMPTY_HUD = {
   smoke: 0,
   glue: 0,
   glueHits: 0,
+  auto: 0,
 };
 
 const HOST_ONLY_FX = new Set<FxKind>(['hit', 'bump', 'pickup', 'finish', 'block', 'stall', 'glue', 'lap', 'finallap']);
@@ -1276,6 +1277,7 @@ export class App {
       smoke: this.scene?.smoke ?? 0,
       glue: this.scene?.glue ?? 0,
       glueHits: this.scene?.glueHits ?? 0,
+      auto: me && race.phase === RACE_RUNNING && !me.finished ? me.auto / TICK_RATE : 0,
     });
 
     if (race.phase === RACE_RESULTS && !this.resultsShown) {

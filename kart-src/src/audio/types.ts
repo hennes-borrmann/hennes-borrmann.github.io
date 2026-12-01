@@ -23,6 +23,8 @@ export type SfxName =
   | 'use-guard' // Stoßfänger (Schutz) aktiviert
   | 'use-emp' // Kurzschluss (elektrischer Schlag für die Gegner)
   | 'use-smoke' // Nebelkerze (Zischen, Puff)
+  | 'use-auto' // Autopilot übernimmt: Servo surrt an, zwei Klicks, aufsteigender Dreiklang wie eine Bordansage (~0,5 s)
+  | 'auto-end' // Autopilot gibt ab: zwei fallende Töne, „bi-bu“ (~0,3 s)
   | 'use-robot' // Kugel: das Kart rollt sich zusammen – zwei Servos surren hoch, vier Teile rasten ein, Hydraulik zischt, zum Schluss piept er „bi-bup“ (~0,65 s)
   | 'robot-step' // Kugel: sie landet und springt auf – kurzes, metallisches Stampfen (~0,15 s)
   | 'robot-jump' // Kugel: Satz nach vorn – Hydraulikstoß, Schlag, dann laufen die Servos rückwärts und es rastet ein (~0,7 s)

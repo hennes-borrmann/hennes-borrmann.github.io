@@ -6,7 +6,7 @@
 import { type Cmd, type KartState } from '../game/sim';
 
 /** Wird bei jeder inkompatiblen Änderung erhöht; steckt auch in den Peer-Kennungen. */
-export const PROTOCOL_VERSION = 30;
+export const PROTOCOL_VERSION = 31;
 const ID_PREFIX = `hbkart${PROTOCOL_VERSION}`;
 
 export const roomPeerId = (code: string): string => `${ID_PREFIX}-r-${code}`;
@@ -267,7 +267,7 @@ export const THING_TOP = 3;
 export const THING_SMOKE = 4;
 export const THING_DRILL = 5;
 
-const STATE_SIZE = 79;
+const STATE_SIZE = 82;
 const SNAP_HEADER = 19;
 const SNAP_KART_SIZE = 9 + STATE_SIZE + 7;
 const SNAP_THING_SIZE = 29;
@@ -363,10 +363,14 @@ function writeState(v: DataView, o: number, s: KartState): void {
   v.setUint16(o + 72, s.hook);
   v.setInt8(o + 74, s.hookAim);
   v.setFloat32(o + 75, s.aimV);
+  // (Item-Nummern ab 16: das fünfte Bit von item und nextItem)
+  v.setUint8(o + 79, ((s.item >> 4) & 1) | (((s.nextItem >> 4) & 1) << 1));
+  v.setUint16(o + 80, s.auto);
 }
 
 function readState(v: DataView, o: number): KartState {
   const items = v.getUint8(o + 39);
+  const high = v.getUint8(o + 79);
   return {
     x: v.getFloat32(o),
     y: v.getFloat32(o + 4),
@@ -384,8 +388,8 @@ function readState(v: DataView, o: number): KartState {
     shield: v.getUint8(o + 36),
     stall: v.getUint8(o + 37),
     respawn: v.getUint8(o + 38),
-    item: items & 15,
-    nextItem: items >> 4,
+    item: (items & 15) | ((high & 1) << 4),
+    nextItem: (items >> 4) | (((high >> 1) & 1) << 4),
     roulette: v.getUint8(o + 40),
     flags: v.getUint8(o + 41),
     char: v.getUint8(o + 42),
@@ -409,6 +413,7 @@ function readState(v: DataView, o: number): KartState {
     hook: v.getUint16(o + 72),
     hookAim: v.getInt8(o + 74),
     aimV: v.getFloat32(o + 75),
+    auto: v.getUint16(o + 80),
   };
 }
 

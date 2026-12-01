@@ -1,6 +1,7 @@
 // Namen und Symbole der Items – für die Anzeige auf Bildschirm und Handy.
 
 import {
+  ITEM_AUTO,
   ITEM_BOOST,
   ITEM_DRILL,
   ITEM_EMP,
@@ -122,6 +123,16 @@ export const ITEMS: Record<number, ItemInfo> = {
       '<path d="M2.100 9.200h4.600l-2.300 4z" fill="currentColor"/><path d="M17.300 9.200h4.600l-2.300 4z" fill="currentColor"/>' +
       '<circle cx="12" cy="17.900" r="2.500" fill="none" stroke="currentColor" stroke-width="2.200"/>' +
       '<path d="M9.800 19.600c-1.900 1.500-3.700.3-5.600 2.500" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"/>',
+  },
+  [ITEM_AUTO]: {
+    name: 'Autopilot',
+    hint: 'Fährt 10 s perfekt für dich',
+    // Lenkrad (Kranz, Nabe, drei Speichen), oben rechts ein Funkeln: es lenkt von selbst.
+    icon:
+      '<circle cx="11" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2.600"/>' +
+      '<circle cx="11" cy="13" r="2.600" fill="currentColor"/>' +
+      `<path d="M3.800 12h4.600M13.600 12h4.600M11 15.600v4.700" ${STROKE}/>` +
+      '<path d="M20 0.800l1 2.600 2.600 1-2.600 1-1 2.600-1-2.600-2.600-1 2.600-1z" fill="currentColor"/>',
   },
 };
 

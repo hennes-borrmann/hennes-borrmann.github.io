@@ -237,6 +237,77 @@
   min-width: 68px;
 }
 
+/* --- Autopilot: Restzeit unter der Runde, oben Mitte ---------------------------- */
+
+.rh-auto {
+  position: absolute;
+  top: calc(var(--safe-t) + 54px);
+  left: 50%;
+  transform: translateX(-50%) skewX(-10deg);
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  column-gap: 10px;
+  padding: 5px 16px 7px;
+  background: #1fc8b6;
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 rgba(22, 19, 28, 0.45);
+  animation: rh-auto-in 0.3s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+
+.rh-auto > * {
+  transform: skewX(10deg);
+}
+
+@keyframes rh-auto-in {
+  from {
+    transform: translateX(-50%) skewX(-10deg) translateY(-14px) scale(0.6);
+    opacity: 0;
+  }
+}
+
+.rh-auto-label {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.rh-auto strong {
+  font: 700 22px/1 var(--font-mono);
+  color: var(--ink);
+  min-width: 46px;
+  text-align: right;
+}
+
+.rh-auto-bar {
+  grid-column: 1 / -1;
+  display: block;
+  height: 5px;
+  margin-top: 5px;
+  background: rgba(22, 19, 28, 0.25);
+}
+
+.rh-auto-bar b {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  transform-origin: left center;
+}
+
+/* Die letzten zwei Sekunden: gleich selbst übernehmen */
+.rh-auto[data-ending='true'] {
+  background: var(--accent);
+  animation: rh-auto-blink 0.5s steps(2, jump-none) infinite;
+}
+
+@keyframes rh-auto-blink {
+  50% {
+    background: #fff;
+  }
+}
+
 /* --- Reihenfolge: links ------------------------------------------------------ */
 
 .rh-order {

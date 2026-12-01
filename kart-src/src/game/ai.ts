@@ -37,6 +37,7 @@ import {
   ITEM_ROCKET,
   ITEM_SMOKE,
   ITEM_ROBOT,
+  ITEM_AUTO,
   ITEM_GLUE,
   GLUE_RANGE,
   ITEM_HOOK,
@@ -147,6 +148,15 @@ export interface BotBrain {
   runUp: boolean;
   /** Einfacher Zufallsgenerator, damit jeder Bot sich anders, aber wiederholbar verhält. */
   rand: number;
+  /**
+   * Autopilot (Item): fährt wie der Profi – Ideallinie, spät bremsen, Drift-Turbos, Boost-Felder, schnellster Weg –, setzt
+   * keine Items ein, überholt mit Abstand statt aufzufahren und driftet auch auf breiten Geraden für einen Mini-Turbo.
+   */
+  auto: boolean;
+  /** Autopilot, Drift auf der Geraden: Stand (0 aus, 1 gegenlenken, 2 driften), Ticks im Stand, Driftrichtung (±1). */
+  sd: number;
+  sdK: number;
+  sdDir: number;
 }
 
 /** Was die KI außer den Kart-Zuständen über das Rennen wissen muss. */
@@ -214,8 +224,37 @@ export function newBrain(slot: number, level = AI_MEDIUM): BotBrain {
     itemPressed: false,
     runUp: false,
     rand: 12345 + slot * 7919,
+    auto: false,
+    sd: 0,
+    sdK: 0,
+    sdDir: 0,
   };
 }
+
+/** Gehirn für den Autopiloten eines Fahrers: der Profi auf der Ideallinie, mit den Autopilot-Regeln. */
+export function newAutoBrain(slot: number): BotBrain {
+  return { ...newBrain(slot, AI_PRO), auto: true };
+}
+
+/**
+ * Autopilot: die Eingabe für diesen Schritt – die des Profis mit den Autopilot-Regeln (brain aus newAutoBrain), ohne seine
+ * Items: Die Item-Taste bleibt beim Fahrer (own). Wer das auf welchem Gerät rechnet: der Bildschirm des Fahrers für sich
+ * selbst (die Eingaben gehen wie sonst an den Host), der Host für seinen eigenen Fahrer und für die KI.
+ */
+export function autoCmd(s: KartState, b: BotBrain, others: KartState[], racing: boolean, ctx: BotContext, own: Cmd): Cmd {
+  const c = botCmd(s, b, others, racing, ctx);
+  return { steer: c.steer, buttons: (c.buttons & ~BTN_ITEM) | (own.buttons & BTN_ITEM) };
+}
+
+/**
+ * Autopilot, Drift auf der Geraden: so lange wird vorher gegengelenkt (pre, Ticks) – dann weit driften bis Turbo-Stufe 1;
+ * nur auf so viel gerader Strecke voraus (ahead, m), mindestens so breit (half, halbe Fahrbahn, m), ab diesem Tempo
+ * (speed, m/s). on = false schaltet ihn ab (für Vergleiche in den Tests).
+ */
+export const AUTO_DRIFT = { on: true, pre: 14, ahead: 60, half: 6, speed: 22, bend: 1 / 200 };
+/** Autopilot, Überholen: so weit seitlich neben einem Kart vorbei (Mitte zu Mitte, m); so weit voraus wird geschaut (m). */
+const PASS_LAT = 2.9;
+const PASS_LOOK = 32;
 
 function random(b: BotBrain): number {
   b.rand = (b.rand * 16807) % 2147483647;
@@ -516,6 +555,54 @@ function mainOffset(seg: number): number {
   return (t.px[m] - t.px[seg]) * rightX(t, seg) + (t.pz[m] - t.pz[seg]) * rightZ(t, seg);
 }
 
+/**
+ * Autopilot: Ist hier Platz für einen Drift auf der Geraden? Schnell genug, kein Schub, die nächsten AUTO_DRIFT.ahead m (fast) gerade,
+ * breit, mit Bande und ohne Besonderheiten (Lücke, Schiene, Band, Flug, Fluss …), kein Boost-Feld, keine Streckenmechanik,
+ * kein Verkehr, kein Kart in der Nähe und das eigene Kart nicht zu weit draußen.
+ */
+function straightForDrift(s: KartState, vf: number, here: number, others: KartState[]): boolean {
+  const t = TRACK;
+  // (Aus der Außenlage geht es zur Mitte hin: dorthin bleibt genug Platz; vorher lenkt es kurz noch gut 1 m nach außen.)
+  if (!AUTO_DRIFT.on || vf < AUTO_DRIFT.speed || s.boost > 4 || Math.abs(here) > t.rh[s.seg] - 3) return false;
+  // (Bei geringer Schwerkraft rutscht und springt das Kart anders – dort nicht.)
+  if (t.gravity < 1) return false;
+  if (maxCurvatureAhead(AUTO_DRIFT.ahead) > AUTO_DRIFT.bend) return false;
+  const odd = EDGE_GAP | EDGE_OPEN_L | EDGE_OPEN_R | EDGE_RAIL | EDGE_BAND | EDGE_TWIST | EDGE_GLIDE | EDGE_RIVER | EDGE_FLOAT | EDGE_DRUM | EDGE_BROKEN;
+  if ((edgesAhead(AUTO_DRIFT.ahead) & odd) !== 0) return false;
+  for (let d = 0; d <= AUTO_DRIFT.ahead; d += 3) {
+    const i = aheadSeg(d);
+    if (t.rh[i] < AUTO_DRIFT.half || (SURFACES[t.surf[i]] ?? SURFACES[0]).grip < 0.95) return false;
+  }
+  for (const pad of t.pads) {
+    const d = segDelta(t, s.seg, pad.seg) * t.step;
+    if (d > -pad.length && d < AUTO_DRIFT.ahead) return false;
+  }
+  // Streckenmechanik voraus (Blitze und Ladefelder, Geysire, Lawinen, Pressen …, pendelnde Hindernisse, Böen): Dort zählt
+  // die Linie, die die KI dafür wählt, mehr als ein Mini-Turbo. Verkehr kann jederzeit in die Driftbahn kommen – mit
+  // Fahrzeugen auf der Strecke gar nicht.
+  if (t.vehicles.length > (t.metro ? t.metro.plan.trains : 0) || t.crawler !== null) return false;
+  const reach = AUTO_DRIFT.ahead + 25;
+  for (const p of t.pulses) {
+    const d = segDelta(t, s.seg, p.seg) * t.step;
+    if (d > -5 && d < reach) return false;
+  }
+  for (const list of [t.hazards, t.launchers, t.thermals, t.rings, t.portals, t.sizers] as { seg: number }[][]) {
+    for (const h of list) {
+      const d = segDelta(t, s.seg, h.seg) * t.step;
+      if (d > -5 && d < reach) return false;
+    }
+  }
+  for (const w of t.winds) {
+    const d = segDelta(t, s.seg, w.first) * t.step;
+    if (d > -w.count * t.step && d < reach) return false;
+  }
+  for (const o of others) {
+    const d = segDelta(t, s.seg, o.seg) * t.step;
+    if (d > -12 && d < 45 && Math.abs(o.y - s.y) < 3) return false;
+  }
+  return true;
+}
+
 /** Bits aller Kanten-Eigenschaften der nächsten Meter (Lücke, fehlende Bande). */
 function edgesAhead(toM: number): number {
   const t = TRACK;
@@ -763,6 +850,40 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
     }
     if (ramLat === ramLat) lat = Math.max(-maxLat, Math.min(maxLat, ramLat));
     if (!threat) b.goldSide = 0;
+  }
+
+  // --- Autopilot: vorbei statt hinein ---
+  // Holt er ein Kart voraus ein, das auf seiner Linie fährt, zieht er rechtzeitig auf die Seite, auf der weniger Umweg ist
+  // (mit PASS_LAT Abstand); ist dort kein Platz, hängt er sich mit dessen Tempo dahinter. Wer gleichauf neben ihm fährt,
+  // bekommt Abstand.
+  let follow = Infinity;
+  if (b.auto && others.length > 0 && !air && !golden) {
+    projectOnTrack(t, s.x, s.z, s.seg);
+    const myLat = proj.lat;
+    const room = Math.max(0.5, t.rh[target] - 1.3);
+    let passD = PASS_LOOK;
+    for (const o of others) {
+      if (o.respawn > 0 || o.rocket > 0 || Math.abs(o.y - s.y) > 2.5) continue;
+      const d = segDelta(t, s.seg, o.seg) * t.step;
+      if (d < -2.5 || d > PASS_LOOK) continue;
+      projectOnTrack(t, o.x, o.z, o.seg);
+      const ol = proj.lat;
+      if (d <= 2.5) {
+        // Gleichauf: nicht anlehnen.
+        if (Math.abs(ol - myLat) < PASS_LAT - 0.3) lat = Math.max(-room, Math.min(room, ol + (myLat >= ol ? 1 : -1) * PASS_LAT));
+        continue;
+      }
+      const closing = v - forwardSpeed(o);
+      const soon = d < 9 || (closing > 0.3 && (d - 3) / closing < 2.4);
+      if (!soon || d >= passD || Math.abs(ol - lat) >= PASS_LAT) continue;
+      passD = d;
+      const left = ol - PASS_LAT;
+      const right = ol + PASS_LAT;
+      const okL = left >= -room;
+      const okR = right <= room;
+      if (okL || okR) lat = okL && (!okR || Math.abs(left - lat) <= Math.abs(right - lat)) ? left : right;
+      else follow = Math.min(follow, Math.max(0, forwardSpeed(o) + (d - 6) * 0.6));
+    }
   }
 
   // --- Verkehr, Geysire, Lavabomben: gesperrte Streifen voraus ---
@@ -1164,6 +1285,8 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
   else if (v > limit + (pro ? PRO.brakeOver : 5)) buttons |= BTN_BRAKE;
   // Kein Durchkommen im Verkehr: bremsen, bis sich eine Lücke auftut.
   if (jam && !gapAhead) buttons = (buttons & ~BTN_GAS) | (v > haltSpeed ? BTN_BRAKE : 0);
+  // Autopilot hinter einem Kart, an dem kein Platz zum Vorbeifahren ist: dessen Tempo halten.
+  if (v > follow + 0.5 && !gapAhead) buttons = (buttons & ~BTN_GAS) | (v > follow + 3 ? BTN_BRAKE : 0);
 
   // --- Lenken und Driften ---
   const here0 = SURFACES[t.surf[s.seg]] ?? SURFACES[0];
@@ -1214,6 +1337,41 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
     ) {
       buttons |= BTN_DRIFT;
       steer = dir * Math.max(0.3, Math.abs(steer));
+    }
+  }
+  // --- Autopilot: Drift auf breiter Gerade für einen Mini-Turbo ---
+  // Kurz gegenlenken, dann weit driften, bis Stufe 1 geladen ist, loslassen – danach führt die Linie zurück. Bringt auf
+  // gerader, breiter Bahn rund 6 m (siehe tests/unit/autopilot.test.ts); nur wo nichts im Weg ist.
+  if (b.auto && !air && !flying) {
+    projectOnTrack(t, s.x, s.z, s.seg);
+    const here = proj.lat;
+    if (b.sd === 0 && s.driftDir === 0 && straightForDrift(s, vf, here, others) && mayDrift && !jam) {
+      b.sd = 1;
+      b.sdK = 0;
+      b.sdDir = here > 0 ? -1 : 1;
+    }
+    if (b.sd > 0) {
+      const lost = !mayDrift || jam || s.spin > 0 || Math.abs(here) > t.rh[s.seg] - 1.4 || (b.sd === 2 && b.sdK > 1 && s.driftDir !== b.sdDir);
+      if (lost) b.sd = 0;
+      else if (b.sd === 1) {
+        steer = -b.sdDir;
+        buttons &= ~BTN_DRIFT;
+        if (++b.sdK >= AUTO_DRIFT.pre) {
+          b.sd = 2;
+          b.sdK = 0;
+          steer = b.sdDir;
+          buttons |= BTN_DRIFT;
+        }
+      } else if (turboStage(s.driftCharge, s.char) >= 1) {
+        b.sd = 0;
+        buttons &= ~BTN_DRIFT;
+        steer = 0;
+      } else {
+        b.sdK++;
+        buttons |= BTN_DRIFT;
+        // (Im ersten Schritt einlenken, damit der Drift beginnt; dann weit: gegen die Driftrichtung lenken.)
+        steer = s.driftDir === 0 ? b.sdDir : -b.sdDir;
+      }
     }
   }
   // In einer Rauchwolke sieht auch die KI schlecht: sie eiert.
@@ -1316,6 +1474,10 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
           (edgesAhead(80) & (EDGE_GAP | EDGE_OPEN_L | EDGE_OPEN_R | EDGE_RAIL)) === 0;
         break;
       }
+      case ITEM_AUTO:
+        // Autopilot: gleich einschalten – er fährt besser als jede Stärke darunter (und der Profi verliert nichts).
+        press = s.auto === 0 && b.holding > 20;
+        break;
       case ITEM_GLUE:
         // Abwehr: abfeuern, sobald jemand dicht dahinter fährt (in Reichweite); wer zu lange wartet, schießt auf gut Glück.
         press = s.glueShot === 0 && b.holding > 30 && ((behind > 2 && behind < GLUE_RANGE - 5) || (late && !shield));

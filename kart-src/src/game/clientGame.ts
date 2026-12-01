@@ -22,8 +22,10 @@ import {
   type SnapshotKart,
   type SnapshotThing,
 } from '../net/protocol';
+import { autoCmd, newAutoBrain, type BotBrain, type BotContext } from './ai';
 import { EntityInterp, lerpState } from './interp';
 import {
+  AUTO_TICKS,
   DT,
   EV_BLOCK,
   EV_DRAFT,
@@ -96,6 +98,8 @@ export class ClientGame implements GameView {
   private seq = 0;
   private pending: Pending[] = [];
   private readonly predicted = newState();
+  /** Autopilot (Item): sein Gehirn – neu bei jedem Einschalten. */
+  private autoBrain: BotBrain | null = null;
   private readonly prev = newState();
   private readonly replay = newState();
   private readonly scratch = newState();
@@ -193,6 +197,15 @@ export class ClientGame implements GameView {
     this.envTime = Number.isNaN(next) || Math.abs(off) > 6 ? target : off >= 2 ? next + 1 : off <= -2 ? next - 1 : next;
     this.lastTickAt = nowSec;
 
+    // Autopilot: Lenkung, Gas, Bremse und Drift kommen aus der KI (auf diesem Gerät gerechnet, an den Host geht das Ergebnis
+    // wie jede Eingabe); die Item-Taste bleibt beim Fahrer.
+    if (this.predicted.auto > 0) {
+      if (!this.autoBrain || this.predicted.auto >= AUTO_TICKS) this.autoBrain = newAutoBrain(this.localSlot);
+      const others: KartState[] = [];
+      for (const r of this.remotes.values()) if (!r.info.finished) others.push(r.info.state);
+      const ctx: BotContext = { tick: Math.round(this.hostTick(nowSec)), time: this.envTime, place: this.own?.place ?? 1, smoke: false };
+      cmd = autoCmd(this.predicted, this.autoBrain, others, canDrive, ctx, cmd);
+    }
     this.seq++;
     this.pending.push({ seq: this.seq, cmd: { steer: cmd.steer, buttons: cmd.buttons }, canDrive, time: this.envTime });
     if (this.pending.length > MAX_PENDING) this.pending.shift();
