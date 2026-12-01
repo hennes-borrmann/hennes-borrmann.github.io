@@ -1019,7 +1019,8 @@ export class App {
   private readonly frame = (): void => {
     requestAnimationFrame(this.frame);
     const now = performance.now();
-    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    // (Nie rückwärts: springt die Uhr der Seite einmal zurück, steht das Bild nur still.)
+    const dt = Math.max(0, Math.min(0.1, (now - this.lastFrame) / 1000));
     // (Spielzeit in echter Zeit – auch auf langsamen Geräten mit wenigen Bildern je Sekunde; längere Pausen zählen nicht.)
     const wall = (now - this.lastFrame) / 1000;
     this.lastFrame = now;

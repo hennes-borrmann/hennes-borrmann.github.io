@@ -3063,7 +3063,7 @@ export class RaceScene {
 
       // Autopilot: Lenkrad über der Figur, zur Kamera gedreht; es lenkt mit, so wie sich das Kart gerade dreht. Nur über
       // fremden Karts – beim eigenen stünde es mitten im Blick nach vorn (dort zeigt die Anzeige oben die Restzeit).
-      k.autoK = e.auto > 0 && !local ? Math.min(1, k.autoK + dt / 0.25) : Math.max(0, k.autoK - dt / 0.2);
+      k.autoK = Math.max(0, Math.min(1, e.auto > 0 && !local ? k.autoK + dt / 0.25 : k.autoK - dt / 0.2));
       if (k.autoK > 0) {
         if (!k.autoWheel) this.scene.add((k.autoWheel = autoWheel()));
         const w = k.autoWheel;
