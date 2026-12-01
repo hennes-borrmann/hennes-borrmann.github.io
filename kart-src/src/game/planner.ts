@@ -20,14 +20,20 @@
 // andere an den Host, der Plan bleibt also für alle gleich, auch wenn er auf einem schnelleren Gerät gründlicher ist.
 
 import { botCmd, newAutoBrain, type BotBrain, type BotContext } from './ai';
-import { BTN_BRAKE, BTN_DRIFT, BTN_GAS, BTN_ITEM, CHARACTERS, EV_FALL, EV_WALL, bankGrip, copyState, forwardSpeed, newState, stepKart, type Cmd, type KartState, type StepEnv } from './sim';
+import { AUTO_PLAN_TICKS, BTN_BRAKE, BTN_DRIFT, BTN_GAS, BTN_ITEM, CHARACTERS, EV_FALL, EV_WALL, bankGrip, copyState, forwardSpeed, newState, stepKart, type Cmd, type KartState, type StepEnv } from './sim';
 import { SURFACES } from './surface';
 import { TRACK, addProgress, curvSeen, proj, projectOnTrack, rightX, rightZ, walk } from './track';
 
 /** Länge eines Suchschritts (Ticks): so oft darf die Steuerung wechseln. */
 const MACRO = 10;
-/** So viele Verläufe werden je Stufe behalten (änderbar für Messläufe). */
-export const PLAN = { beam: 20 };
+/**
+ * So viele Verläufe werden je Stufe behalten: anfangs beam, danach so viele, wie das Gerät bis zum Ende der Rechenphase
+ * schafft (gemessen an den bisher geschafften Schritten je Tick) – zwischen min und max. Ein schneller Rechner sucht
+ * breiter, ein langsames Tablet schmaler, beide sind zum Ende der drei Sekunden fertig.
+ */
+export const PLAN = { beam: 32, min: 8, max: 48 };
+/** Kosten eines Verlaufs je Stufe in Schritten (ACTIONS je MACRO Ticks, dazu der Profi mit seiner Vorausschau). */
+const NODE_COST = 150;
 /** Über so viele Ticks wird die Lenkung zu Beginn eines Schritts übergeblendet (weich, nie ruckartig). */
 const BLEND = 4;
 /** Steuerungen: Lenkung (−1 … 1, rechts positiv) und Tasten. */
@@ -85,6 +91,8 @@ interface Node {
   /** Profi-Schritt: seine Eingaben Tick für Tick; und sein Gehirn danach (für die nächste Profi-Fortsetzung). */
   cmds: Cmd[] | null;
   brain: BotBrain | null;
+  /** Wo das Kart in der Mitte des Schritts ist (für die Bahn auf der Fahrbahn): x, y, z, Abschnitt. */
+  mid: [number, number, number, number];
   /**
    * Ab dieser Stufe nur noch Profi-Schritte. Der Verlauf, der seit dem zuletzt festgelegten Schritt nur noch wie der Profi
    * fährt, bleibt immer in der Suche – so wird der Plan nie schlechter als der Profi.
@@ -110,6 +118,11 @@ export class AutoPlanner {
   private time0 = 0;
   private horizon = 0;
   private speed = 1;
+  /** Bis zu dieser Stufe fährt der Profi (Rechenphase): dort wird nichts anderes gesucht. */
+  private calc = LEAD;
+  /** Breite der Suche für die nächste Stufe und die seit dem Start geschafften Schritte. */
+  private beam = PLAN.beam;
+  private done = 0;
   /** Wo die anderen Karts voraussichtlich sind – je Stufe in der Mitte des Schritts. */
   private others: KartState[][] = [];
   private readonly env: StepEnv = { canDrive: true, speedFactor: 1, time: 0 };
@@ -123,11 +136,15 @@ export class AutoPlanner {
 
   /** Neu planen ab diesem Stand: Rennzeit time, noch ticks Ticks, Tempo-Faktor speed, die anderen Karts. */
   start(s: KartState, time: number, ticks: number, speed: number, others: readonly KartState[]): void {
-    this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0 };
+    this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, mid: [s.x, s.y, s.z, s.seg] };
     this.time0 = time;
     this.horizon = Math.max(MACRO, ticks);
     this.speed = speed;
+    // Rechenphase: so lange fährt der Profi, die Suche setzt dahinter an (nach einem Neustart mitten im Plan: LEAD Schritte).
+    this.calc = Math.max(LEAD, Math.ceil((ticks - AUTO_PLAN_TICKS) / MACRO));
     this.predictOthers(others);
+    this.beam = PLAN.beam;
+    this.done = 0;
     // Die ersten LEAD Schritte fährt sofort der Profi (seine Eingaben stehen fest) – so hat die Suche Vorsprung.
     this.fixed = [this.root];
     let n = this.root;
@@ -168,7 +185,7 @@ export class AutoPlanner {
     this.search(budget);
     if (k === 0 && !this.fixed[j + 1]) {
       const done = this.frontier.length > 0 && this.frontier[0].depth >= Math.ceil(this.horizon / MACRO);
-      const best = done ? this.bestLeaf() : this.safeLeaf(j);
+      const best = done && j + 1 > this.calc ? this.bestLeaf() : this.safeLeaf(j);
       if (best && best.depth > j) {
         let n: Node = best;
         while (n.depth > j + 1) n = n.parent!;
@@ -197,18 +214,21 @@ export class AutoPlanner {
       if (budget.steps !== undefined && steps >= budget.steps) break;
       if (budget.ms !== undefined && performance.now() - t0 >= budget.ms) break;
       const parent = this.frontier[this.cursor];
-      for (let a = 0; a <= PROFI; a++) {
+      // (In der Rechenphase fährt der Profi – dort nur seine Fortsetzung.)
+      for (let a = parent.depth < this.calc ? PROFI : 0; a <= PROFI; a++) {
         this.next.push(this.expand(parent, a));
         steps += MACRO;
       }
       if (++this.cursor >= this.frontier.length) {
-        this.frontier = select(this.next, this.fixed.length - 1);
+        this.frontier = select(this.next, this.fixed.length - 1, this.beam);
+        this.adapt();
         this.next = [];
         this.cursor = 0;
         this.stats.depth = this.frontier[0]?.depth ?? this.stats.depth;
       }
     }
     this.stats.steps += steps;
+    this.done += steps;
     this.stats.done = this.frontier.length > 0 && this.frontier[0].depth >= maxDepth;
     if (this.frontier.length > 0) this.stats.best = this.frontier[0].score;
   }
@@ -224,6 +244,7 @@ export class AutoPlanner {
     let cost = parent.cost;
     let cmds: Cmd[] | null = null;
     let brain: BotBrain | null = null;
+    const mid: [number, number, number, number] = [s.x, s.y, s.z, s.seg];
     if (a === PROFI) {
       cmds = [];
       brain = { ...(parent.brain ?? this.brainTpl) };
@@ -244,16 +265,32 @@ export class AutoPlanner {
       prog = addProgress(t, prog, before, s.seg);
       if (ev & EV_WALL) cost += W_WALL;
       if (ev & EV_FALL) cost += W_FALL;
-      if (k === MACRO >> 1) cost += this.nearCost(s, parent.depth);
+      if (k === MACRO >> 1) {
+        cost += this.nearCost(s, parent.depth);
+        mid[0] = s.x;
+        mid[1] = s.y;
+        mid[2] = s.z;
+        mid[3] = s.seg;
+      }
     }
     if (s.spin > 0 && parent.s.spin === 0) cost += W_SPIN;
     const steer = cmds ? cmds[MACRO - 1].steer / 127 : ACTIONS[a][0];
     cost += Math.abs(steer - parent.steer) * W_STEER;
-    const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1 };
+    const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1, mid };
     const v = Math.max(0, forwardSpeed(s));
     const over = Math.max(0, v - safeSpeed(s, v));
     node.score = prog * t.step - cost + v * W_SPEED - over * over * W_OVER - (s.respawn > 0 ? W_FALL : 0);
     return node;
+  }
+
+  /** Suchbreite so wählen, dass der Rest der Suche bis zum Ende der Rechenphase fertig wird (gemessen am bisherigen Tempo). */
+  private adapt(): void {
+    if (this.tick < 4 || this.frontier.length === 0) return;
+    const rate = this.done / this.tick;
+    const left = Math.ceil(this.horizon / MACRO) - this.frontier[0].depth;
+    const ticks = Math.max(MACRO, this.calc * MACRO - this.tick);
+    if (left <= 0) return;
+    this.beam = Math.max(PLAN.min, Math.min(PLAN.max, Math.floor((rate * ticks) / (left * NODE_COST))));
   }
 
   /** Strafe für die Nähe zu anderen Karts in der Mitte von Stufe d. */
@@ -295,6 +332,30 @@ export class AutoPlanner {
     for (const n of this.frontier) if (!best || n.score > best.score) best = n;
     // (Während eine Stufe noch gerechnet wird, liegen ihre fertigen Kinder schon bereit – die zählen nicht: erst die ganze Stufe.)
     return best;
+  }
+
+  /**
+   * Die geplante Bahn ab jetzt (für die Anzeige auf dem eigenen Bildschirm): Punkte je halben Schritt, je x, y, z,
+   * Abschnitt – zuerst das schon Festgelegte, dann der Verlauf, den er gerade für den besten hält (in der Rechenphase wächst
+   * er mit der Suche nach vorn). Leer, wenn nichts geplant ist.
+   */
+  path(out: number[]): number[] {
+    out.length = 0;
+    if (!this.root) return out;
+    const j = Math.floor(this.tick / MACRO);
+    const done = this.stats.done;
+    const leaf = done || j + 1 <= this.calc ? this.bestLeaf() : this.safeLeaf(j);
+    const chain: Node[] = [];
+    for (let n: Node | null = leaf; n && n.depth > j; n = n.parent) chain.push(n);
+    // (Das Festgelegte ist ein Teil davon – fehlt die Suche noch dahinter, gilt es allein.)
+    if (chain.length === 0) for (let d = this.fixed.length - 1; d > j; d--) chain.push(this.fixed[d]);
+    const k = this.tick % MACRO;
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const n = chain[i];
+      if (!(n.depth === j + 1 && k > MACRO >> 1)) out.push(n.mid[0], n.mid[1], n.mid[2], n.mid[3]);
+      out.push(n.s.x, n.s.y, n.s.z, n.s.seg);
+    }
+    return out;
   }
 
   /** Der Verlauf, der ab Stufe j nur noch wie der Profi fährt (null, wenn die Suche noch nicht so weit ist). */
@@ -351,10 +412,10 @@ function macroCmd(a: number, from: number, k: number): Cmd {
 }
 
 /**
- * Die PLAN.beam besten Verläufe einer Stufe – von gleichartigen (gleiche Stelle, Richtung, Tempo, Drift) nur der beste;
+ * Die beam besten Verläufe einer Stufe – von gleichartigen (gleiche Stelle, Richtung, Tempo, Drift) nur der beste;
  * dazu immer der Verlauf, der seit dem zuletzt festgelegten Schritt (fixedDepth) nur noch wie der Profi fährt.
  */
-function select(list: Node[], fixedDepth: number): Node[] {
+function select(list: Node[], fixedDepth: number, beam: number): Node[] {
   list.sort((a, b) => b.score - a.score);
   const seen = new Set<string>();
   const out: Node[] = [];
@@ -368,7 +429,7 @@ function select(list: Node[], fixedDepth: number): Node[] {
     seen.add(key(pure));
   }
   for (const n of list) {
-    if (out.length >= PLAN.beam) break;
+    if (out.length >= beam) break;
     const k = key(n);
     if (seen.has(k)) continue;
     seen.add(k);
@@ -407,4 +468,11 @@ export class AutoPilot {
     }
     return { steer: c.steer, buttons: (c.buttons & ~BTN_ITEM) | (own.buttons & BTN_ITEM) };
   }
+}
+
+/** Die geplante Bahn des Autopiloten (für die Anzeige): je Punkt x, y, z, Abschnitt; leer = keine. */
+export function autoPath(pilot: AutoPilot | null, s: KartState | null, out: number[]): number[] {
+  out.length = 0;
+  if (!pilot || !s || s.auto <= 0 || !pilot.planner.active) return out;
+  return pilot.planner.path(out);
 }

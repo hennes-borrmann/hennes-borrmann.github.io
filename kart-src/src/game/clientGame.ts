@@ -23,7 +23,7 @@ import {
   type SnapshotThing,
 } from '../net/protocol';
 import type { BotContext } from './ai';
-import { AutoPilot } from './planner';
+import { AutoPilot, autoPath } from './planner';
 import { EntityInterp, lerpState } from './interp';
 import {
   AUTO_TICKS,
@@ -234,6 +234,10 @@ export class ClientGame implements GameView {
       recent.map((p) => p.time),
       this.raceId,
     );
+  }
+
+  autoPath(out: number[]): number[] {
+    return autoPath(this.autoPilot, this.ready ? this.predicted : null, out);
   }
 
   onSnapshot(snap: Snapshot, nowSec: number): void {

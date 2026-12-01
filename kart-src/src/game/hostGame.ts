@@ -23,7 +23,7 @@ import {
   type SnapshotThing,
 } from '../net/protocol';
 import { AI_MEDIUM, botCmd, botSpeed, newBrain, rubberBand, type BotBrain, type BotContext } from './ai';
-import { AutoPilot } from './planner';
+import { AutoPilot, autoPath } from './planner';
 import { SIZE_MASS, sizeClass, sizeScale } from './mechanics';
 import { EntityInterp, lerpState } from './interp';
 import {
@@ -1329,6 +1329,11 @@ export class HostGame implements GameView {
     const r = hitKart(k.state);
     if (r === HIT_BLOCKED) this.fx(k, 'block');
     else if (r !== HIT_NONE) this.fx(k, 'hit');
+  }
+
+  autoPath(out: number[]): number[] {
+    const k = this.karts.get(this.localSlot);
+    return autoPath(k && k.local ? k.autoPilot : null, k ? k.state : null, out);
   }
 
   /**

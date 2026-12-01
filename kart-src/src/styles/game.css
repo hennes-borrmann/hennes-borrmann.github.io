@@ -296,6 +296,25 @@
   transform-origin: left center;
 }
 
+/* Rechenphase: dunkel, der Balken füllt sich in Blau (die Farbe der Bahn auf der Strecke), die Zahl zählt herunter */
+.rh-auto[data-phase='calc'] {
+  background: var(--ink);
+}
+
+.rh-auto[data-phase='calc'] .rh-auto-label,
+.rh-auto[data-phase='calc'] strong {
+  color: #9fc3ff;
+}
+
+.rh-auto[data-phase='calc'] .rh-auto-bar {
+  background: rgba(159, 195, 255, 0.2);
+}
+
+.rh-auto[data-phase='calc'] .rh-auto-bar b {
+  background: #3d7bff;
+  box-shadow: 0 0 8px #3d7bff;
+}
+
 /* Die letzten zwei Sekunden: gleich selbst übernehmen */
 .rh-auto[data-ending='true'] {
   background: var(--accent);

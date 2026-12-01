@@ -213,16 +213,22 @@ export const ITEM_GLUE = 14;
  */
 export const ITEM_HOOK = 15;
 /**
- * "Autopilot": Zehn Sekunden lang lenkt, bremst und driftet der Computer – auf der Ideallinie, mit Drift-Turbos (auch auf
- * breiten Geraden), über die Boost-Felder, auf den schnellsten Weg, und er überholt mit Abstand. Schneller als das Kart
+ * "Autopilot": Der Computer übernimmt – drei Sekunden lang berechnet er den Weg (dabei fährt schon der Profi), dann fährt
+ * er zehn Sekunden lang den Plan: auf der Ideallinie, mit Drift-Turbos (auch auf breiten Geraden), über die Boost-Felder,
+ * auf den schnellsten Weg, und er überholt mit Abstand. Schneller als das Kart
  * fahren kann, wird es dabei nicht; Items setzt er keine ein (das bleibt beim Fahrer). Das Kart zeigt ein kleines Lenkrad
  * über der Figur. Auf jedem Platz, je weiter hinten, desto häufiger. Die Eingaben rechnet der Bildschirm des Fahrers
  * (bzw. der Host für KI und den eigenen Fahrer) mit ai.ts aus – siehe autoCmd.
  */
 export const ITEM_AUTO = 16;
 export const ITEM_COUNT = 17;
-/** Autopilot: so lange übernimmt er (Ticks). */
-export const AUTO_TICKS = 600;
+/**
+ * Autopilot: so lange übernimmt er (Ticks) – zuerst AUTO_CALC_TICKS lang „Weg wird berechnet“ (es fährt schon der Profi,
+ * dessen Fahrt der Planer genau vorhersagen kann), danach AUTO_PLAN_TICKS lang der berechnete Plan.
+ */
+export const AUTO_CALC_TICKS = 180;
+export const AUTO_PLAN_TICKS = 600;
+export const AUTO_TICKS = AUTO_CALC_TICKS + AUTO_PLAN_TICKS;
 
 /** Eine Eingabe für genau einen Simulationsschritt. */
 export interface Cmd {

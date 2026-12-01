@@ -53,4 +53,9 @@ export interface GameView {
   standings(): Standing[];
   /** Rollreifen, Ölflecken, Brummkreisel, Rauchwolken – wie sie in diesem Bild zu zeichnen sind. */
   things(nowSec: number): SnapshotThing[];
+  /**
+   * Autopilot des eigenen Karts: die geplante Bahn (je Punkt x, y, z, Abschnitt; leer = keine) – nur dieses Gerät plant
+   * für sein Kart, die anderen sehen sie nicht.
+   */
+  autoPath(out: number[]): number[];
 }

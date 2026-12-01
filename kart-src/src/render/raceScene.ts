@@ -42,6 +42,7 @@ import {
   GLUE_FIRE,
   GLUE_HIT,
   ROBOT_LEAP_AT,
+  AUTO_PLAN_TICKS,
   goldOn,
   PAD_TICKS,
   SPIN_TICKS,
@@ -102,6 +103,7 @@ import { BlobShadows, Bolts, ComicPops, LightPools, Particles, SkidMarks, SpeedL
 import type { FxSink } from './fxApi';
 import { HOOK_GRIP, HOOK_PULL, HOOK_SWING, KartVisual, hookSwingAngle, type KartDetail, type KartPose } from './kartModel';
 import { Cockpit, COCKPIT_LAYER } from './firstPerson';
+import { AutoPathView } from './autoPath';
 import { GlueShots } from './glueShots';
 import { Grapples } from './grapple';
 import { ThingVisuals } from './things';
@@ -749,6 +751,9 @@ export class RaceScene {
   private fpWas = false;
   /** Fotokamera: fester Standort, Blickpunkt und Bildwinkel – null = normale Kamera. */
   photo: { from: number[]; to: number[]; fov: number } | null = null;
+  /** Autopilot des eigenen Karts: die geplante Bahn (je Punkt x, y, z, Abschnitt; leer = keine) – setzt die App je Bild. */
+  autoPath: number[] = [];
+  private readonly autoPathView = new AutoPathView();
   /** Wie tief das eigene Kart in einer Rauchwolke steckt (0..1) – die Oberfläche legt einen Schleier darüber. */
   smoke = 0;
   /** Wie nah ein Brummkreisel ist, der das eigene Kart sucht (0 = keiner, 1 = gleich da). */
@@ -950,7 +955,7 @@ export class RaceScene {
     this.puffs = new Particles(cap, false);
     this.sparks = new Particles(Math.round(cap * 0.7), true);
     this.skids = new SkidMarks(520);
-    this.scene.add(this.camera, this.puffs.points, this.sparks.points, this.skids.mesh, this.pops.group, this.shadows.mesh, this.bolts.group);
+    this.scene.add(this.camera, this.puffs.points, this.sparks.points, this.skids.mesh, this.pops.group, this.shadows.mesh, this.bolts.group, this.autoPathView.mesh);
     // Namen: unter ihnen meldet der behutsame Aufbau, bei welchem Teil die Grafik stirbt.
     this.puffs.points.name = 'Staub';
     this.sparks.points.name = 'Funken';
@@ -3107,6 +3112,8 @@ export class RaceScene {
       k.fresh = true;
     }
     this.bumps(entities, localSlot);
+    // Autopilot: die geplante Bahn vor dem eigenen Kart (nur hier – die anderen sehen sie nicht)
+    this.autoPathView.update(me ? this.autoPath : [], me ? [me.x, me.y, me.z, me.seg] : [], !!me && me.auto > AUTO_PLAN_TICKS, this.time, dt);
     // Kurzschluss: vom Auslöser springt ein Blitz zu jedem, den es erwischt hat.
     for (const from of this.empFrom) {
       for (const hit of this.empHit) {

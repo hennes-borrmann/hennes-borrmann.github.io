@@ -8,6 +8,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { AI_PRO, botCmd, newAutoBrain, newBrain, type BotBrain } from '../../src/game/ai';
 import { AutoPilot } from '../../src/game/planner';
 import {
+  AUTO_CALC_TICKS,
+  AUTO_PLAN_TICKS,
   AUTO_TICKS,
   BTN_GAS,
   BTN_ITEM,
@@ -109,10 +111,10 @@ function tenSeconds(from: { s: KartState; time: number }, budget: number): { met
 }
 
 describe('Autopilot', () => {
-  it('Item: übernimmt AUTO_TICKS lang (10 s), zählt herunter, ein zweiter bleibt aufgehoben', () => {
+  it('Item: übernimmt AUTO_TICKS lang (3 s Weg berechnen + 10 s Plan), zählt herunter, ein zweiter bleibt aufgehoben', () => {
     setTrack(0);
     expect(ITEM_COUNT).toBe(17);
-    expect(AUTO_TICKS).toBe(600);
+    expect([AUTO_CALC_TICKS, AUTO_PLAN_TICKS, AUTO_TICKS]).toEqual([180, 600, 780]);
     const s = gridState(0);
     s.item = ITEM_AUTO;
     stepKart(s, { steer: 0, buttons: BTN_GAS | BTN_ITEM }, ENV);
@@ -197,7 +199,7 @@ describe('Autopilot', () => {
     }
   });
 
-  it('Planer auf allen Strecken: zehn Sekunden ohne Sturz, nie spürbar langsamer als der Profi, im Schnitt deutlich weiter', { timeout: 600000 }, () => {
+  it('Planer auf allen Strecken: 3 + 10 Sekunden ohne Sturz, nie spürbar langsamer als der Profi, im Schnitt deutlich weiter', { timeout: 600000 }, () => {
     const rows: string[] = [];
     let gain = 0;
     let n = 0;
@@ -216,8 +218,39 @@ describe('Autopilot', () => {
       }
       rows.push(`${TRACK.def.name.padEnd(20)} ${cells.join('  ')}`);
     }
-    console.log(`Planer gegen Profi, je 10 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter`);
-    expect(gain / n).toBeGreaterThan(5);
+    console.log(`Planer gegen Profi, je 13 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter`);
+    expect(gain / n).toBeGreaterThan(8);
+  });
+
+  it('Planer: in der Rechenphase fährt der Profi und die Bahn wächst nach vorn; danach steht der ganze Plan', () => {
+    setTrack(0);
+    const [from] = starts(1);
+    const s = copyState(newState(), from.s);
+    s.auto = AUTO_TICKS;
+    const pilot = new AutoPilot(0);
+    const brain = newAutoBrain(0);
+    const ghost = copyState(newState(), from.s);
+    const path: number[] = [];
+    const lengths: number[] = [];
+    for (let k = 0; k < AUTO_CALC_TICKS + 30; k++) {
+      const time = from.time + k;
+      const ctx = { tick: time, time, place: 1, smoke: false };
+      const c = pilot.cmd(s, [], true, ctx, NEUTRAL, 1, { steps: 1200 });
+      // In der Rechenphase genau die Eingaben des Profis (mit Autopilot-Regeln).
+      if (k < AUTO_CALC_TICKS) {
+        const p = botCmd(ghost, brain, [], true, ctx);
+        expect([c.steer, c.buttons]).toEqual([p.steer, p.buttons & ~BTN_ITEM]);
+        stepKart(ghost, p, { canDrive: true, speedFactor: 1, time });
+      }
+      stepKart(s, c, { canDrive: true, speedFactor: 1, time });
+      if (k % 30 === 0) lengths.push(pilot.planner.path(path).length / 4);
+      // Die Bahn beginnt beim Kart.
+      if (path.length > 0 && k % 30 === 0) expect(Math.hypot(path[0] - s.x, path[2] - s.z)).toBeLessThan(6);
+    }
+    console.log(`Punkte der Bahn alle 0,5 s: ${lengths.join(', ')}`);
+    expect(pilot.planner.stats.done).toBe(true);
+    expect(lengths[1]).toBeLessThan(lengths[5]);
+    expect(lengths[lengths.length - 1]).toBeGreaterThan(100);
   });
 
   it('Planer: dieselbe Rechenmenge ergibt dieselben Eingaben; nach einem Rempler plant er vom neuen Stand aus neu', () => {

@@ -1035,6 +1035,8 @@ export class App {
         const race = view.race(t);
         const things = view.things(t);
         this.scene.view = this.viewMode;
+        // (Autopilot: die geplante Bahn des eigenen Karts – nur dieses Gerät kennt sie.)
+        view.autoPath(this.scene.autoPath);
         this.scene.frame(this.ents, view.localSlot, dt, race, things);
         this.updateRaceUi(race, now);
         if (race.phase === RACE_RUNNING && document.visibilityState === 'visible' && wall < 1) this.playTime.add(wall);
