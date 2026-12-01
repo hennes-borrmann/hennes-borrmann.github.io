@@ -476,7 +476,7 @@ const DRIFT_WIDE = 0.55;
 const DRIFT_TIGHT = 1.55;
 /** Ladung, ab der Stufe 1, 2 und 3 des Mini-Turbos erreicht ist. */
 export const TURBO_AT = [50, 115, 190];
-const TURBO_TICKS = [30, 57, 90];
+export const TURBO_TICKS = [30, 57, 90];
 export const PAD_TICKS = 60;
 const ITEM_BOOST_TICKS = 100;
 export const SPIN_TICKS = 75;
