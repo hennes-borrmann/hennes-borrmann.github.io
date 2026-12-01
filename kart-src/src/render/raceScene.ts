@@ -42,6 +42,7 @@ import {
   GLUE_FIRE,
   GLUE_HIT,
   ROBOT_LEAP_AT,
+  AUTO_PLAN_TICKS,
   goldOn,
   PAD_TICKS,
   SPIN_TICKS,
@@ -102,6 +103,7 @@ import { BlobShadows, Bolts, ComicPops, LightPools, Particles, SkidMarks, SpeedL
 import type { FxSink } from './fxApi';
 import { HOOK_GRIP, HOOK_PULL, HOOK_SWING, KartVisual, hookSwingAngle, type KartDetail, type KartPose } from './kartModel';
 import { Cockpit, COCKPIT_LAYER } from './firstPerson';
+import { AutoPathView } from './autoPath';
 import { GlueShots } from './glueShots';
 import { Grapples } from './grapple';
 import { ThingVisuals } from './things';
@@ -145,7 +147,10 @@ export interface SceneEvent {
     | 'use-rocket'
     /** Gleiter: Absprung (die Flügel gehen dann mit 'wings' auf). */
     | 'use-wing'
-    /** Roboter: das Kart verwandelt sich (Servos, Einrasten) / ein Fuß setzt auf / Satz nach vorn, im Sprung zurück. */
+    /** Autopilot: übernimmt / gibt die Steuerung zurück. */
+    | 'use-auto'
+    | 'auto-end'
+    /** Kugel: das Kart rollt sich zusammen / sie landet und springt auf / Satz nach vorn. */
     | 'use-robot'
     | 'robot-step'
     | 'robot-jump'
@@ -407,10 +412,15 @@ interface KartView {
   inCastle: boolean;
   /** Get Gold: Restzeit im letzten Bild (Ticks, wie KartState.gold). */
   gold: number;
-  /** Roboter: Ticks seit dem Auslösen im letzten Bild, dieselbe Zeit weich in Sekunden, zuletzt gesehene Schrittzahl. */
+  /** Autopilot: Restzeit im letzten Bild (Ticks), wie weit das Lenkrad zu sehen ist (0 … 1), sein Einschlag (rad), Blickrichtung im letzten Bild. */
+  auto: number;
+  autoK: number;
+  autoTurn: number;
+  autoHeading: number;
+  autoWheel: THREE.Group | null;
+  /** Kugel: Ticks seit dem Auslösen im letzten Bild, dieselbe Zeit weich in Sekunden. */
   robot: number;
   robotT: number;
-  robotSteps: number;
   /** Kleber: Restzeit im letzten Bild (Ticks); Pistole: Zeit seit dem Auslösen (weich, Sekunden); der Schuss ist raus / angekommen. */
   glue: number;
   gunT: number;
@@ -466,13 +476,6 @@ const DUST: number[] = SURFACES.map((s) => ({ sand: 0xe9d49a, dirt: 0xa07a54, gr
  * Ticks aus dem Spielstand (0 = aus) → weich laufende Sekunden für die Darstellung: Fremde Karts melden ihren Stand nur
  * stoßweise; dazwischen läuft die Zeit mit dem Bild weiter und wird sacht nachgezogen. Große Sprünge werden übernommen.
  */
-/** Roboter: wann (s nach dem Auslösen) Knie, Schultern und Fäuste einrasten und wie hoch über der Fahrbahn das ist (m). */
-const ROBOT_CLACKS: readonly (readonly [number, number])[] = [
-  [0.21, 0.8],
-  [0.29, 2.1],
-  [0.39, 1.8],
-];
-
 function followTicks(cur: number, ticks: number, dt: number): number {
   if (ticks <= 0) return 0;
   const want = ticks / 60;
@@ -618,6 +621,47 @@ function labelRenderables(root: THREE.Object3D): { obj: THREE.Object3D; label: s
   return out;
 }
 
+/** Autopilot: so hoch über der Fahrbahn schwebt das Lenkrad (m, mal Maßstab des Karts), so groß ist es (Halbmesser, m). */
+const AUTO_WHEEL_Y = 2.05;
+const AUTO_WHEEL_R = 0.42;
+let autoWheelParts: { geos: THREE.BufferGeometry[]; mats: THREE.Material[] } | null = null;
+
+/**
+ * Autopilot: ein kleines Lenkrad über der Figur – türkiser Kranz mit Kontur, drei Speichen, gelbe Nabe. Es zeigt immer zur
+ * Kamera und dreht sich mit der Fahrtrichtung des Karts (raceScene.frame). Teile einmal gebaut, von allen Karts geteilt.
+ */
+function autoWheel(): THREE.Group {
+  if (!autoWheelParts) {
+    const ring = new THREE.TorusGeometry(AUTO_WHEEL_R, 0.075, 8, 28);
+    const spoke = new THREE.BoxGeometry(0.075, AUTO_WHEEL_R, 0.05);
+    spoke.translate(0, -AUTO_WHEEL_R / 2, 0);
+    const hub = new THREE.CylinderGeometry(0.13, 0.13, 0.08, 16);
+    hub.rotateX(Math.PI / 2);
+    const ink = new THREE.MeshBasicMaterial({ color: 0x16131c, side: THREE.BackSide });
+    const rim = new THREE.MeshBasicMaterial({ color: 0x1fc8b6 });
+    const steel = new THREE.MeshBasicMaterial({ color: 0x2d2a36 });
+    const yel = new THREE.MeshBasicMaterial({ color: 0xffd23f });
+    autoWheelParts = { geos: [ring, spoke, hub], mats: [ink, rim, steel, yel] };
+  }
+  const [ring, spoke, hub] = autoWheelParts.geos;
+  const [ink, rim, steel, yel] = autoWheelParts.mats;
+  const g = new THREE.Group();
+  g.name = 'Autopilot-Lenkrad';
+  const outline = new THREE.Mesh(ring, ink);
+  outline.scale.setScalar(1.12);
+  g.add(outline, new THREE.Mesh(ring, rim));
+  for (const a of [Math.PI / 2, -Math.PI / 2, 0]) {
+    const m = new THREE.Mesh(spoke, steel);
+    m.rotation.z = a;
+    g.add(m);
+  }
+  g.add(new THREE.Mesh(hub, yel));
+  // (Über allem anderen, damit es auch hinter einer Bande noch zu sehen ist – wie die Namensschilder.)
+  g.traverse((o) => (o.renderOrder = 6));
+  g.visible = false;
+  return g;
+}
+
 function labelSprite(name: string, color: string): THREE.Sprite {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -707,6 +751,9 @@ export class RaceScene {
   private fpWas = false;
   /** Fotokamera: fester Standort, Blickpunkt und Bildwinkel – null = normale Kamera. */
   photo: { from: number[]; to: number[]; fov: number } | null = null;
+  /** Autopilot des eigenen Karts: die geplante Bahn (je Punkt x, y, z, Abschnitt; leer = keine) – setzt die App je Bild. */
+  autoPath: number[] = [];
+  private readonly autoPathView = new AutoPathView();
   /** Wie tief das eigene Kart in einer Rauchwolke steckt (0..1) – die Oberfläche legt einen Schleier darüber. */
   smoke = 0;
   /** Wie nah ein Brummkreisel ist, der das eigene Kart sucht (0 = keiner, 1 = gleich da). */
@@ -752,7 +799,7 @@ export class RaceScene {
 
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(62, 1.6, 0.3, 4200);
+  readonly camera = new THREE.PerspectiveCamera(62, 1.6, 0.3, 4200);
   private world: World | null = null;
   private things: ThingVisuals | null = null;
   /** Verkehr, Geysire, Lava – was die Strecke an Mechanik hat (mechanics.ts). */
@@ -908,7 +955,7 @@ export class RaceScene {
     this.puffs = new Particles(cap, false);
     this.sparks = new Particles(Math.round(cap * 0.7), true);
     this.skids = new SkidMarks(520);
-    this.scene.add(this.camera, this.puffs.points, this.sparks.points, this.skids.mesh, this.pops.group, this.shadows.mesh, this.bolts.group);
+    this.scene.add(this.camera, this.puffs.points, this.sparks.points, this.skids.mesh, this.pops.group, this.shadows.mesh, this.bolts.group, this.autoPathView.mesh);
     // Namen: unter ihnen meldet der behutsame Aufbau, bei welchem Teil die Grafik stirbt.
     this.puffs.points.name = 'Staub';
     this.sparks.points.name = 'Funken';
@@ -1082,6 +1129,7 @@ export class RaceScene {
       if (!d) {
         this.scene.remove(k.visual.root);
         if (k.label) this.scene.remove(k.label);
+        if (k.autoWheel) this.scene.remove(k.autoWheel);
         k.visual.dispose();
         this.karts.delete(slot);
       } else if (k.label && k.label.name !== d.name) {
@@ -1137,6 +1185,7 @@ export class RaceScene {
       // Andere Figur gewählt als im letzten Rennen: Kart neu bauen.
       this.scene.remove(k.visual.root);
       if (k.label) this.scene.remove(k.label);
+      if (k.autoWheel) this.scene.remove(k.autoWheel);
       k.visual.dispose();
       this.karts.delete(slot);
     }
@@ -1217,9 +1266,13 @@ export class RaceScene {
       sizeK: 1,
       inCastle: false,
       gold: 0,
+      auto: 0,
+      autoK: 0,
+      autoTurn: 0,
+      autoHeading: 0,
+      autoWheel: null,
       robot: 0,
       robotT: 0,
-      robotSteps: visual.robotSteps,
       glue: 0,
       gunT: 0,
       shotOut: false,
@@ -2550,20 +2603,28 @@ export class RaceScene {
           this.shake = Math.max(this.shake, 0.8);
         }
       }
-      // Roboter: Verwandlung beginnt (Klacken an den Gelenken), Satz nach vorn (Staub vom Absprung)
+      // Autopilot: übernimmt (Funken um das Lenkrad) – und gibt ab
+      if (e.auto > 0 && k.auto === 0) {
+        this.popAhead('AUTOPILOT!', e, 'cool', 3.4);
+        this.burst(e.x, e.y + AUTO_WHEEL_Y, e.z, 10, 4, 0x7ff0e4, true, 0.14, 0.3, 2.5);
+        this.emit('use-auto', k, local);
+      }
+      if (e.auto === 0 && k.auto > 0 && k.auto < 30) {
+        this.burst(e.x, e.y + AUTO_WHEEL_Y, e.z, 6, 3, 0xffd23f, true, 0.12, 0.25, 2);
+        this.emit('auto-end', k, local);
+      }
+      // Kugel: das Kart rollt sich zusammen (Funken an der Naht), Satz nach vorn (Staub vom Absprung), Landung (Hülle springt auf)
       if (e.robot > 0 && k.robot === 0) {
-        this.popAhead('ROBO-MODUS!', e, 'cool', 3.6);
+        this.popAhead('KUGEL!', e, 'cool', 3.6);
         this.burst(e.x, e.y + 0.5, e.z, 8, 4, 0xffe9a8, true, 0.16, 0.3, 3);
         k.visual.squash(0.6);
         this.emit('use-robot', k, local);
         if (local) this.shake = Math.max(this.shake, 0.12);
       }
-      if (e.robot > 0 && k.robot > 0) {
-        // Einrasten der Teile: kurze Funken an Knien, Schultern und Fäusten (Zeitpunkte und Höhen wie in kartModel.ts)
-        for (const [at, up] of ROBOT_CLACKS) {
-          const tick = Math.round(at * 60);
-          if (k.robot < tick && e.robot >= tick) this.burst(e.x, e.y + up, e.z, 5, 3, 0xffe9a8, true, 0.14, 0.2, 2);
-        }
+      if (e.robot === 0 && k.robot > 0) {
+        this.burst(e.x, e.y + 0.9, e.z, 10, 5, 0xffffff, true, 0.22, 0.35, 2.5);
+        k.visual.squash(0.5);
+        this.emit('robot-step', k, local);
       }
       if (e.robot >= ROBOT_LEAP_AT && k.robot < ROBOT_LEAP_AT && k.robot > 0) {
         this.popAhead('HOPP!', e, 'warm', 3.8);
@@ -2738,6 +2799,7 @@ export class RaceScene {
     k.rocket = e.rocket;
     k.gold = e.gold;
     k.robot = e.robot;
+    k.auto = e.auto;
     k.glue = e.glue;
     k.plant = e.plant;
     k.boost = e.boost;
@@ -2984,15 +3046,6 @@ export class RaceScene {
         if (twistK) this.twistTurn(e.x, e.z, e.seg);
       }
       k.visual.update(dt, pose);
-      // Roboter: jeder aufgesetzte Fuß wirbelt Staub auf und stampft.
-      if (k.visual.robotSteps !== k.robotSteps) {
-        k.robotSteps = k.visual.robotSteps;
-        root.updateMatrixWorld();
-        const f = root.localToWorld(this.v1.copy(k.visual.robotFoot));
-        this.burst(f.x, f.y + 0.1, f.z, 6, 3, 0xd9cfc0, false, 0.32, 0.3, 0.8);
-        this.emit('robot-step', k, local);
-        if (local) this.shake = Math.max(this.shake, 0.06);
-      }
 
       if (ground !== NO_GROUND && e.respawn === 0 && !flying && twistK) {
         // An der Fassade liegt der Schatten mit an der Wand: den Bodenpunkt und die Neigung mitdrehen.
@@ -3010,8 +3063,27 @@ export class RaceScene {
       }
 
       // (Wer schwebt, zieht weder Reifenspuren noch Staub.)
-      // (Als Roboter rennt es auf den Füßen – keine Reifenspuren.)
+      // (Als Kugel rollt es auf der Hülle – keine Reifenspuren.)
       this.trail(k, e, speed, air || twistK || k.hoverK > 0.5 || k.robotT > 0, pose.driftStage, dt);
+
+      // Autopilot: Lenkrad über der Figur, zur Kamera gedreht; es lenkt mit, so wie sich das Kart gerade dreht. Nur über
+      // fremden Karts – beim eigenen stünde es mitten im Blick nach vorn (dort zeigt die Anzeige oben die Restzeit).
+      k.autoK = Math.max(0, Math.min(1, e.auto > 0 && !local ? k.autoK + dt / 0.25 : k.autoK - dt / 0.2));
+      if (k.autoK > 0) {
+        if (!k.autoWheel) this.scene.add((k.autoWheel = autoWheel()));
+        const w = k.autoWheel;
+        const yaw = dt > 0 ? Math.atan2(Math.sin(e.heading - k.autoHeading), Math.cos(e.heading - k.autoHeading)) / dt : 0;
+        // (Rechts herum wird die Blickrichtung kleiner: Lenkrad im Uhrzeigersinn.)
+        k.autoTurn += (Math.max(-1.7, Math.min(1.7, yaw * 1.1)) - k.autoTurn) * Math.min(1, dt * 8);
+        const sc = root.scale.y * (k.autoK < 1 ? 1 + 0.25 * Math.sin(k.autoK * Math.PI) : 1) * k.autoK;
+        w.visible = true;
+        w.position.set(e.x, e.y + AUTO_WHEEL_Y * root.scale.y + Math.sin(this.time * 3 + e.slot) * 0.06, e.z);
+        if (twistK && this.twistTurn(e.x, e.z, e.seg)) this.twistApply(w.position);
+        w.quaternion.copy(this.camera.quaternion);
+        w.rotateZ(k.autoTurn);
+        w.scale.setScalar(Math.max(0.001, sc));
+      } else if (k.autoWheel) k.autoWheel.visible = false;
+      k.autoHeading = e.heading;
 
       if (local) {
         me = e;
@@ -3026,7 +3098,8 @@ export class RaceScene {
         // Auf jede Entfernung etwa gleich groß; ganz nah stört das Schild nur.
         const ls = Math.max(0.5, Math.min(1.7, dist / 20));
         k.label.scale.set(3.6 * ls, 0.9 * ls, 1);
-        k.label.position.set(e.x, e.y + 2.5 + ls * 0.4, e.z);
+        // (Mit Autopilot steht das Lenkrad an seiner Stelle: das Schild rückt darüber.)
+        k.label.position.set(e.x, e.y + 2.5 + ls * 0.4 + k.autoK * 0.75, e.z);
         if (twistK && this.twistTurn(e.x, e.z, e.seg)) this.twistApply(k.label.position);
         k.label.visible = dist < 90 && dist > 8;
       }
@@ -3035,9 +3108,12 @@ export class RaceScene {
       if (k.seen) continue;
       k.visual.root.visible = false;
       if (k.label) k.label.visible = false;
+      if (k.autoWheel) k.autoWheel.visible = false;
       k.fresh = true;
     }
     this.bumps(entities, localSlot);
+    // Autopilot: die geplante Bahn vor dem eigenen Kart (nur hier – die anderen sehen sie nicht)
+    this.autoPathView.update(me ? this.autoPath : [], me ? [me.x, me.y, me.z, me.seg] : [], !!me && me.auto > AUTO_PLAN_TICKS, this.time, dt);
     // Kurzschluss: vom Auslöser springt ein Blitz zu jedem, den es erwischt hat.
     for (const from of this.empFrom) {
       for (const hit of this.empHit) {
@@ -3755,7 +3831,7 @@ export class RaceScene {
   }
 
   /** Für Tests: wie ein Kart gerade gezeigt wird – Maßstab und wie gold (0 … 1). */
-  kartLook(slot: number): { scale: number; gold: number; visible: boolean; robot: number; steps: number; gun: number; glue: number; hook: [number, number] } | null {
+  kartLook(slot: number): { scale: number; gold: number; visible: boolean; robot: number; gun: number; glue: number; hook: [number, number] } | null {
     const k = this.karts.get(slot);
     if (!k) return null;
     return {
@@ -3764,7 +3840,6 @@ export class RaceScene {
       visible: k.visual.root.visible,
       // Roboter: wie weit verwandelt (0 … 1) und gezählte Schritte; Kleber: Pistole ausgeklappt (0 … 1), Kleckse (0 … 1)
       robot: k.visual.robotLook,
-      steps: k.visual.robotSteps,
       gun: k.visual.gunLook,
       glue: k.visual.glueLook,
       // Enterhaken: wie weit die rechte und die linke Hand an Haken und Leine sind (0 … 1)

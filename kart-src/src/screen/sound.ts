@@ -47,7 +47,9 @@ const HEARD_FROM_OTHERS = new Set<SceneEvent['kind']>([
   'use-kite',
   'use-rocket',
   'use-wing',
-  // Roboter und Kleber: man hört andere sich verwandeln, stampfen und springen, die Pistole ausklappen, schießen und treffen
+  // Autopilot: man hört andere ihn einschalten
+  'use-auto',
+  // Kugel und Kleber: man hört andere sich einrollen, springen und landen, die Pistole ausklappen, schießen und treffen
   'use-robot',
   'robot-step',
   'robot-jump',

@@ -241,6 +241,8 @@ export function buildTalsperreLife(world: World): Life {
     }
     const topMat = world.liquid(th.liquid);
     const topMesh = new THREE.Mesh(top.build(), topMat);
+    // (durchsichtig: als erstes der durchsichtigen Dinge, siehe world.ts clearWater)
+    topMesh.renderOrder = -1;
     group.add(topMesh);
     disposables.push(topMesh.geometry);
     if (th.under) {

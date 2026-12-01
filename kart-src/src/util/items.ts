@@ -1,6 +1,7 @@
 // Namen und Symbole der Items – für die Anzeige auf Bildschirm und Handy.
 
 import {
+  ITEM_AUTO,
   ITEM_BOOST,
   ITEM_DRILL,
   ITEM_EMP,
@@ -86,16 +87,12 @@ export const ITEMS: Record<number, ItemInfo> = {
     icon: '<rect x="9.6" y="1.4" width="4.8" height="3.2" rx="1" fill="currentColor"/><path fill-rule="evenodd" d="M10.2 5.4h3.6v2.5c2.700 1 4.400 3.400 4.400 6.300v5.900a2.400 2.400 0 0 1-2.400 2.400H8.200a2.400 2.400 0 0 1-2.400-2.400v-5.900c0-2.900 1.700-5.300 4.400-6.300zM12 12.200l.79 2.110 2.250.100-1.760 1.410.6 2.170L12 16.750l-1.880 1.240.6-2.170-1.760-1.410 2.250-.1z" fill="currentColor"/><path d="M20 2.200l.6 1.500 1.500.6-1.500.6-.6 1.500-.6-1.500-1.500-.6 1.500-.6z" fill="currentColor"/>',
   },
   [ITEM_ROBOT]: {
-    name: 'Roboter',
-    hint: 'Verwandeln, rennen, Satz nach vorn',
-    // Roboter mit Antenne und Augen (ausgespart), Armen und Rädern als Füßen.
+    name: 'Kugel',
+    hint: 'Einrollen, Satz um die Kurve',
+    // Kugel mit Gurt (ausgespart) und Glanzpunkt, dahinter zwei Tempostriche.
     icon:
-      '<circle cx="12" cy="2.1" r="1.5" fill="currentColor"/><rect x="11.2" y="2.6" width="1.6" height="2.4" fill="currentColor"/>' +
-      '<path fill-rule="evenodd" d="M9 4.4h6a1.700 1.700 0 0 1 1.700 1.700v3.100A1.700 1.700 0 0 1 15 10.900H9a1.700 1.700 0 0 1-1.700-1.700V6.100A1.700 1.700 0 0 1 9 4.400zm1.300 2.200a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400zm3.400 0a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400z" fill="currentColor"/>' +
-      '<rect x="6.600" y="11.700" width="10.800" height="5.400" rx="1.200" fill="currentColor"/>' +
-      '<rect x="2.800" y="11.900" width="2.800" height="5.400" rx="1.400" fill="currentColor"/><rect x="18.400" y="11.900" width="2.800" height="5.400" rx="1.400" fill="currentColor"/>' +
-      '<rect x="8.500" y="16.800" width="2.200" height="2.200" fill="currentColor"/><rect x="13.300" y="16.800" width="2.200" height="2.200" fill="currentColor"/>' +
-      '<circle cx="9.600" cy="20.500" r="1.900" fill="none" stroke="currentColor" stroke-width="1.700"/><circle cx="14.400" cy="20.500" r="1.900" fill="none" stroke="currentColor" stroke-width="1.700"/>',
+      '<path fill-rule="evenodd" d="M14 3a8.500 8.500 0 1 1 0 17 8.500 8.500 0 0 1 0-17zm-7.800 7.300a8.500 8.500 0 0 0 0 2.400h15.600a8.500 8.500 0 0 0 0-2.400zm4.300-4.600a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3z" fill="currentColor"/>' +
+      '<rect x="0.800" y="14.600" width="4.200" height="1.600" rx="0.800" fill="currentColor"/><rect x="2" y="17.800" width="3.400" height="1.600" rx="0.800" fill="currentColor"/>',
   },
   [ITEM_GLUE]: {
     name: 'Kleber',
@@ -126,6 +123,16 @@ export const ITEMS: Record<number, ItemInfo> = {
       '<path d="M2.100 9.200h4.600l-2.300 4z" fill="currentColor"/><path d="M17.300 9.200h4.600l-2.300 4z" fill="currentColor"/>' +
       '<circle cx="12" cy="17.900" r="2.500" fill="none" stroke="currentColor" stroke-width="2.200"/>' +
       '<path d="M9.800 19.600c-1.900 1.500-3.700.3-5.600 2.500" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"/>',
+  },
+  [ITEM_AUTO]: {
+    name: 'Autopilot',
+    hint: 'Fährt 10 s perfekt für dich',
+    // Lenkrad (Kranz, Nabe, drei Speichen), oben rechts ein Funkeln: es lenkt von selbst.
+    icon:
+      '<circle cx="11" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2.600"/>' +
+      '<circle cx="11" cy="13" r="2.600" fill="currentColor"/>' +
+      `<path d="M3.800 12h4.600M13.600 12h4.600M11 15.600v4.700" ${STROKE}/>` +
+      '<path d="M20 0.800l1 2.600 2.600 1-2.600 1-1 2.600-1-2.600-2.600-1 2.600-1z" fill="currentColor"/>',
   },
 };
 

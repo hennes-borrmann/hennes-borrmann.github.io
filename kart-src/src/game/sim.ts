@@ -212,7 +212,23 @@ export const ITEM_GLUE = 14;
  * nie für den Ersten.
  */
 export const ITEM_HOOK = 15;
-export const ITEM_COUNT = 16;
+/**
+ * "Autopilot": Der Computer übernimmt – drei Sekunden lang berechnet er den Weg (dabei fährt schon der Profi), dann fährt
+ * er zehn Sekunden lang den Plan: auf der Ideallinie, mit Drift-Turbos (auch auf breiten Geraden), über die Boost-Felder,
+ * auf den schnellsten Weg, und er überholt mit Abstand. Schneller als das Kart
+ * fahren kann, wird es dabei nicht; Items setzt er keine ein (das bleibt beim Fahrer). Das Kart zeigt ein kleines Lenkrad
+ * über der Figur. Auf jedem Platz, je weiter hinten, desto häufiger. Die Eingaben rechnet der Bildschirm des Fahrers
+ * (bzw. der Host für KI und den eigenen Fahrer) mit ai.ts aus – siehe autoCmd.
+ */
+export const ITEM_AUTO = 16;
+export const ITEM_COUNT = 17;
+/**
+ * Autopilot: so lange übernimmt er (Ticks) – zuerst AUTO_CALC_TICKS lang „Weg wird berechnet“ (es fährt schon der Profi,
+ * dessen Fahrt der Planer genau vorhersagen kann), danach AUTO_PLAN_TICKS lang der berechnete Plan.
+ */
+export const AUTO_CALC_TICKS = 180;
+export const AUTO_PLAN_TICKS = 600;
+export const AUTO_TICKS = AUTO_CALC_TICKS + AUTO_PLAN_TICKS;
 
 /** Eine Eingabe für genau einen Simulationsschritt. */
 export interface Cmd {
@@ -336,6 +352,8 @@ export interface KartState {
    * aimSeg) – bis es dort ist, längstens HOOK_PULL_MAX Ticks.
    */
   hook: number;
+  /** Autopilot: verbleibende Ticks (0 = aus). Solange er läuft, kommen die Eingaben aus ai.ts (autoCmd). */
+  auto: number;
   /**
    * Enterhaken: Platz des Karts, an dem er hängt (−1 = keins: er krallt sich bei aim* in die Fahrbahn). Setzt der Host beim
    * Wurf; solange der Haken an einem Kart hängt, führt er aim* jeden Tick dessen Lage nach.
@@ -473,16 +491,19 @@ const GOLD_ACCEL = 1.15;
 export const GOLD_SCALE = 1.4;
 const GOLD_GRIP = 1;
 /**
- * Roboter: Verwandeln (0,5 s, das Kart fährt dabei weiter), Laufen (0,4 s), dann der Satz: so steil (wie früher die
- * Sprungfeder – gut 1,8 m hoch, gut 0,7 s in der Luft, über Öl, Reifen und Hindernisse hinweg) und mindestens so schnell
- * nach vorn. Im Sprung verwandelt er sich zurück; spätestens ROBOT_TICKS nach dem Auslösen ist er wieder ein Kart.
- * Gewinn auf gerader Strecke gegenüber Weiterfahren: rund 0,35 s (ein Zisch bringt knapp 0,6 s).
+ * Kugel (Item „Roboter“ im Code: robot): Das Kart rollt sich zu einer Kugel zusammen (0,3 s, es fährt dabei weiter), rollt
+ * kurz, dann der Satz: gut 1,8 m hoch, gut 0,7 s in der Luft (über Öl, Reifen und Hindernisse hinweg) und mindestens
+ * ROBOT_LEAP schnell. Der Satz geht nicht stur geradeaus, sondern auf den Punkt der Strecke, über dem die Kugel landet
+ * (leapAim) – auch aus einer Kurve heraus also dahin, wo es danach weitergeht; im Flug dreht sich das Kart in die
+ * Fahrtrichtung der Strecke dort. Mit der Landung (spätestens ROBOT_TICKS nach dem Auslösen) ist es wieder ein Kart.
  */
-export const ROBOT_MORPH_TICKS = 30;
-export const ROBOT_LEAP_AT = 54;
+export const ROBOT_MORPH_TICKS = 18;
+export const ROBOT_LEAP_AT = 30;
 export const ROBOT_TICKS = 84;
 export const ROBOT_JUMP = 10.5;
-export const ROBOT_LEAP = 35;
+export const ROBOT_LEAP = 34;
+/** Kugel im Flug: so schnell dreht das Kart in die Richtung der Strecke unter dem Landepunkt (Anteil je Sekunde). */
+const ROBOT_ALIGN = 7;
 /**
  * Kleber: Pistole ausklappen und zielen (0,45 s), Flug des Klumpens (0,3 s), Einklappen; so lange klebt er (4 s); so weit
  * hinter dir (Meter auf der Strecke) trifft er den Nächsten.
@@ -702,6 +723,7 @@ export function newState(): KartState {
     glueAim: -1,
     plant: 0,
     hook: 0,
+    auto: 0,
     hookAim: -1,
     aimV: 0,
   };
@@ -747,6 +769,7 @@ export function copyState(dst: KartState, src: KartState): KartState {
   dst.glueAim = src.glueAim;
   dst.plant = src.plant;
   dst.hook = src.hook;
+  dst.auto = src.auto;
   dst.hookAim = src.hookAim;
   dst.aimV = src.aimV;
   return dst;
@@ -1432,6 +1455,8 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   }
   // Roboter: Verwandeln, Laufen, Satz – spätestens jetzt ist er wieder ein Kart.
   if (s.robot > 0 && ++s.robot > ROBOT_TICKS) s.robot = 0;
+  // Autopilot: läuft ab (auch im Schleudern, in der Luft, am Drachen – die Zeit ist die Zeit).
+  if (s.auto > 0) s.auto--;
   // Kleber: läuft ab; beim Schützen klappt die Pistole nach dem Schuss wieder ein.
   if (s.glue > 0) s.glue--;
   if (s.glueShot > 0 && ++s.glueShot > GLUE_SHOT_TICKS) {
@@ -1722,6 +1747,13 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     yaw = steer * yawMax * (vf < 0 ? -1 : 1);
   }
   s.heading = wrapAngle(s.heading - yaw * DT);
+  // Kugel im Satz: in die Fahrtrichtung der Strecke unter dem Landepunkt drehen – so fährt man nach der Landung geradeaus weiter.
+  if (wasAir && s.robot > ROBOT_LEAP_AT) {
+    const fly = Math.max(0, (s.vy + Math.sqrt(Math.max(0, s.vy * s.vy + 2 * GRAVITY * t.gravity * 0.5))) / (GRAVITY * t.gravity));
+    const land = walk(t, seg0, Math.round((Math.hypot(s.vx, s.vz) * fly) / t.step));
+    const want = trackHeading(t, land);
+    s.heading = wrapAngle(s.heading + wrapAngle(want - s.heading) * Math.min(1, ROBOT_ALIGN * DT));
+  }
   fx = Math.sin(s.heading);
   fz = Math.cos(s.heading);
   const rx = -fz;
@@ -2276,17 +2308,22 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
   }
 
-  // --- Roboter: nach ein paar Schritten ein Satz nach vorn ---
-  // (Mindestens ROBOT_LEAP schnell, in Blickrichtung; vom Boden aus auch nach oben. Wer gerade in der Luft ist, wird nur schneller.)
+  // --- Kugel: nach kurzem Rollen ein Satz – auf den Landepunkt auf der Strecke zu ---
+  // (Mindestens ROBOT_LEAP schnell; vom Boden aus auch nach oben. Wer gerade in der Luft ist, wird nur schneller.)
   if (s.robot === ROBOT_LEAP_AT && drive) {
-    const hx = Math.sin(s.heading);
-    const hz = Math.cos(s.heading);
-    const lf = s.vx * hx + s.vz * hz;
     const lv = ROBOT_LEAP * env.speedFactor;
-    if (lf < lv) {
-      s.vx += hx * (lv - lf);
-      s.vz += hz * (lv - lf);
-    }
+    const fwd = Math.max(lv, s.vx * Math.sin(s.heading) + s.vz * Math.cos(s.heading));
+    const fly = air ? 0.4 : (2 * ROBOT_JUMP) / (GRAVITY * t.gravity);
+    const aim = leapAim(t, s.x, s.z, s.seg, fwd * fly);
+    const dx = aim[0] - s.x;
+    const dz = aim[1] - s.z;
+    const dl = Math.hypot(dx, dz);
+    // (Liegt der Punkt nicht grob voraus – rückwärts, quer –, geht der Satz wie früher in Blickrichtung.)
+    const ok = dl > 2 && (dx * Math.sin(s.heading) + dz * Math.cos(s.heading)) / dl > 0.5;
+    const hx = ok ? dx / dl : Math.sin(s.heading);
+    const hz = ok ? dz / dl : Math.cos(s.heading);
+    s.vx = hx * fwd;
+    s.vz = hz * fwd;
     if (!air) {
       s.vy = Math.max(s.vy, ROBOT_JUMP);
       s.y += AIR_EPS + 0.05;
@@ -2304,6 +2341,21 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
 
   s.flags = flags;
   return ev;
+}
+
+/**
+ * Kugel: der Punkt (x, z), über dem ein Satz von dist Metern landet – so weit die Strecke entlang (ab seg, auf dem Weg, den
+ * man gerade fährt), seitlich so weit von der Mitte wie jetzt, aber mindestens 1,5 m innerhalb der Fahrbahn.
+ */
+const LEAP_AIM = [0, 0];
+function leapAim(t: Track, x: number, z: number, seg: number, dist: number): number[] {
+  const lat = (x - t.px[seg]) * rightX(t, seg) + (z - t.pz[seg]) * rightZ(t, seg);
+  const i = walk(t, seg, Math.max(1, Math.round(dist / t.step)));
+  const room = Math.max(0, t.rh[i] - 1.5);
+  const l = Math.max(-room, Math.min(room, lat));
+  LEAP_AIM[0] = t.px[i] + rightX(t, i) * l;
+  LEAP_AIM[1] = t.pz[i] + rightZ(t, i) * l;
+  return LEAP_AIM;
 }
 
 /** Enterhaken: Ruck der Leine im Takt der Hände – ein kräftiger Zug in der ersten Hälfte jedes Griffs, im Mittel 0. */
@@ -2648,6 +2700,11 @@ function useItem(s: KartState, air: boolean, onRail = false): number {
         s.aimZ = s.z;
         s.aimSeg = s.seg;
       }
+      break;
+    case ITEM_AUTO:
+      // Der Autopilot übernimmt (ab dem nächsten Schritt kommen die Eingaben aus ai.ts). Läuft schon einer, bleibt er aufgehoben.
+      if (s.auto > 0) used = false;
+      else s.auto = AUTO_TICKS;
       break;
     case ITEM_DRILL:
       // Einstecken beginnt (das Kart fährt weiter). Ein zweiter Bohrer bleibt aufgehoben, bis der erste im Boden steckt.

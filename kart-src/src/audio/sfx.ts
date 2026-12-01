@@ -178,6 +178,8 @@ const LEVEL: Record<SfxName, number> = {
   'use-guard': 3.6,
   'use-emp': 3.4,
   'use-smoke': 2.2,
+  'use-auto': 3.4,
+  'auto-end': 3.6,
   'use-robot': 3.2,
   'robot-step': 3.4,
   'robot-jump': 3.4,
@@ -682,27 +684,38 @@ export class SfxPlayer {
       case 'use-smoke':
         v.noise(4200, 900, 0.65, 0.26, { type: 'highpass', attack: 0.04 }).tone('sine', 130, 60, 0.16, 0.3).noise(400, 200, 0.2, 0.2, { type: 'lowpass', brown: true });
         break;
+      case 'use-auto':
+        // Der Autopilot übernimmt: ein Servo surrt an, zwei Klicks rasten ein, dann ein heller aufsteigender Dreiklang.
+        v.tone('sawtooth', 300, 720, 0.18, 0.05, { attack: 0.02, vibHz: 36, vibDepth: 0.01 })
+          .noise(2600, 1800, 0.03, 0.16, { q: 3, at: 0.12, attack: 0.002 })
+          .noise(3200, 2200, 0.03, 0.14, { q: 3, at: 0.18, attack: 0.002 })
+          .notes('triangle', [[76, 0.2, 0.09], [80, 0.28, 0.09], [83, 0.36, 0.16]], 0.24)
+          .notes('pulse12', [[88, 0.36, 0.14]], 0.06);
+        break;
+      case 'auto-end':
+        // Er gibt ab: zwei fallende Töne – ab jetzt lenkt man wieder selbst.
+        v.notes('triangle', [[83, 0, 0.1], [76, 0.11, 0.18]], 0.28).notes('pulse12', [[88, 0, 0.08]], 0.06);
+        break;
       case 'use-robot': {
-        // Verwandlung (0,5 s wie im Spiel): ein Hydraulikzischen, zwei Servos surren hoch (Karosserie hebt sich, Beine fahren
-        // aus), vier Teile rasten ein – jedes ein trockenes Klacken mit tiefem Schlag –, zuletzt ein satter Schlag und ein
-        // kleiner Roboterpiep „bi-bup“.
+        // Einrollen zur Kugel (0,3 s wie im Spiel): ein Hydraulikzischen, zwei Servos surren hoch, vier Schalen rasten ein –
+        // jede ein trockenes Klacken mit tiefem Schlag –, zuletzt ein satter Schlag und ein kleiner Piep „bi-bup“.
         v.noise(5200, 2600, 0.12, 0.1, { type: 'highpass', attack: 0.01 })
           .tone('sawtooth', 240, 640, 0.24, 0.07, { attack: 0.02, vibHz: 38, vibDepth: 0.01 })
           .tone('sawtooth', 320, 860, 0.22, 0.05, { attack: 0.02, at: 0.12, vibHz: 41, vibDepth: 0.01 })
           .tone('triangle', 480, 1280, 0.22, 0.04, { attack: 0.02, at: 0.12 });
-        const clacks = [0.13, 0.21, 0.31, 0.41];
+        const clacks = [0.08, 0.13, 0.19, 0.24];
         for (let i = 0; i < clacks.length; i++) {
           const at = clacks[i];
           const f = 2300 + (i % 2) * 700;
           v.noise(f, f * 0.65, 0.04, 0.2, { q: 3, at, attack: 0.002 }).tone('square', 170 - i * 14, 85, 0.05, 0.1, { at });
         }
-        v.tone('sine', 120, 52, 0.14, 0.4, { at: 0.47 })
-          .noise(900, 300, 0.08, 0.18, { type: 'lowpass', brown: true, at: 0.47 })
-          .notes('pulse12', [[84, 0.53, 0.05], [91, 0.59, 0.07]], 0.12);
+        v.tone('sine', 120, 52, 0.14, 0.4, { at: 0.28 })
+          .noise(900, 300, 0.08, 0.18, { type: 'lowpass', brown: true, at: 0.28 })
+          .notes('pulse12', [[84, 0.33, 0.05], [91, 0.39, 0.07]], 0.12);
         break;
       }
       case 'robot-step':
-        // Ein Fuß setzt auf: dumpfer Schlag mit braunem Rauschen, darüber ein kurzes Blechklappern.
+        // Die Kugel landet und springt auf: dumpfer Schlag mit braunem Rauschen, darüber ein kurzes Blechklappern.
         v.tone('sine', 115, 52, 0.11, 0.42)
           .noise(520, 160, 0.08, 0.3, { type: 'lowpass', brown: true, attack: 0.002 })
           .noise(2700, 1900, 0.03, 0.12, { q: 4, attack: 0.002 })

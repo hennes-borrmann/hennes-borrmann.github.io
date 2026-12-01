@@ -143,13 +143,15 @@ uniform float time;
 uniform vec3 c0;
 uniform vec3 c1;
 uniform vec3 c2;
+uniform float alpha;
 varying vec3 vWorld;
 void main() {
   float a = sin(vWorld.x * 0.085 + time * 0.7 + sin(vWorld.z * 0.06 + time * 0.4) * 1.8);
   float b = sin(vWorld.z * 0.12 - time * 0.55 + sin(vWorld.x * 0.045 - time * 0.2) * 2.2);
   float v = a * 0.3 + b * 0.2 + 0.5;
   vec3 col = v < 0.52 ? c0 : (v < 0.83 ? c1 : c2);
-  gl_FragColor = vec4(col, 1.0);
+  // Durchsichtiges Wasser (theme.clear): die hellen Lichtflecken bleiben fast deckend, damit die Fläche als Wasser lesbar bleibt.
+  gl_FragColor = vec4(col, v < 0.83 ? alpha : min(1.0, alpha + 0.4));
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`;
@@ -170,6 +172,21 @@ void main() {
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`;
+
+/** So tief unter einem durchsichtigen Meeresspiegel liegt der dunkle Grund (Meter, höchstens – tiefer, wo die Fahrbahn tiefer liegt). */
+const SEA_FLOOR = 14;
+
+/**
+ * Wasserfläche durchsichtig machen (theme.clear). Sie wird als erstes der durchsichtigen Dinge gezeichnet und schreibt
+ * die Tiefe: Was danach kommt (Rauch, Funken, Schatten über dem Wasser), liegt sauber darüber, was unter dem Spiegel
+ * liegt und durchsichtig ist, bleibt verdeckt – wie bisher beim deckenden Wasser.
+ */
+export function clearWater(m: THREE.ShaderMaterial, clear: number | undefined): void {
+  if (clear === undefined || clear >= 1) return;
+  m.uniforms.alpha.value = clear;
+  m.transparent = true;
+  m.depthWrite = true;
+}
 
 function fogShader(frag: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -1616,7 +1633,8 @@ export class World {
         if (ramp && (inCut(a) || inCut(bb) || inCut(c))) return;
         const top = Math.max(a[1], bb[1], c[1]);
         // Was tief unter Wasser liegt, sieht man nicht – außer in einer Unterwasserwelt: dort ist es der Meeresboden.
-        if (!th.under && top < liquid - 2.5) return;
+        // (Durchsichtiges Wasser: bis hinab zum dunklen Grund, so sieht man die Küste unter dem Spiegel abfallen.)
+        if (!th.under && top < liquid - (th.clear !== undefined && th.clear < 1 ? SEA_FLOOR : 2.5)) return;
         const ux = bb[0] - a[0];
         const uy = bb[1] - a[1];
         const uz = bb[2] - a[2];
@@ -1701,7 +1719,9 @@ export class World {
         c0: { value: new THREE.Color(th.liquid[0]) },
         c1: { value: new THREE.Color(th.liquid[1]) },
         c2: { value: new THREE.Color(th.liquid[2]) },
+        alpha: { value: 1 },
       });
+      clearWater(m, th.clear);
       this.timed.push(m);
       mat = m;
     } else {
@@ -1712,7 +1732,19 @@ export class World {
     base.position.set(this.center.x, th.liquidY ?? rim - 0.2, this.center.z);
     this.group.add(base);
     if (th.liquidY !== null) this.water = base;
+    if (th.clear !== undefined && th.clear < 1) base.renderOrder = -1;
     this.disposables.push(plane, mat);
+    if (th.liquidY !== null && th.clear !== undefined && th.clear < 1) {
+      // Durchsichtiges Meer: darunter ein dunkler Grund (bis zum Horizont), tiefer als jede Fahrbahn und als das Gelände,
+      // das unter dem Spiegel noch gezeichnet wird – sonst sähe man durch das Wasser in den Himmel.
+      let low = th.liquidY - SEA_FLOOR;
+      for (let i = 0; i < t.total; i++) low = Math.min(low, t.py[i] - 8);
+      const floorMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(th.liquid[0]).multiplyScalar(0.55) });
+      const floor = new THREE.Mesh(plane, floorMat);
+      floor.position.set(this.center.x, low, this.center.z);
+      this.group.add(floor);
+      this.disposables.push(floorMat);
+    }
     if (th.under && th.liquidY !== null) {
       // Dieselbe Fläche von unten: helle, wandernde Lichtflecken auf der Wasseroberfläche.
       const below = fogShader(LIQUID_FRAG, {
@@ -1720,6 +1752,7 @@ export class World {
         c0: { value: new THREE.Color(th.under.surface[0]) },
         c1: { value: new THREE.Color(th.under.surface[1]) },
         c2: { value: new THREE.Color(th.under.surface[2]) },
+        alpha: { value: 1 },
       });
       below.side = THREE.BackSide;
       this.timed.push(below);
@@ -1740,8 +1773,10 @@ export class World {
       c0: { value: new THREE.Color(colors[0]) },
       c1: { value: new THREE.Color(colors[1]) },
       c2: { value: new THREE.Color(colors[2]) },
+      alpha: { value: 1 },
     });
     if (back) m.side = THREE.BackSide;
+    else clearWater(m, this.theme.clear);
     this.timed.push(m);
     this.disposables.push(m);
     return m;

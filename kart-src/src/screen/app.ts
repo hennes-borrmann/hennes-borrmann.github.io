@@ -49,6 +49,8 @@ import { COCKPIT_ELBOW, COCKPIT_STEER } from '../render/kartModel';
 import { $, ms } from '../util/dom';
 import { keepAwake, wakeLockMode } from '../util/wakeLock';
 import { ControllerPairing } from './pairing';
+import { Feedback } from './feedback';
+import { PlayTime } from './playtime';
 import { Sound, type AudioEngine, type MusicName } from './sound';
 import {
   clearSession,
@@ -85,6 +87,7 @@ const EMPTY_HUD = {
   smoke: 0,
   glue: 0,
   glueHits: 0,
+  auto: 0,
 };
 
 const HOST_ONLY_FX = new Set<FxKind>(['hit', 'bump', 'pickup', 'finish', 'block', 'stall', 'glue', 'lap', 'finallap']);
@@ -206,6 +209,10 @@ export class App {
   /** Ansicht im Rennen (Verfolger oder Cockpit), je Bildschirm gemerkt. */
   private viewMode: ViewMode = loadView();
   private readonly sound: Sound;
+  /** Spielzeit auf diesem Gerät (steht auf der Startseite). */
+  private readonly playTime = new PlayTime();
+  /** Streckenbewertung nach jedem Rennen (geht an die Tabelle, siehe feedback.ts). */
+  private readonly feedback = new Feedback(this.appRoot, BUILD_ID);
   private readonly kartAudio: KartAudio[] = [];
   /** Bis wann "Letzte Runde!" eingeblendet bleibt (ms). */
   private finalLapUntil = 0;
@@ -371,6 +378,9 @@ export class App {
     const name = loadName();
     this.ui.setHome(name, isValidCode(urlCode, ROOM_CODE_LENGTH) ? urlCode : '');
     this.ui.setVersion(BUILD_ID);
+    this.ui.onHome = () => this.ui.setPlayed(this.playTime.text());
+    // Bewertungen, die beim letzten Mal nicht rausgingen (ohne Netz, ohne eingetragene Adresse)
+    void this.feedback.flush();
     // Test-Schalter ?aufbau=behutsam: Ist die Grafik beim letzten Mal gestorben, während das erste Bild Teil für
     // Teil entstand? Dann steht im Speicher des Browsers, bei welchem Teil.
     setCareful(this.debug.careful);
@@ -1009,7 +1019,10 @@ export class App {
   private readonly frame = (): void => {
     requestAnimationFrame(this.frame);
     const now = performance.now();
-    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    // (Nie rückwärts: springt die Uhr der Seite einmal zurück, steht das Bild nur still.)
+    const dt = Math.max(0, Math.min(0.1, (now - this.lastFrame) / 1000));
+    // (Spielzeit in echter Zeit – auch auf langsamen Geräten mit wenigen Bildern je Sekunde; längere Pausen zählen nicht.)
+    const wall = (now - this.lastFrame) / 1000;
     this.lastFrame = now;
     this.frames++;
 
@@ -1022,8 +1035,11 @@ export class App {
         const race = view.race(t);
         const things = view.things(t);
         this.scene.view = this.viewMode;
+        // (Autopilot: die geplante Bahn des eigenen Karts – nur dieses Gerät kennt sie.)
+        view.autoPath(this.scene.autoPath);
         this.scene.frame(this.ents, view.localSlot, dt, race, things);
         this.updateRaceUi(race, now);
+        if (race.phase === RACE_RUNNING && document.visibilityState === 'visible' && wall < 1) this.playTime.add(wall);
         this.sound.update(dt, race.phase === RACE_RESULTS ? null : this.scene.kartAudio(this.kartAudio));
         if (++this.mapTick % 3 === 0) this.ui.drawMinimap(TRACK, this.ents, view.localSlot, things);
       }
@@ -1264,13 +1280,16 @@ export class App {
       smoke: this.scene?.smoke ?? 0,
       glue: this.scene?.glue ?? 0,
       glueHits: this.scene?.glueHits ?? 0,
+      auto: me && race.phase === RACE_RUNNING && !me.finished ? me.auto / TICK_RATE : 0,
     });
 
     if (race.phase === RACE_RESULTS && !this.resultsShown) {
       this.resultsShown = true;
+      this.playTime.raceDone();
       // Turnier: der Host wertet das Rennen (genau einmal) – die Sterne gehen mit dem Stand der Lobby an alle.
       this.hostLobby?.scoreCupRace(view.standings().map((st) => ({ slot: st.slot, place: st.place })));
       const rows = this.showResults();
+      this.askRating(view.standings(), view.localSlot);
       this.sound.music('results');
       this.sound.results(me?.place ?? rows.find((r) => r.me)?.place ?? 0, rows.length);
     }
@@ -1279,6 +1298,25 @@ export class App {
       this.lastHudAt = nowMs;
       this.sendHud(false);
     }
+  }
+
+  /** Nach dem Rennen: wie fandest du die Strecke? (Ein Tipp, dann geht es ohne Halt weiter.) */
+  private askRating(standings: readonly { slot: number; place: number; bot: boolean }[], localSlot: number): void {
+    const track = TRACK.def;
+    const me = standings.find((st) => st.slot === localSlot);
+    const cup = this.lobbyState()?.cup ?? null;
+    this.ui.askRating(track.name, (rating) =>
+      this.feedback.rate({
+        track: track.id,
+        trackName: track.name,
+        rating,
+        place: me?.place ?? 0,
+        humans: standings.filter((st) => !st.bot).length,
+        bots: standings.filter((st) => st.bot).length,
+        laps: (this.hostGame ?? this.clientGame)?.race(performance.now() / 1000).laps ?? 0,
+        cup: cup !== null,
+      }),
+    );
   }
 
   /** Baut die Ergebnisliste aus dem aktuellen Stand (im Turnier samt Sternen und Gesamtstand). */
@@ -1871,6 +1909,8 @@ export class App {
       // Wie ein Kart auf diesem Bildschirm gezeigt wird: Maßstab, wie gold (0 … 1), sichtbar.
       look: (slot: number) => this.scene?.kartLook(slot) ?? null,
       tree: () => this.scene?.debugTree() ?? [],
+      // Standort der Kamera (Weltkoordinaten) – für Sichtprüfungen: Strahl von der Kamera zum eigenen Kart
+      camera: () => (this.scene ? this.scene.camera.position.toArray() : null),
       // Höhe des Geländes (wie berechnet und wie gezeichnet) an einer Stelle der Welt
       ground: (x: number, z: number) => this.scene?.debugGround(x, z) ?? null,
       // Strahlen durch die stehende Welt: je Strahl [x, y, z, dx, dy, dz, weit] der erste Treffer (für Prüfungen, dass nichts

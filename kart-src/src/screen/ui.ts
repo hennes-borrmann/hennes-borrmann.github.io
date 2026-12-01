@@ -3,7 +3,11 @@
 
 import { BOT_NAMES } from '../game/ai';
 import type { CupDraw, LobbyPlayer, SnapshotThing } from '../net/protocol';
-import { CHARACTERS, ITEM_NONE, MAX_PLAYERS } from '../game/sim';
+import { AUTO_CALC_TICKS, AUTO_PLAN_TICKS, CHARACTERS, ITEM_NONE, MAX_PLAYERS, TICK_RATE } from '../game/sim';
+
+/** Autopilot: so lange rechnet er bzw. fährt er den Plan (Sekunden) – jeweils der volle Balken. */
+const AUTO_CALC_SECONDS = AUTO_CALC_TICKS / TICK_RATE;
+const AUTO_PLAN_SECONDS = AUTO_PLAN_TICKS / TICK_RATE;
 import { CODE_ALPHABET, ROOM_CODE_LENGTH, isValidCode, normalizeCode } from '../net/codes';
 import { $, h, ms } from '../util/dom';
 import { getTrack, type Track } from '../game/track';
@@ -109,6 +113,8 @@ export interface RaceHudModel {
   glue: number;
   /** Kleber: zählt die Treffer – ein neuer Treffer bringt neue Kleckse. */
   glueHits: number;
+  /** Autopilot: so viele Sekunden lenkt er noch (0 = aus) – die ersten AUTO_CALC_TICKS davon berechnet er den Weg. */
+  auto: number;
 }
 
 export interface SettingsModel {
@@ -490,12 +496,18 @@ export class ScreenUi {
     }
   }
 
+  /** Wird aufgerufen, sobald die Startseite erscheint (dort steht die Spielzeit dieses Geräts). */
+  onHome: (() => void) | null = null;
+
   show(view: ViewName): void {
     const prev = this.app.dataset.view;
     this.app.dataset.view = view;
     if (view !== 'game') $('menu').hidden = true;
     if (view !== 'lobby') $('lobby-tools').hidden = true;
-    if (view === 'home') this.lastLobby = null;
+    if (view === 'home') {
+      this.lastLobby = null;
+      this.onHome?.();
+    }
     // Neu in der Lobby: vorn anfangen; zurück aus dem Rennen: dort, wo es weitergeht.
     if (view === 'lobby' && prev !== 'lobby') {
       this.stepInit = prev === 'game' ? 'race' : 'enter';
@@ -519,6 +531,16 @@ export class ScreenUi {
   setHome(name: string, code: string): void {
     this.inName.value = name;
     this.inCode.value = code;
+  }
+
+  /** Spielzeit auf diesem Gerät (Startseite; leer = ausblenden). */
+  setPlayed(text: string): void {
+    const el = $('home-played');
+    el.hidden = text === '';
+    el.replaceChildren('Auf diesem Gerät gespielt: ');
+    const b = document.createElement('b');
+    b.textContent = text;
+    el.append(b);
   }
 
   setVersion(build: string): void {
@@ -787,6 +809,20 @@ export class ScreenUi {
     if (!m.frozenTime) this.shownTime = m.timeSec;
     this.setText('rh-time', formatTime(this.shownTime));
     this.setText('rh-speed', String(m.speedKmh));
+    // Autopilot: erst „Weg wird berechnet“ (Restzeit der Rechenphase, der Balken füllt sich), dann „Autopilot“ (Restzeit,
+    // der Balken leert sich); in den letzten zwei Sekunden blinkt die Anzeige.
+    const autoBox = $('rh-auto');
+    if (m.auto > 0) {
+      autoBox.hidden = false;
+      const calc = m.auto - AUTO_PLAN_SECONDS;
+      const calcing = calc > 0;
+      this.setText('rh-auto-label', calcing ? 'Weg wird berechnet' : 'Autopilot');
+      const left = calcing ? calc : m.auto;
+      this.setText('rh-auto-time', left.toFixed(1).replace('.', ','));
+      $('rh-auto-fill').style.transform = `scaleX(${calcing ? 1 - Math.min(1, calc / AUTO_CALC_SECONDS) : Math.min(1, m.auto / AUTO_PLAN_SECONDS)})`;
+      autoBox.dataset.phase = calcing ? 'calc' : 'plan';
+      autoBox.dataset.ending = String(!calcing && m.auto < 2);
+    } else autoBox.hidden = true;
     if (this.hudCache.placeAttr !== String(m.place)) {
       this.hudCache.placeAttr = String(m.place);
       $('rh-place-box').dataset.place = String(m.place);
@@ -1134,6 +1170,35 @@ export class ScreenUi {
   hideResults(): void {
     this.lastResultsJson = '';
     $('results').hidden = true;
+    $('results-rate').hidden = true;
+  }
+
+  /**
+   * Streckenbewertung in der Ergebniskarte: einmal je Rennen, ein Tipp genügt – danach „Danke!“, die Leiste bleibt blass
+   * stehen und hält nichts auf. picked bekommt −1, 0 oder 1.
+   */
+  askRating(trackName: string, picked: (rating: -1 | 0 | 1) => void): void {
+    const box = $('results-rate');
+    const q = $('rate-q');
+    q.textContent = `Wie fandest du ${trackName}?`;
+    box.dataset.done = 'false';
+    box.hidden = false;
+    const buttons = [...box.querySelectorAll<HTMLButtonElement>('.rate-btn')];
+    for (const b of buttons) {
+      b.disabled = false;
+      b.dataset.picked = 'false';
+      b.onclick = () => {
+        for (const o of buttons) {
+          o.disabled = true;
+          o.onclick = null;
+        }
+        b.dataset.picked = 'true';
+        box.dataset.done = 'true';
+        q.textContent = 'Danke – notiert!';
+        const r = Number(b.dataset.rate);
+        picked(r < 0 ? -1 : r > 0 ? 1 : 0);
+      };
+    }
   }
 
   /** Handy koppeln (Lobby und Menü im Rennen): QR-Code, Stand der Verbindung, drei Schritte, Adresse. */

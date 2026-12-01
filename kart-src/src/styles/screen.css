@@ -304,6 +304,22 @@ input[type="text"]::placeholder {
   color: var(--bad);
 }
 
+.home-played {
+  margin-top: 26px;
+  font: 600 13px/1.3 var(--font-mono);
+  letter-spacing: 0.02em;
+  color: #8f959c;
+}
+
+.home-played b {
+  color: #e8e4da;
+  font-weight: 700;
+}
+
+.home-played + .home-msg {
+  margin-top: 10px;
+}
+
 .home-version {
   margin-top: auto;
   padding-top: 24px;

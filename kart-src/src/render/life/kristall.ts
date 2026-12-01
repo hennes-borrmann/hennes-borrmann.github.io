@@ -105,7 +105,7 @@ export function buildKristallLife(world: World): Life {
   const rnd = seeded(2101);
   const toon = toonMaterial({ vertexColors: true });
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const waterMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide });
+  const waterMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
   const disposables: { dispose(): void }[] = [toon, glowMat, waterMat];
 
   const fels = new MeshBuilder();

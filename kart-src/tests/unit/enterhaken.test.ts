@@ -435,7 +435,7 @@ describe('Enterhaken', () => {
     expect(share(4, 4, 200)).toBeGreaterThan(0.04);
     // Jedes Item hat weiter seinen Platz in der Tabelle: Der Haken passt in vier Bit (Snapshot), und die Zählung stimmt.
     expect(ITEM_HOOK).toBe(15);
-    expect(ITEM_COUNT).toBe(16);
+    expect(ITEM_COUNT).toBe(17);
   });
 
   it('Snapshot: Zähler (über 255 hinaus), Ziel und Ankerpunkt kommen an; das Protokoll hat eine neue Nummer', () => {

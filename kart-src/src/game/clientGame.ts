@@ -22,8 +22,11 @@ import {
   type SnapshotKart,
   type SnapshotThing,
 } from '../net/protocol';
+import type { BotContext } from './ai';
+import { AutoPilot, autoPath } from './planner';
 import { EntityInterp, lerpState } from './interp';
 import {
+  AUTO_TICKS,
   DT,
   EV_BLOCK,
   EV_DRAFT,
@@ -78,6 +81,9 @@ function wrapAngle(a: number): number {
   return a;
 }
 
+/** Autopilot: so viel Rechenzeit (ms je Tick) bekommt die Suche des Planers auf diesem Gerät. */
+const AUTO_BUDGET_MS = 3;
+
 export class ClientGame implements GameView {
   /** Hat der Host uns schon einen Stand geschickt? Vorher wird nichts gesendet. */
   ready = false;
@@ -96,6 +102,8 @@ export class ClientGame implements GameView {
   private seq = 0;
   private pending: Pending[] = [];
   private readonly predicted = newState();
+  /** Autopilot (Item): Planer und Fahrer – rechnet auf diesem Gerät. */
+  private autoPilot: AutoPilot | null = null;
   private readonly prev = newState();
   private readonly replay = newState();
   private readonly scratch = newState();
@@ -193,6 +201,16 @@ export class ClientGame implements GameView {
     this.envTime = Number.isNaN(next) || Math.abs(off) > 6 ? target : off >= 2 ? next + 1 : off <= -2 ? next - 1 : next;
     this.lastTickAt = nowSec;
 
+    // Autopilot: Lenkung, Gas, Bremse und Drift kommen aus der KI (auf diesem Gerät gerechnet, an den Host geht das Ergebnis
+    // wie jede Eingabe); die Item-Taste bleibt beim Fahrer.
+    if (this.predicted.auto > 0) {
+      this.autoPilot ??= new AutoPilot(this.localSlot);
+      if (this.predicted.auto >= AUTO_TICKS) this.autoPilot.planner.stop();
+      const others: KartState[] = [];
+      for (const r of this.remotes.values()) if (!r.info.finished) others.push(r.info.state);
+      const ctx: BotContext = { tick: Math.round(this.hostTick(nowSec)), time: this.envTime, place: this.own?.place ?? 1, smoke: false };
+      cmd = this.autoPilot.cmd(this.predicted, others, canDrive, ctx, cmd, 1, { ms: AUTO_BUDGET_MS });
+    }
     this.seq++;
     this.pending.push({ seq: this.seq, cmd: { steer: cmd.steer, buttons: cmd.buttons }, canDrive, time: this.envTime });
     if (this.pending.length > MAX_PENDING) this.pending.shift();
@@ -216,6 +234,10 @@ export class ClientGame implements GameView {
       recent.map((p) => p.time),
       this.raceId,
     );
+  }
+
+  autoPath(out: number[]): number[] {
+    return autoPath(this.autoPilot, this.ready ? this.predicted : null, out);
   }
 
   onSnapshot(snap: Snapshot, nowSec: number): void {

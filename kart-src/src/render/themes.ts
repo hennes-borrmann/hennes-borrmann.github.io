@@ -47,6 +47,12 @@ export interface Theme {
   liquidY: number | null;
   liquid: [number, number, number];
   liquidGlow: boolean;
+  /**
+   * Wasser, durch das man hindurchsieht (Deckkraft der Wasserfläche, 0 … 1; ohne Angabe deckend – Lava, Wolken, Schnee):
+   * Wer auf eine Tauchstrecke zufährt, sieht schon von oben, wohin die Fahrbahn unter dem Spiegel führt. Unter einem
+   * durchsichtigen Meer liegt ein dunkler Grund, damit man nicht in den Himmel hinunterschaut.
+   */
+  clear?: number;
   /** Höhe des Geländes weit weg von der Strecke. */
   farY: number;
   /** Buckel im Gelände abseits der Strecke (Meter). */
@@ -123,6 +129,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0xe9d8a6, 0x9ab46a, 0xb9ad92, 0xf2e6c4],
     liquidY: -1.6,
     liquid: [0x1a6cb4, 0x2f9ed8, 0xd2f2ff],
+    clear: 0.5,
     liquidGlow: false,
     farY: -9,
     rough: 1.1,
@@ -162,6 +169,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0x383850, 0x423f50, 0x4a3c4a, 0x5c5264],
     liquidY: null,
     liquid: [0x0c3a4a, 0x1a6a78, 0x7fe8e0],
+    clear: 0.5,
     liquidGlow: false,
     farY: 0,
     rough: 1.5,
@@ -262,6 +270,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0x7f9c4c, 0x55803f, 0x8d8377, 0xb7aea0],
     liquidY: null,
     liquid: [0x1d5c62, 0x2a7474, 0x6aaea2],
+    clear: 0.5,
     liquidGlow: false,
     farY: 4,
     rough: 4,
@@ -312,6 +321,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0xbcae96, 0xa89a84, 0x8e7e6a, 0x8eaa5c],
     liquidY: 0,
     liquid: [0x1f5a6e, 0x2f7a88, 0xd8f0ea],
+    clear: 0.5,
     liquidGlow: false,
     farY: -3,
     rough: 0.8,
@@ -362,6 +372,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0xb07a34, 0x86763a, 0x7a6a58, 0xc8923c],
     liquidY: null,
     liquid: [0x2f5e50, 0x3f7a64, 0x86b89a],
+    clear: 0.5,
     liquidGlow: false,
     farY: 0.8,
     rough: 1.4,
@@ -410,6 +421,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0x7fb04e, 0x5f9640, 0x8a8478, 0xf4f8fd],
     liquidY: null,
     liquid: [0x3f8fd0, 0x6fb6e6, 0xd6f0ff],
+    clear: 0.5,
     liquidGlow: false,
     farY: -60,
     rough: 9,
@@ -450,6 +462,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0x666668, 0x5c5c60, 0x6f6e6c, 0x57585a],
     liquidY: null,
     liquid: [0x3f8fbf, 0x6fb8d8, 0xdff4ff],
+    clear: 0.5,
     liquidGlow: false,
     farY: 1,
     rough: 0.5,
@@ -486,6 +499,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0x9aa864, 0x6f9652, 0x8a7a5a, 0x84ac66],
     liquidY: null,
     liquid: [0x3f8fbf, 0x6fb8d8, 0xdff4ff],
+    clear: 0.5,
     liquidGlow: false,
     farY: 2,
     rough: 0.7,
@@ -525,6 +539,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0xd2a46c, 0xc4945c, 0xa87a48, 0xd8ac74],
     liquidY: null,
     liquid: [0x3f8fbf, 0x6fb8d8, 0xdff4ff],
+    clear: 0.5,
     liquidGlow: false,
     farY: 0,
     rough: 0.12,
@@ -562,6 +577,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0xf3dcab, 0xebc996, 0xc8633e, 0xe9bf8a],
     liquidY: null,
     liquid: [0x3f8fbf, 0x6fb8d8, 0xdff4ff],
+    clear: 0.5,
     liquidGlow: false,
     farY: -2,
     rough: 2.6,
@@ -599,6 +615,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0x74c262, 0x5fae55, 0xa49a86, 0x8ad172],
     liquidY: null,
     liquid: [0x3f8fbf, 0x6fb8d8, 0xdff4ff],
+    clear: 0.5,
     liquidGlow: false,
     farY: 3.7,
     rough: 0.45,
@@ -634,6 +651,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0x3f9440, 0x2f7a38, 0x7a6a48, 0x58a84a],
     liquidY: -1.2,
     liquid: [0x3f7a5a, 0x5fa27a, 0xd8f2c8],
+    clear: 0.5,
     liquidGlow: false,
     farY: -6,
     rough: 6,
@@ -707,6 +725,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0x4f9a4a, 0x3f8242, 0x8a7a55, 0x6fae52],
     liquidY: -5,
     liquid: [0x1f6f7a, 0x2f9aa0, 0xbff2e4],
+    clear: 0.5,
     liquidGlow: false,
     farY: -9,
     rough: 5,
@@ -745,6 +764,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0xe6cf98, 0x74a64c, 0xb0806a, 0x2b2429],
     liquidY: -4,
     liquid: [0x173a5c, 0x2a6a96, 0xf2b48e],
+    clear: 0.5,
     liquidGlow: false,
     farY: -11,
     rough: 6,
@@ -781,6 +801,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0x6b7179, 0x57616b, 0x49515b, 0x8b939b],
     liquidY: -3.2,
     liquid: [0x1d3746, 0x2e5363, 0xcfe3ea],
+    clear: 0.5,
     liquidGlow: false,
     farY: -10,
     rough: 0.6,
@@ -853,6 +874,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0xe9d596, 0x7cc05a, 0xd9d2c2, 0xf2efe6],
     liquidY: -2.2,
     liquid: [0x1e9bd8, 0x35c1e8, 0xc9f4ff],
+    clear: 0.5,
     liquidGlow: false,
     farY: -9,
     rough: 2.2,
@@ -998,6 +1020,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     ground: [0xead9a2, 0x58c79b, 0x8d76a8, 0xf4ead0],
     liquidY: 0,
     liquid: [0x16a6d8, 0x38c8e6, 0xcdf6ff],
+    clear: 0.5,
     liquidGlow: false,
     farY: -22,
     rough: 3,
