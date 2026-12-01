@@ -490,12 +490,18 @@ export class ScreenUi {
     }
   }
 
+  /** Wird aufgerufen, sobald die Startseite erscheint (dort steht die Spielzeit dieses Geräts). */
+  onHome: (() => void) | null = null;
+
   show(view: ViewName): void {
     const prev = this.app.dataset.view;
     this.app.dataset.view = view;
     if (view !== 'game') $('menu').hidden = true;
     if (view !== 'lobby') $('lobby-tools').hidden = true;
-    if (view === 'home') this.lastLobby = null;
+    if (view === 'home') {
+      this.lastLobby = null;
+      this.onHome?.();
+    }
     // Neu in der Lobby: vorn anfangen; zurück aus dem Rennen: dort, wo es weitergeht.
     if (view === 'lobby' && prev !== 'lobby') {
       this.stepInit = prev === 'game' ? 'race' : 'enter';
@@ -519,6 +525,16 @@ export class ScreenUi {
   setHome(name: string, code: string): void {
     this.inName.value = name;
     this.inCode.value = code;
+  }
+
+  /** Spielzeit auf diesem Gerät (Startseite; leer = ausblenden). */
+  setPlayed(text: string): void {
+    const el = $('home-played');
+    el.hidden = text === '';
+    el.replaceChildren('Auf diesem Gerät gespielt: ');
+    const b = document.createElement('b');
+    b.textContent = text;
+    el.append(b);
   }
 
   setVersion(build: string): void {
@@ -1134,6 +1150,35 @@ export class ScreenUi {
   hideResults(): void {
     this.lastResultsJson = '';
     $('results').hidden = true;
+    $('results-rate').hidden = true;
+  }
+
+  /**
+   * Streckenbewertung in der Ergebniskarte: einmal je Rennen, ein Tipp genügt – danach „Danke!“, die Leiste bleibt blass
+   * stehen und hält nichts auf. picked bekommt −1, 0 oder 1.
+   */
+  askRating(trackName: string, picked: (rating: -1 | 0 | 1) => void): void {
+    const box = $('results-rate');
+    const q = $('rate-q');
+    q.textContent = `Wie fandest du ${trackName}?`;
+    box.dataset.done = 'false';
+    box.hidden = false;
+    const buttons = [...box.querySelectorAll<HTMLButtonElement>('.rate-btn')];
+    for (const b of buttons) {
+      b.disabled = false;
+      b.dataset.picked = 'false';
+      b.onclick = () => {
+        for (const o of buttons) {
+          o.disabled = true;
+          o.onclick = null;
+        }
+        b.dataset.picked = 'true';
+        box.dataset.done = 'true';
+        q.textContent = 'Danke – notiert!';
+        const r = Number(b.dataset.rate);
+        picked(r < 0 ? -1 : r > 0 ? 1 : 0);
+      };
+    }
   }
 
   /** Handy koppeln (Lobby und Menü im Rennen): QR-Code, Stand der Verbindung, drei Schritte, Adresse. */
