@@ -64,7 +64,7 @@ import {
   glueKart,
   ITEM_HOOK,
   ITEM_AUTO,
-  AUTO_TICKS,
+  ITEM_SUPER,
   HOOK_ANCHOR,
   HOOK_LATCH,
   HOOK_REACH,
@@ -179,6 +179,25 @@ const DRILL_WEIGHT_LAST = 12;
 const AUTO_BUDGET_MS = 3;
 const AUTO_BUDGET_BOT_MS = 1.5;
 const AUTO_WEIGHT = [3.5, 9.5];
+/**
+ * Zum Ausprobieren: Wer genau diesen Namen trägt, bekommt aus jeder Kiste den Super-Autopiloten. Hinterlegt ist nur der
+ * Prüfwert (FNV-1a, 32 Bit) des Namens, nicht der Name selbst.
+ */
+const TESTER_HASH = 0x63ed79b7;
+
+/** Ist das der Test-Name? */
+export function isTester(name: string): boolean {
+  let h = 0x811c9dc5;
+  for (const ch of name.trim()) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return name.trim().length > 0 && h === TESTER_HASH;
+}
+
+/** Super-Autopilot: so oft (Anteil) für den Letzten; der Anteil kommt von so vielen der dort häufigsten Items. */
+const SUPER_SHARE = 0.01;
+const SUPER_FROM = 3;
 /** … und auf Platz 3 bzw. 4 bekommt er so viele Prozentpunkte vom Brummkreisel dazu (Stelle = Platz). */
 const AUTO_FROM_TOP = [0, 0, 0, 1, 3];
 /** … seinen Anteil nimmt er den häufigen Items (Zisch, Rollreifen, Kurzschluss, Nebelkerze, Gleiter; Stellen in der Tabelle). */
@@ -836,8 +855,22 @@ export class HostGame implements GameView {
       table[3] -= w;
       table[table.length - 1] += w;
     }
+    // Super-Autopilot: nur für den Letzten, in SUPER_SHARE der Fälle – der Anteil kommt zu gleichen Teilen von den
+    // SUPER_FROM dort häufigsten Items.
+    let superW = 0;
+    if (place === count) {
+      let sum = 0;
+      for (const w of table) sum += w;
+      const top = table.map((_, i) => i).sort((a, b) => table[b] - table[a]).slice(0, SUPER_FROM);
+      for (const i of top) {
+        const w = Math.min(table[i], (SUPER_SHARE * sum) / SUPER_FROM);
+        table[i] -= w;
+        superW += w;
+      }
+    }
+    table.push(superW);
     // Die Rakete gibt es nur auf dem letzten Platz, und selten (etwa jede elfte Kiste) – unabhängig vom Drachen, der dort auch drin bleibt.
-    const items = [ITEM_BOOST, ITEM_TIRE, ITEM_OIL, ITEM_TOP, ITEM_GUARD, ITEM_EMP, ITEM_SMOKE, ITEM_ROBOT, ITEM_KITE, ITEM_ROCKET, ITEM_WING, ITEM_GOLD, ITEM_DRILL, ITEM_GLUE, ITEM_HOOK, ITEM_AUTO];
+    const items = [ITEM_BOOST, ITEM_TIRE, ITEM_OIL, ITEM_TOP, ITEM_GUARD, ITEM_EMP, ITEM_SMOKE, ITEM_ROBOT, ITEM_KITE, ITEM_ROCKET, ITEM_WING, ITEM_GOLD, ITEM_DRILL, ITEM_GLUE, ITEM_HOOK, ITEM_AUTO, ITEM_SUPER];
     let total = 0;
     for (const w of table) total += w;
     let r = this.random() * total;
@@ -1342,6 +1375,9 @@ export class HostGame implements GameView {
     else if (r !== HIT_NONE) this.fx(k, 'hit');
   }
 
+  /** Name des Fahrers auf einem Platz (setzt die App aus der Lobby; ohne: keiner). */
+  nameOf: (slot: number) => string = () => '';
+
   autoPath(out: number[]): number[] {
     const k = this.karts.get(this.localSlot);
     return autoPath(k && k.local ? k.autoPilot : null, k ? k.state : null, out);
@@ -1354,7 +1390,7 @@ export class HostGame implements GameView {
   private autoInput(k: HostKart, own: Cmd, canDrive: boolean, raceTime: number, budgetMs: number): Cmd {
     k.autoPilot ??= new AutoPilot(k.slot);
     // (Frisch eingeschaltet steht der Zähler noch auf AUTO_TICKS: neu planen, ohne Reste vom letzten Mal.)
-    if (k.state.auto >= AUTO_TICKS) k.autoPilot.planner.stop();
+    if (k.state.auto >= k.state.autoLen) k.autoPilot.stop();
     const others: KartState[] = [];
     for (const o of this.karts.values()) if (o !== k && !o.finished) others.push(o.state);
     const ctx: BotContext = { tick: this.tick, time: raceTime, place: k.place, smoke: false, boxes: this.boxTimers };
@@ -1402,7 +1438,8 @@ export class HostGame implements GameView {
           if (Math.abs(segDelta(t, b.seg, s.seg)) > 6 || Math.abs(s.y - b.y) > 2.5) continue;
           if (Math.hypot(s.x - b.x, s.z - b.z) < BOX_RADIUS) {
             this.boxTimers[i] = BOX_RESPAWN_TICKS;
-            s.nextItem = this.pickItem(k.place, count, this.gapAhead(k));
+            // (Test-Name: immer der Super-Autopilot – siehe TESTER_HASH.)
+            s.nextItem = isTester(this.nameOf(k.slot)) ? ITEM_SUPER : this.pickItem(k.place, count, this.gapAhead(k));
             s.roulette = ROULETTE_TICKS;
             this.fx(k, 'pickup');
             break;

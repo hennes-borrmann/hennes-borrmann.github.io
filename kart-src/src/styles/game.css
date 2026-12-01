@@ -315,6 +315,11 @@
   box-shadow: 0 0 8px #3d7bff;
 }
 
+/* Super-Autopilot: gold statt türkis */
+.rh-auto[data-super='true'][data-phase='plan'] {
+  background: linear-gradient(100deg, #ffc21a, #ffe27a 45%, #ffc21a);
+}
+
 /* Die letzten zwei Sekunden: gleich selbst übernehmen */
 .rh-auto[data-ending='true'] {
   background: var(--accent);

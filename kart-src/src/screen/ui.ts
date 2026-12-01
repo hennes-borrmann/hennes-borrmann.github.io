@@ -3,11 +3,10 @@
 
 import { BOT_NAMES } from '../game/ai';
 import type { CupDraw, LobbyPlayer, SnapshotThing } from '../net/protocol';
-import { AUTO_CALC_TICKS, AUTO_PLAN_TICKS, CHARACTERS, ITEM_NONE, MAX_PLAYERS, TICK_RATE } from '../game/sim';
+import { AUTO_CALC_TICKS, AUTO_TICKS, CHARACTERS, ITEM_NONE, MAX_PLAYERS, TICK_RATE } from '../game/sim';
 
-/** Autopilot: so lange rechnet er bzw. fährt er den Plan (Sekunden) – jeweils der volle Balken. */
+/** Autopilot: so lange rechnet er (Sekunden) – der volle Balken der Rechenphase. */
 const AUTO_CALC_SECONDS = AUTO_CALC_TICKS / TICK_RATE;
-const AUTO_PLAN_SECONDS = AUTO_PLAN_TICKS / TICK_RATE;
 import { CODE_ALPHABET, ROOM_CODE_LENGTH, isValidCode, normalizeCode } from '../net/codes';
 import { $, h, ms } from '../util/dom';
 import { getTrack, type Track } from '../game/track';
@@ -115,6 +114,8 @@ export interface RaceHudModel {
   glueHits: number;
   /** Autopilot: so viele Sekunden lenkt er noch (0 = aus) – die ersten AUTO_CALC_TICKS davon berechnet er den Weg. */
   auto: number;
+  /** Autopilot: so lange lief er beim Einschalten (Sekunden; länger als der normale = Super-Autopilot). */
+  autoLen: number;
 }
 
 export interface SettingsModel {
@@ -814,13 +815,16 @@ export class ScreenUi {
     const autoBox = $('rh-auto');
     if (m.auto > 0) {
       autoBox.hidden = false;
-      const calc = m.auto - AUTO_PLAN_SECONDS;
+      const plan = Math.max(1, m.autoLen - AUTO_CALC_SECONDS);
+      const sup = m.autoLen > AUTO_TICKS / TICK_RATE;
+      const calc = m.auto - plan;
       const calcing = calc > 0;
-      this.setText('rh-auto-label', calcing ? 'Weg wird berechnet' : 'Autopilot');
+      this.setText('rh-auto-label', calcing ? 'Weg wird berechnet' : sup ? 'Super-Autopilot' : 'Autopilot');
       const left = calcing ? calc : m.auto;
       this.setText('rh-auto-time', left.toFixed(1).replace('.', ','));
-      $('rh-auto-fill').style.transform = `scaleX(${calcing ? 1 - Math.min(1, calc / AUTO_CALC_SECONDS) : Math.min(1, m.auto / AUTO_PLAN_SECONDS)})`;
+      $('rh-auto-fill').style.transform = `scaleX(${calcing ? 1 - Math.min(1, calc / AUTO_CALC_SECONDS) : Math.min(1, m.auto / plan)})`;
       autoBox.dataset.phase = calcing ? 'calc' : 'plan';
+      autoBox.dataset.super = String(sup);
       autoBox.dataset.ending = String(!calcing && m.auto < 2);
     } else autoBox.hidden = true;
     if (this.hudCache.placeAttr !== String(m.place)) {

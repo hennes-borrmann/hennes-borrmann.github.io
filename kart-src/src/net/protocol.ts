@@ -6,7 +6,7 @@
 import { type Cmd, type KartState } from '../game/sim';
 
 /** Wird bei jeder inkompatiblen Änderung erhöht; steckt auch in den Peer-Kennungen. */
-export const PROTOCOL_VERSION = 31;
+export const PROTOCOL_VERSION = 32;
 const ID_PREFIX = `hbkart${PROTOCOL_VERSION}`;
 
 export const roomPeerId = (code: string): string => `${ID_PREFIX}-r-${code}`;
@@ -267,7 +267,7 @@ export const THING_TOP = 3;
 export const THING_SMOKE = 4;
 export const THING_DRILL = 5;
 
-const STATE_SIZE = 82;
+const STATE_SIZE = 84;
 const SNAP_HEADER = 19;
 const SNAP_KART_SIZE = 9 + STATE_SIZE + 7;
 const SNAP_THING_SIZE = 29;
@@ -366,6 +366,7 @@ function writeState(v: DataView, o: number, s: KartState): void {
   // (Item-Nummern ab 16: das fünfte Bit von item und nextItem)
   v.setUint8(o + 79, ((s.item >> 4) & 1) | (((s.nextItem >> 4) & 1) << 1));
   v.setUint16(o + 80, s.auto);
+  v.setUint16(o + 82, s.autoLen);
 }
 
 function readState(v: DataView, o: number): KartState {
@@ -414,6 +415,7 @@ function readState(v: DataView, o: number): KartState {
     hookAim: v.getInt8(o + 74),
     aimV: v.getFloat32(o + 75),
     auto: v.getUint16(o + 80),
+    autoLen: v.getUint16(o + 82),
   };
 }
 

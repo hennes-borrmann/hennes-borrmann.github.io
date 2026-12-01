@@ -20,7 +20,7 @@
 // andere an den Host, der Plan bleibt also für alle gleich, auch wenn er auf einem schnelleren Gerät gründlicher ist.
 
 import { botCmd, newAutoBrain, type BotBrain, type BotContext } from './ai';
-import { AUTO_PLAN_TICKS, BTN_BRAKE, BTN_DRIFT, BTN_GAS, BTN_ITEM, CHARACTERS, EV_FALL, EV_WALL, bankGrip, copyState, forwardSpeed, newState, stepKart, type Cmd, type KartState, type StepEnv } from './sim';
+import { AUTO_CALC_TICKS, AUTO_PLAN_TICKS, BTN_BRAKE, BTN_DRIFT, BTN_GAS, BTN_ITEM, CHARACTERS, EV_FALL, EV_WALL, autoCalcLeft, bankGrip, copyState, forwardSpeed, newState, stepKart, type Cmd, type KartState, type StepEnv } from './sim';
 import { SURFACES } from './surface';
 import { TRACK, addProgress, curvSeen, proj, projectOnTrack, rightX, rightZ, walk } from './track';
 
@@ -134,14 +134,17 @@ export class AutoPlanner {
     this.brainTpl = newAutoBrain(slot);
   }
 
-  /** Neu planen ab diesem Stand: Rennzeit time, noch ticks Ticks, Tempo-Faktor speed, die anderen Karts. */
-  start(s: KartState, time: number, ticks: number, speed: number, others: readonly KartState[]): void {
+  /**
+   * Neu planen ab diesem Stand: Rennzeit time, ticks Ticks weit, Tempo-Faktor speed, die anderen Karts; die ersten calcTicks
+   * davon fährt der Profi (Rechenphase – mindestens LEAD Schritte).
+   */
+  start(s: KartState, time: number, ticks: number, speed: number, others: readonly KartState[], calcTicks: number): void {
     this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, mid: [s.x, s.y, s.z, s.seg] };
     this.time0 = time;
     this.horizon = Math.max(MACRO, ticks);
     this.speed = speed;
     // Rechenphase: so lange fährt der Profi, die Suche setzt dahinter an (nach einem Neustart mitten im Plan: LEAD Schritte).
-    this.calc = Math.max(LEAD, Math.ceil((ticks - AUTO_PLAN_TICKS) / MACRO));
+    this.calc = Math.max(LEAD, Math.ceil(calcTicks / MACRO));
     this.predictOthers(others);
     this.beam = PLAN.beam;
     this.done = 0;
@@ -160,6 +163,32 @@ export class AutoPlanner {
 
   get active(): boolean {
     return this.root !== null;
+  }
+
+  /** Rennzeit, ab der dieser Plan gilt; so viele Ticks bleiben von ihm noch zu fahren. */
+  get startTime(): number {
+    return this.time0;
+  }
+
+  get remaining(): number {
+    return this.root ? this.horizon - this.tick : 0;
+  }
+
+  /** Wo der Plan endet (fertig gerechnet: der beste Verlauf; sonst null). */
+  endState(): KartState | null {
+    if (!this.root || !this.stats.done) return null;
+    return this.bestLeaf()?.s ?? null;
+  }
+
+  /** Steht das Kart da, wo dieser Plan beginnt? */
+  startsAt(s: KartState): boolean {
+    const r = this.root?.s;
+    return !!r && Math.hypot(r.x - s.x, r.z - s.z, r.y - s.y) <= DRIFT_OFF && r.spin === s.spin && r.respawn === s.respawn;
+  }
+
+  /** Nur weitersuchen (für den Plan, der als nächster dran ist). */
+  think(budget: PlanBudget): void {
+    if (this.root) this.search(budget);
   }
 
   stop(): void {
@@ -339,10 +368,11 @@ export class AutoPlanner {
    * Abschnitt – zuerst das schon Festgelegte, dann der Verlauf, den er gerade für den besten hält (in der Rechenphase wächst
    * er mit der Suche nach vorn). Leer, wenn nichts geplant ist.
    */
-  path(out: number[]): number[] {
+  path(out: number[], whole = false): number[] {
     out.length = 0;
     if (!this.root) return out;
-    const j = Math.floor(this.tick / MACRO);
+    // (whole: ein Plan, der noch nicht gefahren wird – von Anfang an.)
+    const j = whole ? -1 : Math.floor(this.tick / MACRO);
     const done = this.stats.done;
     const leaf = done || j + 1 <= this.calc ? this.bestLeaf() : this.safeLeaf(j);
     const chain: Node[] = [];
@@ -440,14 +470,25 @@ function select(list: Node[], fixedDepth: number, beam: number): Node[] {
 
 /**
  * Autopilot eines Fahrers: plant beim Einschalten (und nach jeder Abweichung) und fährt den Plan; die Item-Taste bleibt
- * beim Fahrer (own). Wer das auf welchem Gerät rechnet: der Bildschirm des Fahrers für sich selbst (die Eingaben gehen
- * wie sonst an den Host), der Host für seinen eigenen Fahrer und für die KI.
+ * beim Fahrer (own). Ein Plan reicht höchstens AUTO_PLAN_TICKS über die Rechenphase hinaus – dauert der Autopilot länger
+ * (Super-Autopilot), rechnet ein zweiter Planer während der letzten AUTO_CALC_TICKS des laufenden Plans das nächste Stück
+ * voraus, ab dem Punkt, an dem der laufende endet; dann wird übergeben. Wer das auf welchem Gerät rechnet: der Bildschirm
+ * des Fahrers für sich selbst (die Eingaben gehen wie sonst an den Host), der Host für seinen eigenen Fahrer und für die KI.
  */
 export class AutoPilot {
-  readonly planner: AutoPlanner;
+  planner: AutoPlanner;
+  /** Das nächste Stück (Super-Autopilot). */
+  private following: AutoPlanner;
 
   constructor(slot: number) {
     this.planner = new AutoPlanner(slot);
+    this.following = new AutoPlanner(slot);
+  }
+
+  /** Neu beginnen (frisch eingeschaltet). */
+  stop(): void {
+    this.planner.stop();
+    this.following.stop();
   }
 
   /**
@@ -456,17 +497,50 @@ export class AutoPilot {
    */
   cmd(s: KartState, others: readonly KartState[], racing: boolean, ctx: BotContext, own: Cmd, speed: number, budget: PlanBudget): Cmd {
     if (!racing || s.auto <= 0) {
-      this.planner.stop();
+      this.stop();
       return { steer: 0, buttons: own.buttons & BTN_ITEM };
     }
-    if (!this.planner.active) this.planner.start(s, ctx.time, s.auto, speed, others);
+    const fresh = (): void => {
+      const calc = autoCalcLeft(s);
+      this.planner.start(s, ctx.time, Math.min(s.auto, calc + AUTO_PLAN_TICKS), speed, others, calc);
+      this.following.stop();
+    };
+    if (!this.planner.active) fresh();
+    else if (this.planner.remaining <= 0) {
+      // Das Stück ist gefahren: das nächste übernimmt, wenn es genau hier ansetzt – sonst neu planen.
+      const f = this.following;
+      if (f.active && f.startTime === ctx.time && f.startsAt(s)) {
+        this.following = this.planner;
+        this.planner = f;
+        this.following.stop();
+      } else fresh();
+    }
+    // Das nächste Stück vorausrechnen: in den letzten AUTO_CALC_TICKS, wenn der laufende Plan fertig ist und der Autopilot länger hält.
+    const left = this.planner.remaining;
+    if (!this.following.active && s.auto > left && left <= AUTO_CALC_TICKS) {
+      const end = this.planner.endState();
+      if (end) this.following.start(end, ctx.time + left, Math.min(s.auto - left, AUTO_PLAN_TICKS), speed, others, 0);
+    }
     let c = this.planner.cmd(s, budget);
     if (!c) {
       // Vom Plan abgekommen: vom jetzigen Stand neu planen (die ersten Schritte fährt dabei gleich der Profi).
-      this.planner.start(s, ctx.time, s.auto, speed, others);
+      fresh();
       c = this.planner.cmd(s, budget)!;
     }
+    // (Der laufende Plan ist meist fertig – die Rechenzeit geht dann an das nächste Stück.)
+    if (this.following.active) this.following.think(budget);
     return { steer: c.steer, buttons: (c.buttons & ~BTN_ITEM) | (own.buttons & BTN_ITEM) };
+  }
+
+  /** Die geplante Bahn ab jetzt: das laufende Stück und, wenn schon gerechnet, das nächste. */
+  path(out: number[]): number[] {
+    this.planner.path(out);
+    if (this.following.active) {
+      const more: number[] = [];
+      this.following.path(more, true);
+      for (const v of more) out.push(v);
+    }
+    return out;
   }
 }
 
@@ -474,5 +548,5 @@ export class AutoPilot {
 export function autoPath(pilot: AutoPilot | null, s: KartState | null, out: number[]): number[] {
   out.length = 0;
   if (!pilot || !s || s.auto <= 0 || !pilot.planner.active) return out;
-  return pilot.planner.path(out);
+  return pilot.path(out);
 }

@@ -88,6 +88,7 @@ const EMPTY_HUD = {
   glue: 0,
   glueHits: 0,
   auto: 0,
+  autoLen: 0,
 };
 
 const HOST_ONLY_FX = new Set<FxKind>(['hit', 'bump', 'pickup', 'finish', 'block', 'stall', 'glue', 'lap', 'finallap']);
@@ -904,6 +905,7 @@ export class App {
       const lobby = this.hostLobby;
       const game = new HostGame(lobby.localSlot, { laps: this.debug.laps || lobby.laps, aiLevel: lobby.aiLevel });
       this.hostGame = game;
+      game.nameOf = (slot) => lobby.nameOf(slot);
       game.setRoster(lobby.slots(), lobby.bots, lobby.characters());
       for (const p of lobby.state().players) if (!p.isHost) game.setOnline(p.slot, p.online);
       game.onFx = (slot, kind) => {
@@ -1281,6 +1283,7 @@ export class App {
       glue: this.scene?.glue ?? 0,
       glueHits: this.scene?.glueHits ?? 0,
       auto: me && race.phase === RACE_RUNNING && !me.finished ? me.auto / TICK_RATE : 0,
+      autoLen: me ? me.autoLen / TICK_RATE : 0,
     });
 
     if (race.phase === RACE_RESULTS && !this.resultsShown) {

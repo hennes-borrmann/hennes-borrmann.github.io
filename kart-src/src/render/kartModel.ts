@@ -3243,7 +3243,8 @@ const I_DRILL = 13;
 // (14 ist der Kleber.)
 const I_HOOK = 15;
 const I_AUTO = 16;
-const I_COUNT = 17;
+const I_SUPER = 17;
+const I_COUNT = 18;
 
 // Farben des Brummkreisels auf der Strecke (things.ts) – auch sonst die Item-Farben.
 const I_RED = 0xff5a4e;
@@ -3513,16 +3514,25 @@ function buildToyBall(b: Builder): void {
 
 /** Autopilot: kleines Lenkrad zum Einstecken – türkiser Kranz, drei Speichen, gelbe Nabe mit leuchtendem Chip. */
 function buildAutoProp(b: Builder): void {
+  autoProp(b, I_TURQ, I_YEL);
+}
+
+/** Super-Autopilot: dasselbe Lenkrad in Gold, mit roter Nabe. */
+function buildSuperProp(b: Builder): void {
+  autoProp(b, 0xffc21a, I_RED);
+}
+
+function autoProp(b: Builder, rim: number, hub: number): void {
   const ring: V3[] = [];
   for (let k = 0; k <= 18; k++) {
     const a = (k / 18) * TAU;
     ring.push([Math.sin(a) * 0.14, 0.2 + Math.cos(a) * 0.14, 0]);
   }
-  b.put(sweep(ring, 0.028, 8), { bone: 0, color: I_TURQ, outline: 0.5 });
+  b.put(sweep(ring, 0.028, 8), { bone: 0, color: rim, outline: 0.5 });
   for (const a of [HALF_PI, -HALF_PI, Math.PI]) {
     b.put(box(0.026, 0.13, 0.02), { bone: 0, color: STEEL, pos: [Math.sin(a) * 0.07, 0.2 + Math.cos(a) * 0.07, 0], rot: [0, 0, -a], outline: 0.4 });
   }
-  b.put(cyl(0.045, 0.045, 0.04, 12), { bone: 0, color: I_YEL, pos: [0, 0.2, 0.005], rot: [HALF_PI, 0, 0], outline: 0.5 });
+  b.put(cyl(0.045, 0.045, 0.04, 12), { bone: 0, color: hub, pos: [0, 0.2, 0.005], rot: [HALF_PI, 0, 0], outline: 0.5 });
   b.put(sphere(0.022, 0.022, 0.012, 8, 6), { bone: 0, color: 0xffffff, pos: [0, 0.2, 0.03], outline: 0 });
 }
 
@@ -4086,6 +4096,7 @@ function getItemGeos(): ItemGeo[] {
     buildGlueTube,
     buildHookProp,
     buildAutoProp,
+    buildSuperProp,
   ];
   const out: ItemGeo[] = [];
   for (let i = 0; i < I_COUNT; i++) {
@@ -4369,6 +4380,7 @@ const GESTURES: (Gesture | null)[] = [
 ];
 // Autopilot: wie die Kugel hochhalten und aufs Armaturenbrett drücken – das kleine Lenkrad rastet ein und verschwindet.
 GESTURES[I_AUTO] = GESTURES[I_ROBOT];
+GESTURES[I_SUPER] = GESTURES[I_ROBOT];
 
 // ───────────────────────────── Get Gold ─────────────────────────────
 //
