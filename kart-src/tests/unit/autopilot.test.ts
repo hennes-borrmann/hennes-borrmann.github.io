@@ -17,6 +17,7 @@ import {
   ITEM_TOP,
   BTN_GAS,
   BTN_ITEM,
+  BOX_RADIUS,
   EV_FALL,
   EV_WALL,
   HAZARD_RADIUS,
@@ -46,6 +47,7 @@ import {
   projectOnTrack,
   rightX,
   rightZ,
+  segDelta,
   setTrack,
   trackHeading,
   useTrack,
@@ -133,7 +135,7 @@ function hostStep(s: KartState, c: { steer: number; buttons: number }, time: num
 function tenSeconds(
   from: { s: KartState; time: number },
   budget: number,
-): { meters: number; falls: number; plans: number; turbos: number; walls: number } {
+): { meters: number; falls: number; plans: number; turbos: number; walls: number; box: boolean } {
   const s = copyState(newState(), from.s);
   s.auto = AUTO_TICKS;
   const pilot = new AutoPilot(0);
@@ -142,6 +144,7 @@ function tenSeconds(
   let falls = 0;
   let turbos = 0;
   let walls = 0;
+  let box = false;
   for (let k = 0; k < AUTO_TICKS; k++) {
     const time = from.time + k;
     const ctx = { tick: time, time, place: 1, smoke: false };
@@ -153,8 +156,10 @@ function tenSeconds(
     if (ev & EV_WALL) walls++;
     if (charge > 0 && s.driftDir === 0 && s.boost > 0) turbos++;
     prog = addProgress(TRACK, prog, before, s.seg);
+    // Durch eine Item-Kiste gefahren? (wie hostGame: stepItems)
+    for (const b of TRACK.boxes) if (Math.abs(segDelta(TRACK, b.seg, s.seg)) <= 6 && Math.abs(s.y - b.y) <= 2.5 && Math.hypot(s.x - b.x, s.z - b.z) < BOX_RADIUS) box = true;
   }
-  return { meters: prog * TRACK.step, falls, plans: pilot.planner.stats.plans, turbos, walls };
+  return { meters: prog * TRACK.step, falls, plans: pilot.planner.stats.plans, turbos, walls, box };
 }
 
 describe('Autopilot', () => {
@@ -250,7 +255,7 @@ describe('Autopilot', () => {
     const rows: string[] = [];
     let gain = 0;
     let n = 0;
-    const sum = { turbos: 0, proTurbos: 0, walls: 0, proWalls: 0 };
+    const sum = { turbos: 0, proTurbos: 0, walls: 0, proWalls: 0, boxes: 0, proBoxes: 0 };
     for (let ti = 0; ti < TRACK_COUNT; ti++) {
       setTrack(ti);
       const cells: string[] = [];
@@ -267,16 +272,20 @@ describe('Autopilot', () => {
         sum.proTurbos += pro.turbos;
         sum.walls += plan.walls;
         sum.proWalls += pro.walls;
+        if (plan.box) sum.boxes++;
+        if (pro.box) sum.proBoxes++;
       }
       rows.push(`${TRACK.def.name.padEnd(20)} ${cells.join('  ')}`);
     }
     console.log(
-      `Planer gegen Profi, je 13 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter · Mini-Turbos ${sum.turbos} (Profi ${sum.proTurbos}) · Wand-Ticks ${sum.walls} (Profi ${sum.proWalls})`,
+      `Planer gegen Profi, je 13 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter · Mini-Turbos ${sum.turbos} (Profi ${sum.proTurbos}) · Wand-Ticks ${sum.walls} (Profi ${sum.proWalls}) · mit Kiste ${sum.boxes} (Profi ${sum.proBoxes}) von ${n}`,
     );
     expect(gain / n).toBeGreaterThan(35);
     // Er reiht Mini-Turbos aneinander (Drift kurz lösen, gleich wieder ansetzen – in Kurven zur selben Seite, auf breiter
     // Strecke im Zickzack) – viel öfter als der Profi.
     expect(sum.turbos).toBeGreaterThan(sum.proTurbos * 5);
+    // Item-Kisten sammelt er unterwegs ein (ohne Item in der Hand) – öfter als der Profi.
+    expect(sum.boxes).toBeGreaterThan(sum.proBoxes);
     // Und nicht auf Kosten der Bande.
     expect(sum.walls).toBeLessThanOrEqual(sum.proWalls + n / 4);
   });

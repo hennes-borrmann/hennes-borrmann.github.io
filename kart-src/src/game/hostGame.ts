@@ -27,6 +27,7 @@ import { AutoPilot, autoPath, obstacles } from './planner';
 import { SIZE_MASS, sizeClass, sizeScale } from './mechanics';
 import { EntityInterp, lerpState } from './interp';
 import {
+  BOX_RADIUS,
   EV_BLOCK,
   EV_DRAFT,
   EV_FALL,
@@ -150,7 +151,6 @@ const RESULTS_DELAY_TICKS = 150;
 /** Spätestens so lange nach dem ersten Zieleinlauf ist Schluss. */
 const FINISH_TIMEOUT_TICKS = 40 * 60;
 
-const BOX_RADIUS = 2.0;
 const BOX_RESPAWN_TICKS = 180;
 const ROULETTE_TICKS = 70;
 const TIRE_SPEED = 40;
@@ -1399,7 +1399,7 @@ export class HostGame implements GameView {
     for (const o of this.karts.values()) if (o !== k && !o.finished) others.push(o.state);
     const ctx: BotContext = { tick: this.tick, time: raceTime, place: k.place, smoke: false, boxes: this.boxTimers };
     const speed = this.env.speedFactor;
-    const cmd = k.autoPilot.cmd(k.state, others, canDrive, ctx, own, speed, { ms: budgetMs }, obstacles(this.thingList));
+    const cmd = k.autoPilot.cmd(k.state, others, canDrive, ctx, own, speed, { ms: budgetMs }, obstacles(this.thingList), this.boxMask());
     this.env.canDrive = canDrive;
     this.env.time = raceTime;
     this.env.speedFactor = speed;

@@ -26,6 +26,7 @@ import { botCmd, newAutoBrain, type BotBrain, type BotContext } from './ai';
 import {
   BTN_BRAKE,
   BTN_DRIFT,
+  BOX_RADIUS,
   BTN_GAS,
   BTN_ITEM,
   CHARACTERS,
@@ -54,7 +55,7 @@ import {
 } from './sim';
 import { GLIDE_SINK } from './mechanics';
 import { SURFACES } from './surface';
-import { EDGE_GLIDE, TRACK, addProgress, curvSeen, hazardLat, proj, projectOnTrack, rightX, rightZ, walk, type Track } from './track';
+import { EDGE_GLIDE, TRACK, addProgress, curvSeen, hazardLat, proj, projectOnTrack, rightX, rightZ, segDelta, walk, type Track } from './track';
 import { THING_OIL, THING_TIRE, THING_TOP } from '../net/protocol';
 
 /** Länge eines Suchschritts (Ticks): so oft darf die Steuerung wechseln. */
@@ -78,9 +79,14 @@ const LEAD = 2;
  * Breite der Suche: anfangs beam; danach so viel, wie das Gerät schafft (gemessen an den Schritten je Tick, wenn die Suche
  * an die Grenze ihrer Rechenzeit kommt) – zwischen min und max. rate: geschätzte Schritte je Tick, solange nichts gemessen ist.
  */
-export const PLAN = { beam: 32, min: 6, max: 64, rate: 1200 };
-/** Kosten eines Verlaufs je Stufe in Schritten (ACTIONS je MACRO Ticks, dazu der Profi mit seiner Vorausschau). */
-const NODE_COST = 190;
+export const PLAN = { beam: 32, min: 6, max: 128, rate: 1200 };
+/**
+ * Die Fortsetzung des Profis wird nur für die vorderen PROFI_SHARE der Verläufe gerechnet: Sie kostet so viel wie fünf bis
+ * acht einfache Steuerungen, und weiter hinten bringt sie kaum etwas (die geschützten Verläufe stehen vorn).
+ */
+const PROFI_SHARE = 0.1;
+/** Kosten eines Verlaufs je Stufe in Schritten (ACTIONS je MACRO Ticks, dazu anteilig der Profi mit seiner Vorausschau). */
+const NODE_COST = 110 + 80 * PROFI_SHARE;
 /** Über so viele Ticks wird die Lenkung zu Beginn eines Schritts übergeblendet (weich, nie ruckartig). */
 const BLEND = 4;
 /**
@@ -108,6 +114,8 @@ const PROFI = ACTIONS.length;
 
 // Bewertung (Meter Fortschritt gleichwertig)
 const W_SPEED = 0.35;
+/** So viel (Meter) ist eine Item-Kiste wert, die er unterwegs einsammelt (nur ohne Item in der Hand). */
+const W_BOX = 15;
 /** Gewicht des Werts von Drift-Ladung und Schub (siehe turboValue). */
 const W_TURBO = 1;
 const W_WALL = 25;
@@ -203,6 +211,8 @@ interface Node {
   falls: number;
   /** Folgt (bis hierher) dem Plan von vor dem letzten Neustart (Warmstart, siehe carry). */
   warm: boolean;
+  /** Hat (bis hierher) ein Item bzw. eine Kiste eingesammelt – weitere Kisten zählen nicht mehr. */
+  got: boolean;
 }
 
 /** Wie viel Suche ein Aufruf machen darf: Millisekunden (im Spiel) oder Zahl der simulierten Schritte (Tests – wiederholbar). */
@@ -239,6 +249,8 @@ export class AutoPlanner {
   private readonly othersCache = new Map<number, KartState[]>();
   /** Ölflecken, Rollreifen, Brummkreisel (wann gesehen). */
   private obs: Obstacle[] = [];
+  /** Welche Item-Kisten gerade stehen (Bit je Kiste). */
+  private boxAvail = -1;
   private obsAt = 0;
   /** Warmstart: die Steuerungen des alten Plans je Stufe des neuen (carry: beim Abweichen gemerkt, für den nächsten start). */
   private warmActs: number[] | null = null;
@@ -263,7 +275,7 @@ export class AutoPlanner {
    * Tempo-Faktor speed; die ersten calcTicks fährt der Profi (Rechenphase – mindestens LEAD Schritte).
    */
   start(s: KartState, time: number, hostTick: number, ticks: number, speed: number, calcTicks: number): void {
-    this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, falls: 0, warm: this.carry !== null, mid: [s.x, s.y, s.z, s.seg] };
+    this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, falls: 0, warm: this.carry !== null, got: s.item !== 0 || s.roulette > 0, mid: [s.x, s.y, s.z, s.seg] };
     this.warmActs = this.carry;
     this.carry = null;
     this.refining = null;
@@ -310,7 +322,8 @@ export class AutoPlanner {
   }
 
   /** Wo die anderen Karts und die Dinge auf der Strecke gerade sind (alle OBSERVE Ticks aufgerufen). */
-  observe(others: readonly KartState[], things: readonly Obstacle[]): void {
+  observe(others: readonly KartState[], things: readonly Obstacle[], boxes = -1): void {
+    this.boxAvail = boxes;
     const t = TRACK;
     this.lanes = others
       .filter((o) => o.respawn === 0)
@@ -456,8 +469,10 @@ export class AutoPlanner {
           break;
         }
         const parent = this.frontier[this.cursor];
-        // (In der Rechenphase fährt der Profi – dort nur seine Fortsetzung.)
-        for (let a = parent.depth < this.calc ? PROFI : 0; a <= PROFI; a++) {
+        // (In der Rechenphase fährt der Profi – dort nur seine Fortsetzung. Sonst die des Profis nur für die vorderen
+        // PROFI_SHARE der Verläufe: Sie ist teuer.)
+        const withProfi = this.cursor < Math.ceil(this.frontier.length * PROFI_SHARE) || parent.depth < this.calc;
+        for (let a = parent.depth < this.calc ? PROFI : 0; a <= (withProfi ? PROFI : PROFI - 1); a++) {
           this.next.push(this.expand(parent, a));
           steps += a === PROFI ? MACRO * 8 : MACRO;
         }
@@ -562,6 +577,7 @@ export class AutoPlanner {
     let prog = parent.prog;
     let cost = parent.cost;
     let falls = parent.falls;
+    let got = parent.got;
     let cmds: Cmd[] | null = null;
     let brain: BotBrain | null = null;
     const mid: [number, number, number, number] = [s.x, s.y, s.z, s.seg];
@@ -591,6 +607,10 @@ export class AutoPlanner {
         falls++;
       }
       if (ev & HIT_EV) cost += W_SPIN;
+      if (!got && this.boxHere(s)) {
+        got = true;
+        cost -= W_BOX;
+      }
       if (k === 3 || k === 7) cost += this.nearCost(s, tick);
       if (k === MACRO >> 1) {
         mid[0] = s.x;
@@ -601,11 +621,26 @@ export class AutoPlanner {
     }
     const steer = cmds ? cmds[MACRO - 1].steer / 127 : ACTIONS[a][0];
     cost += Math.abs(steer - parent.steer) * W_STEER;
-    const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1, falls, warm: a === this.warmAct(parent) && parent.warm, mid };
+    const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1, falls, warm: a === this.warmAct(parent) && parent.warm, got, mid };
     const v = Math.max(0, forwardSpeed(s));
     const over = Math.max(0, v - safeSpeed(s, v));
     node.score = prog * t.step - cost + v * W_SPEED - over * over * W_OVER - glideShort(s, v) * W_GLIDE + turboValue(s);
     return node;
+  }
+
+  /** Fährt das Kart hier durch eine Item-Kiste, die gerade steht (wie hostGame: stepItems)? */
+  private boxHere(s: KartState): boolean {
+    if (s.respawn > 0 || s.rocket > 0 || this.boxAvail === 0) return false;
+    const t = TRACK;
+    const ix = boxesNear(t);
+    if (s.seg >= t.total) return false;
+    for (let q = ix.at[s.seg], end = ix.at[s.seg + 1]; q < end; q++) {
+      const i = ix.idx[q];
+      if (i < 32 && ((this.boxAvail >>> i) & 1) === 0) continue;
+      const b = t.boxes[i];
+      if (Math.abs(s.y - b.y) <= 2.5 && Math.hypot(s.x - b.x, s.z - b.z) < BOX_RADIUS) return true;
+    }
+    return false;
   }
 
   /** Strafe für die Nähe zu anderen Karts im Plantick tick. */
@@ -734,6 +769,32 @@ function safeSpeed(s: KartState, v: number): number {
     cap = Math.min(cap, Math.sqrt(vc * vc + 2 * DECEL * Math.max(0, d - 3)));
   }
   return cap;
+}
+
+/** Je Strecke und Abschnitt: die Item-Kisten, die von dort aus erreichbar sind (höchstens 6 Abschnitte weg – wie hostGame). */
+const boxCache = new WeakMap<Track, { at: Int32Array; idx: Int16Array }>();
+function boxesNear(t: Track): { at: Int32Array; idx: Int16Array } {
+  let ix = boxCache.get(t);
+  if (ix) return ix;
+  const lists: number[][] = [];
+  let n = 0;
+  for (let seg = 0; seg < t.total; seg++) {
+    const l: number[] = [];
+    for (let i = 0; i < t.boxes.length; i++) if (Math.abs(segDelta(t, t.boxes[i].seg, seg)) <= 6) l.push(i);
+    lists.push(l);
+    n += l.length;
+  }
+  const at = new Int32Array(t.total + 1);
+  const idx = new Int16Array(n);
+  let q = 0;
+  for (let seg = 0; seg < t.total; seg++) {
+    at[seg] = q;
+    for (const i of lists[seg]) idx[q++] = i;
+  }
+  at[t.total] = q;
+  ix = { at, idx };
+  boxCache.set(t, ix);
+  return ix;
 }
 
 /** Je Strecke: wie sehr jeder Abschnitt das Kurventempo begrenzt (Krümmung durch Griff aus Neigung und Belag). */
@@ -880,7 +941,17 @@ export class AutoPilot {
    * Eingabe für diesen Schritt. ctx.time = Rennzeit, ctx.tick = Host-Tick, mit denen der Schritt gerechnet wird; speed =
    * Tempo-Faktor des Karts (Menschen 1); budget = wie viel Suche dieser Aufruf darf; things = Dinge auf der Strecke.
    */
-  cmd(s: KartState, others: readonly KartState[], racing: boolean, ctx: BotContext, own: Cmd, speed: number, budget: PlanBudget, things: readonly Obstacle[] = []): Cmd {
+  cmd(
+    s: KartState,
+    others: readonly KartState[],
+    racing: boolean,
+    ctx: BotContext,
+    own: Cmd,
+    speed: number,
+    budget: PlanBudget,
+    things: readonly Obstacle[] = [],
+    boxes = -1,
+  ): Cmd {
     const p = this.planner;
     if (!racing || s.auto <= 0) {
       p.stop();
@@ -888,12 +959,12 @@ export class AutoPilot {
     }
     const fresh = (calc: number): void => {
       p.start(s, ctx.time, ctx.tick, s.auto, speed, calc);
-      p.observe(others, things);
+      p.observe(others, things, boxes);
       this.seen = 0;
     };
     if (!p.active || p.ended) fresh(autoCalcLeft(s));
     else if (++this.seen >= OBSERVE) {
-      p.observe(others, things);
+      p.observe(others, things, boxes);
       this.seen = 0;
     }
     let c = p.cmd(s, budget);

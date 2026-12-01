@@ -590,6 +590,8 @@ const HOOK_GLIDE_AHEAD = 60;
 const HOOK_STALLED = 12;
 const SHIELD_TICKS = 130;
 export const KART_RADIUS = 1.0;
+/** Item-Kiste: so nah (Mitte des Karts zur Kiste, waagrecht) wird sie eingesammelt. */
+export const BOX_RADIUS = 2.0;
 /** Rollreifen, Ölfleck, Brummkreisel: so groß sind sie für den Treffer (hostGame.ts; der Autopilot plant damit). */
 export const TIRE_RADIUS = 0.8;
 export const OIL_RADIUS = 1.6;
