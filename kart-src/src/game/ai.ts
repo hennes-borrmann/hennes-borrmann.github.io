@@ -231,19 +231,12 @@ export function newBrain(slot: number, level = AI_MEDIUM): BotBrain {
   };
 }
 
-/** Gehirn für den Autopiloten eines Fahrers: der Profi auf der Ideallinie, mit den Autopilot-Regeln. */
+/**
+ * Gehirn für den Autopiloten eines Fahrers: der Profi auf der Ideallinie, mit den Autopilot-Regeln (Überholen, Drift auf
+ * der Geraden). Der Planer (planner.ts) nimmt es als eine der Fortsetzungen, die er durchspielt.
+ */
 export function newAutoBrain(slot: number): BotBrain {
   return { ...newBrain(slot, AI_PRO), auto: true };
-}
-
-/**
- * Autopilot: die Eingabe für diesen Schritt – die des Profis mit den Autopilot-Regeln (brain aus newAutoBrain), ohne seine
- * Items: Die Item-Taste bleibt beim Fahrer (own). Wer das auf welchem Gerät rechnet: der Bildschirm des Fahrers für sich
- * selbst (die Eingaben gehen wie sonst an den Host), der Host für seinen eigenen Fahrer und für die KI.
- */
-export function autoCmd(s: KartState, b: BotBrain, others: KartState[], racing: boolean, ctx: BotContext, own: Cmd): Cmd {
-  const c = botCmd(s, b, others, racing, ctx);
-  return { steer: c.steer, buttons: (c.buttons & ~BTN_ITEM) | (own.buttons & BTN_ITEM) };
 }
 
 /**

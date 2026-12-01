@@ -22,7 +22,8 @@ import {
   type SnapshotKart,
   type SnapshotThing,
 } from '../net/protocol';
-import { AI_MEDIUM, autoCmd, botCmd, botSpeed, newAutoBrain, newBrain, rubberBand, type BotBrain, type BotContext } from './ai';
+import { AI_MEDIUM, botCmd, botSpeed, newBrain, rubberBand, type BotBrain, type BotContext } from './ai';
+import { AutoPilot } from './planner';
 import { SIZE_MASS, sizeClass, sizeScale } from './mechanics';
 import { EntityInterp, lerpState } from './interp';
 import {
@@ -174,6 +175,9 @@ const DRILL_WEIGHT_LAST = 12;
  * Autopilot: auf jedem Platz zu haben, je weiter hinten, desto häufiger – Gewicht von AUTO_WEIGHT[0] (Platz 1) linear bis
  * AUTO_WEIGHT[1] (letzter Platz); allein AUTO_WEIGHT[0]. Bei vier Fahrern etwa jede 30. Kiste vorn, jede 11. hinten.
  */
+/** Autopilot: so viel Rechenzeit (ms je Tick) bekommt die Suche des Planers – für Menschen und für die KI. */
+const AUTO_BUDGET_MS = 3;
+const AUTO_BUDGET_BOT_MS = 1.5;
 const AUTO_WEIGHT = [3.5, 9.5];
 /** … seinen Anteil nimmt er den häufigen Items (Zisch, Rollreifen, Kurzschluss, Nebelkerze, Gleiter; Stellen in der Tabelle). */
 const AUTO_FROM = [0, 1, 5, 6, 10];
@@ -220,8 +224,8 @@ interface HostKart {
   /** Verbindung des Mitspielers steht (bei Host und KI immer true). */
   online: boolean;
   brain: BotBrain | null;
-  /** Autopilot (Item): sein Gehirn – neu bei jedem Einschalten (null = keiner gelaufen). */
-  autoBrain: BotBrain | null;
+  /** Autopilot (Item): Planer und Fahrer (null = keiner gelaufen). */
+  autoPilot: AutoPilot | null;
   state: KartState;
   prev: KartState;
   ptick: number;
@@ -441,7 +445,7 @@ export class HostGame implements GameView {
 
       if (k.local) {
         copyState(k.prev, k.state);
-        this.advance(k, k.state.auto > 0 ? this.autoInput(k, localCmd, canDrive, raceTime) : localCmd);
+        this.advance(k, k.state.auto > 0 ? this.autoInput(k, localCmd, canDrive, raceTime, AUTO_BUDGET_MS) : localCmd);
         continue;
       }
 
@@ -469,7 +473,7 @@ export class HostGame implements GameView {
         // weiter: der Autopilot macht nicht schneller). Für einen getrennten Mitspieler gilt das Tempo eines Menschen.
         if (k.state.auto > 0) {
           if (!k.bot) this.env.speedFactor = 1;
-          this.advance(k, this.autoInput(k, NEUTRAL, canDrive, raceTime));
+          this.advance(k, this.autoInput(k, NEUTRAL, canDrive, raceTime, AUTO_BUDGET_BOT_MS));
         } else this.advance(k, cmd);
         if (!k.bot) {
           k.starved++;
@@ -700,7 +704,7 @@ export class HostGame implements GameView {
       bot,
       online: true,
       brain: bot ? newBrain(slot, this.aiLevel) : null,
-      autoBrain: null,
+      autoPilot: null,
       state,
       prev: copyState(newState(), state),
       ptick: 0,
@@ -1327,16 +1331,22 @@ export class HostGame implements GameView {
     else if (r !== HIT_NONE) this.fx(k, 'hit');
   }
 
-  /** Autopilot: die Eingabe für kart k (own = die eigene des Fahrers – nur seine Item-Taste zählt). */
-  private autoInput(k: HostKart, own: Cmd, canDrive: boolean, raceTime: number): Cmd {
-    // (Frisch eingeschaltet steht der Zähler noch auf AUTO_TICKS: dann ein neues Gehirn, ohne Reste vom letzten Mal.)
-    if (!k.autoBrain || k.state.auto >= AUTO_TICKS) k.autoBrain = newAutoBrain(k.slot);
+  /**
+   * Autopilot: die Eingabe für kart k (own = die eigene des Fahrers – nur seine Item-Taste zählt). Geplant wird mit dem
+   * Tempo-Faktor, mit dem das Kart gleich gerechnet wird (this.env.speedFactor); budgetMs = Rechenzeit für die Suche.
+   */
+  private autoInput(k: HostKart, own: Cmd, canDrive: boolean, raceTime: number, budgetMs: number): Cmd {
+    k.autoPilot ??= new AutoPilot(k.slot);
+    // (Frisch eingeschaltet steht der Zähler noch auf AUTO_TICKS: neu planen, ohne Reste vom letzten Mal.)
+    if (k.state.auto >= AUTO_TICKS) k.autoPilot.planner.stop();
     const others: KartState[] = [];
     for (const o of this.karts.values()) if (o !== k && !o.finished) others.push(o.state);
     const ctx: BotContext = { tick: this.tick, time: raceTime, place: k.place, smoke: false, boxes: this.boxTimers };
-    const cmd = autoCmd(k.state, k.autoBrain, others, canDrive, ctx, own);
+    const speed = this.env.speedFactor;
+    const cmd = k.autoPilot.cmd(k.state, others, canDrive, ctx, own, speed, { ms: budgetMs });
     this.env.canDrive = canDrive;
     this.env.time = raceTime;
+    this.env.speedFactor = speed;
     return cmd;
   }
 

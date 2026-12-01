@@ -1,10 +1,12 @@
-// Autopilot (Item): Zehn Sekunden lenkt, bremst und driftet die KI für den Fahrer – wie der Profi auf der Ideallinie, mit
-// Drift-Turbos auch auf breiten Geraden, über die Boost-Felder, auf dem schnellsten Weg, und er überholt mit Abstand.
-// Schneller als das Kart fahren kann, wird es nicht; Items setzt er nicht ein. (sim.ts: ITEM_AUTO, KartState.auto;
-// ai.ts: newAutoBrain, autoCmd; hostGame.ts/clientGame.ts: wer die Eingaben rechnet; protocol.ts.)
+// Autopilot (Item): Zehn Sekunden fährt der Computer für den Fahrer. Beim Einschalten plant er (planner.ts) mit der
+// Spielphysik die Eingaben, mit denen das Kart am Ende am weitesten vorn ist; als Rückgrat dient der Profi mit den
+// Autopilot-Regeln (ai.ts: newAutoBrain – überholt mit Abstand, driftet auf breiten Geraden). Schneller als das Kart
+// fahren kann, wird es nicht; Items setzt er nicht ein. (sim.ts: ITEM_AUTO, KartState.auto; hostGame.ts/clientGame.ts:
+// wer die Eingaben rechnet; protocol.ts.)
 
 import { afterAll, describe, expect, it } from 'vitest';
-import { AI_PRO, autoCmd, botCmd, botSpeed, newAutoBrain, newBrain, type BotBrain } from '../../src/game/ai';
+import { AI_PRO, botCmd, newAutoBrain, newBrain, type BotBrain } from '../../src/game/ai';
+import { AutoPilot } from '../../src/game/planner';
 import {
   AUTO_TICKS,
   BTN_GAS,
@@ -75,20 +77,35 @@ function longOval(): Track {
   });
 }
 
-/** Drei Runden allein mit diesem Gehirn (mit Streckenmechanik): Zeit ab „Los“ und Zahl der Stürze. */
-function race(brain: BotBrain, slot: number): { time: number; falls: number } {
-  const s = gridState(0, slot);
-  let progress = progDelta(TRACK, 0, s.seg);
-  let falls = 0;
-  for (let tick = 1; tick < 3 * 150 * 60; tick++) {
-    const before = s.seg;
-    const ctx = { tick, time: tick, place: 1, smoke: false };
-    const cmd = brain.auto ? autoCmd(s, brain, [], true, ctx, NEUTRAL) : botCmd(s, brain, [], true, ctx);
-    if (stepKart(s, cmd, { canDrive: true, speedFactor: brain.auto ? 1 : botSpeed(brain, brain.skill), time: tick }) & EV_FALL) falls++;
-    progress = addProgress(TRACK, progress, before, s.seg);
-    if (progress >= 3 * TRACK.n) return { time: tick / 60, falls };
+/** Startpunkte auf der Strecke: Der Autopilot-Profi fährt los, alle 25 s wird ein Stand genommen (mit Rennzeit). */
+function starts(count: number): { s: KartState; time: number }[] {
+  const s = gridState(0);
+  const b = newAutoBrain(0);
+  const out: { s: KartState; time: number }[] = [];
+  for (let tick = 1; out.length < count && tick < 200 * 60; tick++) {
+    stepKart(s, botCmd(s, b, [], true, { tick, time: tick, place: 1, smoke: false }), { canDrive: true, speedFactor: 1, time: tick });
+    if (tick % 1500 === 0) out.push({ s: copyState(newState(), s), time: tick });
   }
-  return { time: Infinity, falls };
+  return out;
+}
+
+/** Zehn Sekunden Autopilot ab diesem Stand: mit dem Planer (budget Schritte je Tick) oder nur mit dem Profi-Gehirn. */
+function tenSeconds(from: { s: KartState; time: number }, budget: number): { meters: number; falls: number; plans: number } {
+  const s = copyState(newState(), from.s);
+  s.auto = AUTO_TICKS;
+  const pilot = new AutoPilot(0);
+  const brain = newAutoBrain(0);
+  let prog = 0;
+  let falls = 0;
+  for (let k = 0; k < AUTO_TICKS; k++) {
+    const time = from.time + k;
+    const ctx = { tick: time, time, place: 1, smoke: false };
+    const c = budget > 0 ? pilot.cmd(s, [], true, ctx, NEUTRAL, 1, { steps: budget }) : botCmd(s, brain, [], true, ctx);
+    const before = s.seg;
+    if (stepKart(s, c, { canDrive: true, speedFactor: 1, time }) & EV_FALL) falls++;
+    prog = addProgress(TRACK, prog, before, s.seg);
+  }
+  return { meters: prog * TRACK.step, falls, plans: pilot.planner.stats.plans };
 }
 
 describe('Autopilot', () => {
@@ -115,21 +132,22 @@ describe('Autopilot', () => {
     const s = gridState(0);
     for (let i = 0; i < 30; i++) stepKart(s, { steer: 0, buttons: BTN_GAS }, ENV);
     s.item = ITEM_BOOST;
-    const b = newAutoBrain(0);
+    s.auto = AUTO_TICKS;
+    const pilot = new AutoPilot(0);
     let pressed = 0;
-    for (let i = 0; i < 900; i++) {
-      const c = autoCmd(s, b, [], true, { tick: i, time: i, place: 1, smoke: false }, NEUTRAL);
+    for (let i = 0; i < 500; i++) {
+      const c = pilot.cmd(s, [], true, { tick: i, time: i, place: 1, smoke: false }, NEUTRAL, 1, { steps: 1500 });
       if (c.buttons & BTN_ITEM) pressed++;
-      expect(c.buttons & BTN_GAS || forwardSpeed(s) > 5).toBeTruthy();
       stepKart(s, c, ENV);
     }
     expect(pressed).toBe(0);
     expect(s.item).toBe(ITEM_BOOST);
-    const c = autoCmd(s, b, [], true, { tick: 900, time: 900, place: 1, smoke: false }, { steer: -127, buttons: BTN_ITEM });
+    expect(forwardSpeed(s)).toBeGreaterThan(15);
+    const c = pilot.cmd(s, [], true, { tick: 500, time: 500, place: 1, smoke: false }, { steer: -127, buttons: BTN_ITEM }, 1, { steps: 1500 });
     expect(c.buttons & BTN_ITEM).toBeTruthy();
   });
 
-  it('Drift auf breiter Gerade: holt Mini-Turbos ohne Kurve, bleibt in der Fahrbahn und ist schneller als der Profi', () => {
+  it('Rückgrat (Profi mit Autopilot-Regeln) – Drift auf breiter Gerade: holt Mini-Turbos ohne Kurve, bleibt in der Fahrbahn', () => {
     useTrack(longOval());
     const run = (brain: BotBrain): { way: number; turbos: number; worst: number } => {
       const s = gridState(0);
@@ -141,7 +159,7 @@ describe('Autopilot', () => {
         const before = s.seg;
         const charge = s.driftCharge;
         const ctx = { tick, time: tick, place: 1, smoke: false };
-        stepKart(s, brain.auto ? autoCmd(s, brain, [], true, ctx, NEUTRAL) : botCmd(s, brain, [], true, ctx), ENV);
+        stepKart(s, botCmd(s, brain, [], true, ctx), ENV);
         if (charge > 0 && s.driftCharge === 0 && s.boost > 0) turbos++;
         progress = addProgress(TRACK, progress, before, s.seg);
         projectOnTrack(TRACK, s.x, s.z, s.seg);
@@ -157,7 +175,7 @@ describe('Autopilot', () => {
     expect(auto.way).toBeGreaterThan(pro.way + 8);
   });
 
-  it('überholt einen langsamen Fahrer auf seiner Linie, ohne ihn zu berühren', () => {
+  it('Rückgrat – überholt einen langsamen Fahrer auf seiner Linie, ohne ihn zu berühren', () => {
     useTrack(longOval());
     for (const lat of [0, -3, 3]) {
       const s = gridState(0);
@@ -170,7 +188,7 @@ describe('Autopilot', () => {
         projectOnTrack(TRACK, o.x, o.z, o.seg);
         const keep = Math.round(Math.max(-1, Math.min(1, (lat - proj.lat) * 0.3)) * 127);
         stepKart(o, { steer: keep, buttons: forwardSpeed(o) < 12 ? BTN_GAS : 0 }, ENV);
-        stepKart(s, autoCmd(s, b, [o], true, { tick, time: tick, place: 2, smoke: false }, NEUTRAL), ENV);
+        stepKart(s, botCmd(s, b, [o], true, { tick, time: tick, place: 2, smoke: false }), ENV);
         closest = Math.min(closest, Math.hypot(s.x - o.x, s.z - o.z));
       }
       console.log(`Überholen (langsamer Fahrer bei ${lat} m): geringster Abstand ${closest.toFixed(2)} m`);
@@ -179,22 +197,50 @@ describe('Autopilot', () => {
     }
   });
 
-  it('auf allen Strecken: drei Runden ohne Absturz und so schnell wie der Profi oder schneller', { timeout: 300000 }, () => {
+  it('Planer auf allen Strecken: zehn Sekunden ohne Sturz, nie spürbar langsamer als der Profi, im Schnitt deutlich weiter', { timeout: 600000 }, () => {
     const rows: string[] = [];
-    const results: { name: string; auto: { time: number; falls: number }; pro: { time: number; falls: number } }[] = [];
+    let gain = 0;
+    let n = 0;
     for (let ti = 0; ti < TRACK_COUNT; ti++) {
       setTrack(ti);
-      const auto = race(newAutoBrain(0), 0);
-      const pro = race(newBrain(0, AI_PRO), 0);
-      rows.push(`${TRACK.def.name.padEnd(20)} Autopilot ${auto.time.toFixed(1)} s (${auto.falls} Stürze) · Profi ${pro.time.toFixed(1)} s (${pro.falls})`);
-      results.push({ name: TRACK.def.name, auto, pro });
+      const cells: string[] = [];
+      for (const from of starts(4)) {
+        const pro = tenSeconds(from, 0);
+        // (Rechenzeit wie im Spiel auf einem schnellen Rechner: rund 3 ms je Tick ≈ 1200 Schritte.)
+        const plan = tenSeconds(from, 1200);
+        cells.push(`${(plan.meters - pro.meters >= 0 ? '+' : '') + (plan.meters - pro.meters).toFixed(0)} m${plan.falls ? ' STURZ' : ''}`);
+        expect(plan.falls, TRACK.def.name).toBe(0);
+        expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters - 4);
+        gain += plan.meters - pro.meters;
+        n++;
+      }
+      rows.push(`${TRACK.def.name.padEnd(20)} ${cells.join('  ')}`);
     }
-    console.log(rows.join('\n'));
-    for (const { name, auto, pro } of results) {
-      expect(auto.time, name).toBeLessThan(Infinity);
-      expect(auto.falls, name).toBeLessThanOrEqual(pro.falls);
-      expect(auto.time, name).toBeLessThan(pro.time + 1.5);
-    }
+    console.log(`Planer gegen Profi, je 10 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter`);
+    expect(gain / n).toBeGreaterThan(5);
+  });
+
+  it('Planer: dieselbe Rechenmenge ergibt dieselben Eingaben; nach einem Rempler plant er vom neuen Stand aus neu', () => {
+    setTrack(0);
+    const [from] = starts(1);
+    const drive = (bump: boolean): { cmds: string; plans: number } => {
+      const s = copyState(newState(), from.s);
+      s.auto = AUTO_TICKS;
+      const pilot = new AutoPilot(0);
+      const out: number[] = [];
+      for (let k = 0; k < 200; k++) {
+        const time = from.time + k;
+        const c = pilot.cmd(s, [], true, { tick: time, time, place: 1, smoke: false }, NEUTRAL, 1, { steps: 800 });
+        out.push(c.steer, c.buttons);
+        stepKart(s, c, { canDrive: true, speedFactor: 1, time });
+        if (bump && k === 95) s.vx += 4;
+      }
+      return { cmds: out.join(','), plans: pilot.planner.stats.plans };
+    };
+    const a = drive(false);
+    expect(drive(false).cmds).toBe(a.cmds);
+    expect(a.plans).toBe(1);
+    expect(drive(true).plans).toBeGreaterThan(1);
   });
 
   it('Host: die KI und der eigene Fahrer fahren mit Autopilot; der Snapshot trägt ihn und Item 16 mit', () => {
