@@ -449,8 +449,9 @@ describe('Neue Items', () => {
     expect(last[3]).toBe(0);
     expect(last[ITEM_SMOKE]).toBe(0);
     // (Der häufigste hinten – seit dem Enterhaken, der sich bei den gewöhnlichen Items Platz macht, gut 15 % statt 17 %; seit
-    // drei Prozentpunkte davon an den Autopiloten gehen, gut 12 %.)
-    expect(last[ITEM_TOP]).toBeGreaterThan(440);
+    // drei Prozentpunkte davon an den Autopiloten gehen und ein Drittel Prozentpunkt an den Super-Autopiloten, knapp 12 %.
+    // Die Schwelle 10 % liegt gut drei Standardabweichungen darunter – vorher reichte schon Zufall zum Fehlschlag.)
+    expect(last[ITEM_TOP]).toBeGreaterThan(400);
     for (let item = 1; item <= 8; item++) expect(first[item] + last[item] + count(2)[item]).toBeGreaterThan(0);
   });
 
