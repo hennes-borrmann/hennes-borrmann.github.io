@@ -192,16 +192,16 @@ export const ORGEL: TrackDef = {
     },
     // b) Außen um den Orchestergraben herum – fester Boden statt der Paukenkette.
     {
-      from: 43.3,
-      to: 47.3,
+      from: 43.05,
+      to: 47.5,
       points: [
-        [-216, 48, 2.5],
-        [-226, 76, 2.2],
-        [-225, 106, 2.2],
-        [-214, 128, 2.6],
+        [-219, 70, 2.4],
+        [-221, 92, 2.2],
+        [-216, 114, 2.5],
       ],
       roadHalf: 5.5,
       shoulder: 1,
+      pads: [{ at: 1.2, lat: 0 }],
     },
   ],
 };
