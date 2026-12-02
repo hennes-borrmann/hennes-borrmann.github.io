@@ -14,9 +14,9 @@
 // vor einer Drehung, rot während sie läuft) und der große Holztrichter um die Bahn, die an seiner Wand hinabführt.
 //
 // Keine eigenen Shader, keine Lichtquelle, keine Texturen. Zeichenaufrufe: Brett (Platte und Gänge, Toon) + Farbe
-// (unbeleuchtet) + Banden (Toon) mit Kontur, Übergänge (Toon), Kugeln (Instanzen, Toon) mit Kontur und ihre Schatten,
-// Zahnräder und Zeiger (je eine Instanzgruppe), zwei Drehknöpfe mit Kontur, Lampen (unbeleuchtet), Gestell und Trichter
-// (Toon) mit Kontur = 17.
+// (unbeleuchtet) + Banden (Toon), Übergänge (Toon), Kugeln (Instanzen, Toon) mit Kontur und ihre Schatten, Zahnräder und
+// Zeiger (je eine Instanzgruppe), zwei Drehknöpfe mit Kontur, Lampen (unbeleuchtet), Gestell und Trichter (Toon) mit
+// Kontur = 16; rund 25 000 Dreiecke (die Hälfte davon Banden und Boden der Gänge).
 
 import * as THREE from 'three';
 import { ballPose, boardLiftXZ, boardMatrix, boardSlope, boardTurning, boardWarning, newBallPose, type Board } from '../../game/brett';
@@ -466,8 +466,8 @@ export function buildKippbrett(t: Track, detail: boolean, world: World): Mechani
 
   const plateMesh = new THREE.Mesh(plate.build(), toon);
   const paintMesh = new THREE.Mesh(paint.build(), paintMat);
+  // (Die Banden ohne Kontur – wie die Banden der stehenden Welt; die helle Kante oben zeichnet sie nach.)
   const wallMesh = new THREE.Mesh(walls.build(), toon);
-  withOutline(wallMesh, 0.03);
   for (const m of [plateMesh, paintMesh, wallMesh]) {
     m.frustumCulled = false;
     m.matrixAutoUpdate = false;

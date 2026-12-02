@@ -130,7 +130,9 @@ import {
   type KartState,
   type StepEnv,
   BTN_ITEM,
+  ROCKET_TICKS,
 } from './sim';
+import { boardLift } from './brett';
 import {
   EDGE_GAP,
   EDGE_GLIDE,
@@ -1500,6 +1502,8 @@ export class HostGame implements GameView {
     s.aimX = t.px[seg] + rightX(t, seg) * lat;
     s.aimZ = t.pz[seg] + rightZ(t, seg) * lat;
     s.aimY = centerHeight(t, seg, 0) + lat * t.bank[seg] + 0.6;
+    // (Auf einem Kippbrett: so, wie die Platte bei der Landung liegt.)
+    if (t.boards.length > 0) s.aimY += boardLift(t, seg, 0, lat, this.tick - this.goTick + Math.max(0, ROCKET_TICKS + 1 - s.rocket));
   }
 
   /**

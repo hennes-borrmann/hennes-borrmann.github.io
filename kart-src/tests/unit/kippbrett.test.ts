@@ -20,7 +20,7 @@ import { TRACK_DEFS } from '../../src/game/tracks';
 import { BOARD_LINK, BOARD_WARN, ballPose, boardDegrees, boardLift, boardLiftXZ, boardPull, boardTurning, boardWarning, branchLean, newBallPose } from '../../src/game/brett';
 import { NO_GROUND, TRACK, addProgress, getTrack, groundNow, progDelta, proj, projectOnTrack, rightX, rightZ, setTrack, trackHeading } from '../../src/game/track';
 import { AI_EASY, AI_HARD, AI_MEDIUM, AI_PRO, AI_VERY_EASY, botCmd, newBrain } from '../../src/game/ai';
-import { EV_FALL, EV_HIT, EV_RESPAWNED, FLAG_AIR, KART_RADIUS, gridState, stepKart, type Cmd, type KartState } from '../../src/game/sim';
+import { BTN_GAS, BTN_ITEM, EV_FALL, EV_HIT, EV_RESPAWNED, FLAG_AIR, ITEM_KITE, KART_RADIUS, gridState, stepKart, type Cmd, type KartState } from '../../src/game/sim';
 import { shownBoardHeight, shownLinkHeight } from '../../src/render/mechanics/kippbrett';
 import { ZIELLOCH } from '../../src/game/tracks/kippbrett';
 import { withoutMechanics } from './helpers';
@@ -369,6 +369,27 @@ describe('Kippbrett', () => {
     expect(plain.time - steg.time).toBeGreaterThan(1.5);
     expect(plain.time - steg.time).toBeLessThan(4);
     for (const route of [1, 3]) expect(lap(route, true).falls).toBe(0);
+  });
+
+  it('Abschleppdrache: lässt auf dem Brett los (nicht erst dahinter) – nie über dem Lochsteg, ohne Sturz', () => {
+    setTrack(KIPP);
+    const entry = nearest(-120, -20, 300, 500);
+    for (const time of [60, 9 * 60]) {
+      const s = gridState(0);
+      placeAt(s, entry, 0, 20, time);
+      s.item = ITEM_KITE;
+      let falls = 0;
+      let release = -1;
+      for (let k = 0; k < 900 && release < 0; k++) {
+        const ev = stepKart(s, { steer: 0, buttons: k === 0 ? BTN_GAS | BTN_ITEM : BTN_GAS }, { canDrive: true, speedFactor: 1, time: time + k });
+        if (ev & EV_FALL) falls++;
+        if (k > 0 && s.tow === 0) release = s.seg;
+      }
+      expect(release).toBeGreaterThanOrEqual(0);
+      expect(t.boardOf[release]).toBe(0);
+      expect(t.edge[release] & 3).toBe(0);
+      expect(falls).toBe(0);
+    }
   });
 
   it('auf dem Brett zählt die Platte, wie sie liegt – auch für die Höhe beim Aufsetzen nach einem Sturz', () => {

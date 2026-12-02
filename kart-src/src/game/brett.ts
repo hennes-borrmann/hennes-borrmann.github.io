@@ -102,9 +102,9 @@ export interface Board {
 
 /** Länge des Übergangs an jedem Ende eines Brettstücks (Meter). */
 export const BOARD_LINK = 12;
-/** Hangabtrieb: seitlicher Zug in m/s je Einheit Quergefälle (bei 7° rund 2,7 m/s). */
+/** Hangabtrieb: seitlicher Zug in m/s je Einheit Quergefälle (bei 6° gut 2,3 m/s). */
 export const BOARD_PULL = 22;
-/** So lange vor einer Drehung knarzt es und der Zeiger zuckt (Ticks). */
+/** So lange vor einer Drehung rattern die Zahnräder, Zeiger und Lampen kündigen sie an (Ticks). */
 export const BOARD_WARN = 120;
 /** Halbmesser einer Stahlkugel (Meter). */
 export const BALL_RADIUS = 2.3;
