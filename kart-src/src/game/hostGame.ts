@@ -197,15 +197,9 @@ export function isTester(name: string): boolean {
   return name.trim().length > 0 && h === TESTER_HASH;
 }
 
-/**
- * Super-Autopilot: so oft (Anteil) für den Letzten und – ab drei Fahrern – den Vorletzten; der Anteil kommt von so vielen
- * der dort häufigsten Items.
- */
-const SUPER_SHARE = 0.03;
-const SUPER_SHARE_SECOND = 0.01;
+/** Super-Autopilot: so oft (Anteil) für den Letzten; der Anteil kommt von so vielen der dort häufigsten Items. */
+const SUPER_SHARE = 0.01;
 const SUPER_FROM = 3;
-/** … auf jedem Platz so viele Prozentpunkte mehr (von den häufigen Items, siehe AUTO_FROM) … */
-const AUTO_EXTRA = 2;
 /** … und auf Platz 3 bzw. 4 bekommt er so viele Prozentpunkte vom Brummkreisel dazu (Stelle = Platz). */
 const AUTO_FROM_TOP = [0, 0, 0, 1, 3];
 /** … seinen Anteil nimmt er den häufigen Items (Zisch, Rollreifen, Kurzschluss, Nebelkerze, Gleiter; Stellen in der Tabelle). */
@@ -854,16 +848,6 @@ export class HostGame implements GameView {
       for (const i of AUTO_FROM) table[i] *= keep;
     }
     table.push(auto);
-    // Dazu auf jedem Platz AUTO_EXTRA Prozentpunkte der ganzen Auslosung, ebenfalls von den häufigen Items.
-    {
-      let sum = 0;
-      for (const w of table) sum += w;
-      let from = 0;
-      for (const i of AUTO_FROM) from += table[i];
-      const w = Math.min(from, (AUTO_EXTRA / 100) * sum);
-      if (from > 0) for (const i of AUTO_FROM) table[i] *= (from - w) / from;
-      table[table.length - 1] += w;
-    }
     // Auf Platz 3 und 4 wandert ein Teil des Brummkreisels zum Autopiloten: AUTO_FROM_TOP Prozentpunkte der ganzen Auslosung.
     const shift = AUTO_FROM_TOP[place] ?? 0;
     if (shift > 0 && table[3] > 0) {
@@ -876,18 +860,12 @@ export class HostGame implements GameView {
     // Super-Autopilot: nur für den Letzten, in SUPER_SHARE der Fälle – der Anteil kommt zu gleichen Teilen von den
     // SUPER_FROM dort häufigsten Items.
     let superW = 0;
-    const superShare = place === count ? SUPER_SHARE : count >= 3 && place === count - 1 ? SUPER_SHARE_SECOND : 0;
-    if (superShare > 0) {
+    if (place === count) {
       let sum = 0;
       for (const w of table) sum += w;
-      // (Der Autopilot selbst – die letzte Stelle – gibt nichts ab.)
-      const top = table
-        .map((_, i) => i)
-        .filter((i) => i !== table.length - 1)
-        .sort((a, b) => table[b] - table[a])
-        .slice(0, SUPER_FROM);
+      const top = table.map((_, i) => i).sort((a, b) => table[b] - table[a]).slice(0, SUPER_FROM);
       for (const i of top) {
-        const w = Math.min(table[i], (superShare * sum) / SUPER_FROM);
+        const w = Math.min(table[i], (SUPER_SHARE * sum) / SUPER_FROM);
         table[i] -= w;
         superW += w;
       }
