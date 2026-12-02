@@ -87,27 +87,26 @@ export const PLAN = { beam: 32, min: 6, max: 128, rate: 1200 };
  */
 const PROFI_SHARE = 0.1;
 /** Kosten eines Verlaufs je Stufe in Schritten (ACTIONS je MACRO Ticks, dazu anteilig der Profi mit seiner Vorausschau). */
-const NODE_COST = 110 + 80 * PROFI_SHARE;
+const NODE_COST = 9 * MACRO + 80 * PROFI_SHARE;
 /** Über so viele Ticks wird die Lenkung zu Beginn eines Schritts übergeblendet (weich, nie ruckartig). */
 const BLEND = 4;
 /**
- * Steuerungen: Lenkung (−1 … 1, rechts positiv), Tasten – und ob der Drift im ersten Tick kurz gelöst wird (der Mini-Turbo
- * zündet, gleich danach setzt ein neuer Drift an, zur Seite der Lenkung: so reiht er Turbo an Turbo – in langen Kurven zur
- * selben Seite, auf breiter Strecke im Zickzack). Im Drift lädt Lenken in die Driftrichtung ab 0,35 doppelt so schnell;
- * 0,45 dreht dabei deutlich weniger als voller Einschlag.
+ * Steuerungen: Lenkung (−1 … 1, rechts positiv), Tasten – und ob der Drift im ersten Tick kurz gelöst wird (true) bzw. ob es
+ * eine Turbo-Kette ist (2, siehe macroCmd: im Drift effizient laden, genau bei Stufe 1 lösen, gleich zur Seite der Lenkung
+ * neu ansetzen – so reiht er Turbo an Turbo, in langen Kurven zur selben Seite, auf breiter Strecke im Zickzack). Im Drift
+ * lädt Lenken in die Driftrichtung ab 0,35 doppelt so schnell; 0,45 dreht dabei deutlich weniger als voller Einschlag.
+ * (Lenken ohne Drift in halben Stufen wählte er fast nie – die Rechenzeit steckt besser in den Drift-Varianten.)
  */
-const ACTIONS: readonly (readonly [number, number, boolean])[] = [
+const ACTIONS: readonly (readonly [number, number, boolean | 2])[] = [
   [-1, BTN_GAS, false],
-  [-0.5, BTN_GAS, false],
-  [0, BTN_GAS, false],
-  [0.5, BTN_GAS, false],
   [1, BTN_GAS, false],
+  [0, BTN_GAS, false],
   [-1, BTN_GAS | BTN_DRIFT, false],
   [-0.45, BTN_GAS | BTN_DRIFT, false],
   [0.45, BTN_GAS | BTN_DRIFT, false],
   [1, BTN_GAS | BTN_DRIFT, false],
-  [-0.45, BTN_GAS | BTN_DRIFT, true],
-  [0.45, BTN_GAS | BTN_DRIFT, true],
+  [-0.45, BTN_GAS | BTN_DRIFT, 2],
+  [0.45, BTN_GAS | BTN_DRIFT, 2],
   [0, BTN_BRAKE, false],
 ];
 /** Steuerung „wie der Profi“ (eigener Eintrag nach ACTIONS). */
@@ -577,7 +576,7 @@ export class AutoPlanner {
       }
     }
     const node = this.fixed[j + 1];
-    const c = node.cmds ? node.cmds[k] : macroCmd(node.act, node.parent ? node.parent.steer : 0, k, s.driftDir);
+    const c = node.cmds ? node.cmds[k] : macroCmd(node.act, node.parent ? node.parent.steer : 0, k, s);
     // Mitrechnen, was diese Eingabe bewirkt – genau wie in der Suche.
     this.simStep(e, c, this.tick);
     this.tick++;
@@ -786,7 +785,7 @@ export class AutoPlanner {
         c = botCmd(s, brain, this.othersAt(tick), true, ctx);
         c = { steer: c.steer, buttons: c.buttons & (BTN_GAS | BTN_BRAKE | BTN_DRIFT) };
         cmds.push(c);
-      } else c = macroCmd(a, parent.steer, k, s.driftDir);
+      } else c = macroCmd(a, parent.steer, k, s);
       const before = s.seg;
       const falling = s.respawn > 0;
       const ev = this.simStep(s, c, tick);
@@ -1061,13 +1060,20 @@ function glideShort(s: KartState, v: number): number {
  * Karts vor diesem Tick. Ein neuer Drift setzt erst an, wenn die Lenkung schon zur gewünschten Seite zeigt (sonst begänne
  * er beim Seitenwechsel noch zur alten Seite – die Richtung legt die Lenkung beim Ansetzen fest).
  */
-function macroCmd(a: number, from: number, k: number, driftDir: number): Cmd {
+function macroCmd(a: number, from: number, k: number, s: KartState): Cmd {
   const [steer, buttons, release] = ACTIONS[a < PROFI ? a : 2];
+  const driftDir = s.driftDir;
+  // Turbo-Kette: im Drift effizient laden (in die Driftrichtung lenken) und genau dann lösen, wenn Stufe 1 erreicht ist –
+  // dann zur Seite der Lenkung neu ansetzen.
+  if (release === 2 && driftDir !== 0) {
+    const ready = turboStage(s.driftCharge, s.char) >= 1;
+    return { steer: Math.round((ready ? steer : driftDir * 0.45) * 127), buttons: ready ? buttons & ~BTN_DRIFT : buttons };
+  }
   const f = Math.min(1, (k + 1) / BLEND);
   const st = Math.max(-1, Math.min(1, from + (steer - from) * f));
   let b = buttons;
   if (b & BTN_DRIFT) {
-    if (release && k === 0) b &= ~BTN_DRIFT;
+    if (release === true && k === 0) b &= ~BTN_DRIFT;
     else if (driftDir === 0 && (st * steer <= 0 || Math.abs(st) <= 0.25)) b &= ~BTN_DRIFT;
   }
   return { steer: Math.round(st * 127), buttons: b };
