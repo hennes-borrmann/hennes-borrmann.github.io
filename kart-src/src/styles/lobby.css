@@ -67,31 +67,102 @@
   display: none;
 }
 
-/* --- Kopfzeile: Raum, Einladung, Schritte, Handy, Zahnrad ----------------- */
+/* --- Kopfzeile: Logo, Reiter, Raum, Einladen, Handy, Zahnrad, Stufe ---------- */
 
-/* Breit: eine Zeile – die Schrittleiste in der Mitte. Schmaler (siehe unten): zweite Zeile für die Schritte. */
 .lobby-bar {
   flex: none;
-  display: grid;
-  grid-template-columns: auto minmax(170px, 320px) minmax(max-content, 1fr) auto auto;
+  display: flex;
   align-items: center;
-  gap: 12px 14px;
-  padding-bottom: 14px;
+  gap: 10px 14px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
+}
+
+.bar-logo {
+  flex: none;
+  padding: 0 6px 4px 0;
+  font: 800 24px/1 var(--font-display);
+  font-style: italic;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  background: linear-gradient(var(--accent), var(--accent)) left bottom / 40% 4px no-repeat;
+}
+
+/* Reiter: große kursive Versalien; der aktive steht auf einem gelben, schrägen Schild mit Tuschekante. */
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+  padding-left: 8px;
+}
+
+.tabs button {
+  appearance: none;
+  position: relative;
+  isolation: isolate;
+  height: 48px;
+  padding: 0 20px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 800 21px/1 var(--font-display);
+  font-style: italic;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.15s;
+}
+
+.tabs button::before {
+  content: '';
+  position: absolute;
+  inset: 4px 0;
+  z-index: -1;
+  transform: skewX(-12deg) scaleX(0.6);
+  background: var(--accent);
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  opacity: 0;
+  transition:
+    opacity 0.18s ease,
+    transform 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.tabs button:hover {
+  color: var(--text);
+}
+
+.tabs button[aria-current],
+.tabs button[aria-selected='true'] {
+  color: var(--accent-ink);
+}
+
+.tabs button[aria-current]::before,
+.tabs button[aria-selected='true']::before {
+  opacity: 1;
+  transform: skewX(-12deg) scaleX(1);
+}
+
+.tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .lobby-room {
   display: grid;
-  gap: 4px;
-  padding-right: 4px;
+  gap: 3px;
+  padding: 0 4px;
 }
 
 .lobby-room .eyebrow {
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .lobby-code {
-  font: 800 32px/0.9 var(--font-display);
+  font: 800 24px/0.9 var(--font-display);
   letter-spacing: 0.12em;
   color: var(--accent);
   user-select: all;
@@ -99,77 +170,18 @@
 }
 
 .lobby-invite {
+  position: relative;
   display: flex;
-  gap: 8px;
-  min-width: 0;
 }
 
+/* Der Link selbst bleibt unsichtbar (ohne Zwischenablage wird er zum Kopieren markiert). */
 .invite-link {
-  min-width: 0;
-  height: 44px !important;
-  font: 12px/1 var(--font-mono) !important;
-  color: var(--muted) !important;
-}
-
-.lobby-invite .btn,
-.lobby-foot .btn-small {
-  min-height: 44px;
-}
-
-.lobby-steps {
-  display: flex;
-  justify-self: center;
-  gap: 6px;
-}
-
-.lobby-steps button {
-  appearance: none;
-  border: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-width: 108px;
-  height: 44px;
-  padding: 0 20px 0 16px;
-  background: var(--surface-2);
-  color: var(--muted);
-  font: 700 14px/1 var(--font-display);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.12s, color 0.12s;
-}
-
-.lobby-steps b {
-  font: 800 21px/1 var(--font-display);
-  font-style: italic;
-  letter-spacing: 0;
-}
-
-.lobby-steps button:hover {
-  color: var(--text);
-}
-
-.lobby-steps button[data-done="true"] {
-  color: var(--text);
-}
-
-.lobby-steps button[data-done="true"] b {
-  color: var(--accent);
-}
-
-.lobby-steps button[aria-current="step"] {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.lobby-steps button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .btn-bar {
@@ -228,39 +240,125 @@
   box-shadow: 0 0 0 3px rgba(69, 214, 160, 0.18);
 }
 
-/* --- Fußzeile: Verlassen, Hinweis, Zurück/Weiter bzw. Start ---------------- */
+/* Stufe oben rechts: Zahl im gelben Schild, daneben der Balken bis zur nächsten. */
+.lvl-badge {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lvl-num {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  transform: skewX(-10deg);
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  font: 800 22px/1 var(--font-display);
+  font-style: italic;
+}
+
+.lvl-text {
+  display: grid;
+  gap: 6px;
+  width: 74px;
+}
+
+.lvl-label {
+  font: 700 11px/1 var(--font-display);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.lvl-bar {
+  display: block;
+  height: 5px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+  transform: skewX(-20deg);
+}
+
+.lvl-bar b {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 0.8s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+/* --- Fußzeile: Verlassen links, rechts der große Start (bzw. „Zur Lobby“) -------- */
 
 .lobby-foot {
   flex: none;
   display: flex;
   align-items: center;
   gap: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-
-.lobby-foot .btn {
-  min-height: 54px;
+  padding-top: 12px;
 }
 
 .lobby-foot .btn-quiet {
   min-height: 44px;
 }
 
+.go {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-left: auto;
+  /* (Der versetzte Tuscheschatten folgt der schrägen Kante des Knopfs.) */
+  filter: drop-shadow(5px 5px 0 var(--ink));
+}
+
 .lobby-hint {
-  flex: 1;
+  max-width: 34ch;
+  margin-left: auto;
   text-align: right;
-  color: var(--muted);
+  color: #b9b6ad;
   font-size: 15px;
   line-height: 1.35;
 }
 
-.lobby-hint:empty {
-  visibility: hidden;
+.lobby-hint + .go {
+  margin-left: 0;
 }
 
-.lobby-foot .btn {
+.lobby-hint:empty {
+  display: none;
+}
+
+.go .btn {
   white-space: nowrap;
+}
+
+.btn-go,
+.go .btn-next {
+  --slant: 22px;
+  min-height: 74px;
+  padding: 0 calc(46px + var(--slant)) 0 40px;
+  font-size: 28px;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  outline-offset: 6px;
+}
+
+.go .btn-next {
+  min-height: 60px;
+  font-size: 22px;
+}
+
+.btn-go:not(:disabled):hover {
+  transform: translateY(-2px);
+}
+
+.btn-go:disabled {
+  color: #8c8259;
 }
 
 .btn-back {
@@ -747,28 +845,71 @@
 
 /* --- Schritt 3: Start ---------------------------------------------------- */
 
+/* Links die Rennspalte, daneben die Bühne. */
 .start-grid {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(250px, 0.85fr) minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 26px;
-  align-items: start;
+  grid-template-columns: minmax(270px, 320px) minmax(0, 1fr);
+  gap: 20px;
 }
 
 .start-col {
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.start-col > .eyebrow + * {
+.start-race {
+  overflow-y: auto;
+  padding: 14px 14px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  overscroll-behavior: contain;
+}
+
+.start-race > .eyebrow + * {
   margin-top: -2px;
 }
 
-.start-col > .eyebrow:not(:first-child) {
-  margin-top: 8px;
+/* In der schmalen Spalte stehen Beschriftung und Knöpfe untereinander. */
+.start-race .opt:not(.opt-switch) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  gap: 7px;
+  min-height: 0;
+  padding: 9px 0;
+}
+
+.start-race .opt-switch {
+  min-height: 52px;
+}
+
+.start-race .opt:not(.opt-switch) .seg {
+  display: flex;
+  width: 100%;
+}
+
+.start-race .opt:not(.opt-switch) .seg button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.start-race .opt-ai .seg button {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.start-race .sum-pic {
+  aspect-ratio: 2.2 / 1;
+}
+
+.start-race .sum-text {
+  padding: 8px 12px 10px;
 }
 
 .sum-track,
@@ -1016,85 +1157,124 @@
 }
 
 /* Fahrerfeld */
-.player-list {
+/* --- Die Bühne -------------------------------------------------------------- */
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  padding: 10px 6px 8px;
+  background:
+    radial-gradient(70% 40% at 50% 100%, rgba(255, 210, 63, 0.08), transparent 70%),
+    radial-gradient(120% 90% at 50% 0%, #1d2129 0%, #111317 70%);
+  border: 1px solid var(--line);
+}
+
+/* Boden der Bühne: Rasterpunkte wie im Comic */
+.stage::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 32%;
+  background: radial-gradient(rgba(255, 255, 255, 0.06) 1.4px, transparent 1.8px) 0 0 / 12px 12px;
+  -webkit-mask-image: linear-gradient(transparent, #000);
+  mask-image: linear-gradient(transparent, #000);
+  pointer-events: none;
+}
+
+.stage-row {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
+  height: 100%;
 }
 
 .player {
-  display: grid;
-  grid-template-columns: 30px 44px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 56px;
-  padding: 6px 12px 6px 8px;
-  background: var(--surface);
-  border-left: 4px solid transparent;
-}
-
-.player-me {
-  border-left-color: var(--accent);
-}
-
-.player-empty {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.player-off .player-id,
-.player-off .player-state {
-  opacity: 0.5;
-}
-
-.chip {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  background: var(--c);
-  color: #14110a;
-  font: 800 18px/1 var(--font-display);
-  clip-path: polygon(18% 0, 100% 0, 82% 100%, 0 100%);
-}
-
-.player-empty:not(.player-bot) .chip {
-  background: var(--surface-2);
-  color: #565d66;
-}
-
-.player-face {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  object-fit: cover;
-  background: color-mix(in srgb, var(--c, #888) 26%, var(--surface));
-  border: 2px solid var(--c, var(--line));
-  border-radius: 50%;
-}
-
-.player-face-empty {
-  display: block;
-  background: transparent;
-  border: 2px dashed var(--line);
-}
-
-.player-bot .player-face {
-  opacity: 0.7;
-}
-
-.player-id {
-  display: grid;
-  gap: 4px;
+  --c: #9aa3ad;
+  position: relative;
+  isolation: isolate;
   min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
+  justify-items: center;
+  align-items: end;
+  padding-top: 4px;
+}
+
+.player > .player-head {
+  grid-row: 2;
+}
+
+.player > .player-pic {
+  grid-row: 3;
+}
+
+.player > .podium {
+  grid-row: 4;
+}
+
+.player > .player-foot {
+  grid-row: 5;
+}
+
+/* Lichtkegel von oben, in der Farbe des Platzes */
+.player::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: -10px;
+  bottom: 12%;
+  left: 2%;
+  right: 2%;
+  clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%);
+  background: linear-gradient(color-mix(in srgb, var(--c) 30%, transparent), color-mix(in srgb, var(--c) 6%, transparent) 70%, transparent);
+  opacity: 0.55;
+  transition: opacity 0.3s ease;
+}
+
+.player-me::before,
+.player-ready::before {
+  opacity: 1;
+}
+
+/* Namensschild: schräge Tuscheplatte, links die Farbe des Platzes */
+.player-head {
+  position: relative;
+  z-index: 2;
+  margin-bottom: -6px;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 6px 14px 7px;
+  transform: skewX(-8deg);
+  background: var(--ink);
+  border: 2px solid #2a2733;
+  box-shadow:
+    inset 5px 0 0 var(--c),
+    3px 3px 0 rgba(0, 0, 0, 0.45);
+}
+
+.player-head > * {
+  transform: skewX(8deg);
 }
 
 .player-id-name {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  font: 700 19px/1.1 var(--font-display);
+  max-width: 100%;
+  font: 800 19px/1.05 var(--font-display);
+  font-style: italic;
   letter-spacing: 0.02em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -1104,38 +1284,143 @@
   text-overflow: ellipsis;
 }
 
-.player-empty .player-id-name {
-  font-weight: 600;
-  font-size: 15px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #6c737d;
-}
-
-.player-bot .player-id-name {
-  font-size: 18px;
-  letter-spacing: 0.02em;
-  text-transform: none;
-  color: #9aa1aa;
-}
-
-.player-fig,
-.player-sub {
+.player-title {
+  max-width: 100%;
   overflow: hidden;
-  font-size: 13px;
+  font-size: 12px;
+  color: #b9b6ad;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.player-title b {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.player-me .player-head {
+  border-color: var(--accent);
+}
+
+.player-pic {
+  position: relative;
+  z-index: 1;
+  /* (Etwas breiter als die Spalte: das Bild hat Luft an den Seiten, die Karts dürfen sich fast berühren.) */
+  width: 118%;
+  max-width: 330px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: end center;
+  margin-bottom: -34px;
+}
+
+.player-me .player-pic {
+  cursor: pointer;
+}
+
+.player-face {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  transition:
+    transform 0.3s cubic-bezier(0.2, 1.4, 0.4, 1),
+    opacity 0.3s ease;
+}
+
+.player-face[data-empty="true"] {
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  .player-me .player-pic:hover .player-face {
+    transform: translateY(-6px) rotate(-1.5deg);
+  }
+}
+
+.player-bot .player-face {
+  filter: saturate(0.75) brightness(0.9);
+}
+
+.player-plus {
+  display: grid;
+  place-items: center;
+  width: 54%;
+  aspect-ratio: 1;
+  margin-bottom: 30%;
+  border: 3px dashed #3a414b;
+  border-radius: 50%;
+  font: 300 48px/1 var(--font-display);
+  color: #59616c;
+}
+
+/* Podest: flache Scheibe mit Tuschekante, leuchtet in der Farbe des Platzes */
+.podium {
+  width: 82%;
+  height: 40px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--c) 55%, #fff 10%), color-mix(in srgb, var(--c) 30%, #111) 75%);
+  border: 3px solid var(--ink);
+  box-shadow:
+    0 6px 0 var(--ink),
+    0 0 26px color-mix(in srgb, var(--c) 45%, transparent);
+}
+
+.player-empty:not(.player-bot) .podium {
+  background: #1c2026;
+  box-shadow: 0 6px 0 var(--ink);
+}
+
+.player-foot {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 5px;
+  height: 78px;
+  padding-top: 12px;
+  max-width: 100%;
+}
+
+.player-fig {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.player-empty:not(.player-bot) .player-sub {
-  color: #565d66;
+.player-state {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 8px;
 }
 
-.player-state {
-  display: grid;
-  justify-items: end;
-  gap: 5px;
+.player-off .player-pic,
+.player-off .player-state {
+  opacity: 0.5;
+}
+
+.stage-change {
+  appearance: none;
+  border: 0;
+  padding: 3px 0;
+  background: none;
+  color: var(--accent);
+  font: 700 12px/1 var(--font-display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.stage-change:hover {
+  text-decoration: underline;
+}
+
+.stage-invite {
+  min-height: 36px;
 }
 
 .pill {
@@ -1147,7 +1432,7 @@
 }
 
 .pill.stat-ok {
-  background: rgba(69, 214, 160, 0.14);
+  background: rgba(69, 214, 160, 0.16);
   color: var(--ok);
 }
 
@@ -1165,7 +1450,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font: 12px/1 var(--font-mono);
+  font: 11px/1 var(--font-mono);
   white-space: nowrap;
   color: #7b828c;
 }
@@ -1181,9 +1466,11 @@
 }
 
 .you {
-  padding: 2px 6px 3px;
-  font: 600 11px/1 var(--font-display);
-  letter-spacing: 0.16em;
+  flex: none;
+  padding: 2px 5px 3px;
+  font: 700 10px/1 var(--font-display);
+  font-style: normal;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -1205,16 +1492,17 @@
 .tag-bad {
   background: var(--bad);
   color: #230805;
+  font-style: normal;
 }
 
-/* Dezenter Hinweis, solange kein Handy gekoppelt ist */
+/* Dezenter Hinweis, solange kein Handy gekoppelt ist (unten über der Bühne) */
 .pair-hint {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 4px;
-  padding: 8px 8px 8px 14px;
-  background: var(--surface);
+  gap: 10px;
+  margin-top: auto;
+  padding: 6px 6px 6px 12px;
+  background: var(--surface-2);
   border-left: 4px solid var(--warn);
 }
 
@@ -1226,7 +1514,7 @@
 }
 
 .pair-hint .btn {
-  min-height: 44px;
+  min-height: 40px;
 }
 
 /* Turnierstand */
@@ -1273,8 +1561,14 @@
 }
 
 .cup-panel .cup-line .player-face {
+  flex: none;
   width: 32px;
   height: 32px;
+  object-fit: cover;
+  object-position: center;
+  background: color-mix(in srgb, var(--c, #888) 26%, var(--surface));
+  border: 2px solid var(--c, var(--line));
+  border-radius: 50%;
 }
 
 .cup-panel .cup-name {
@@ -1460,20 +1754,33 @@
 
 /* --- Breitenstufen ------------------------------------------------------- */
 
-/* Unter 1150 px (iPad hochkant, kleinere Fenster): die Schrittleiste bekommt eine eigene Zeile. */
+@media (max-width: 1349px) {
+  .lvl-text {
+    display: none;
+  }
+}
+
+/* Unter 1150 px: Reiter etwas kleiner, Logo weg. */
 @media (max-width: 1149px) {
-  .lobby-bar {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  .bar-logo {
+    display: none;
   }
 
-  .lobby-steps {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: stretch;
+  .tabs {
+    padding-left: 0;
   }
 
-  .lobby-steps button {
-    flex: 1;
+  .tabs button {
+    padding: 0 14px;
+    font-size: 18px;
+  }
+
+  .btn-pair span {
+    display: none;
+  }
+
+  .lvl-text {
+    display: none;
   }
 }
 
@@ -1535,63 +1842,45 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
+  /* Hochkant: Bühne oben, die Rennspalte darunter; die Seite scrollt. */
+  .view-lobby[data-step="3"] .lobby-stage,
+  .view-lobby[data-step="3"] .lstep {
+    flex: none;
+  }
+
   .start-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 22px 24px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
   }
 
-  .start-field {
-    grid-column: 1 / -1;
+  .stage {
+    order: -1;
+    height: min(62vh, 560px);
   }
 
-  /* Strecke als Querstreifen: Bild links, Name rechts. */
+  .start-race {
+    overflow: visible;
+  }
+
   .sum-track {
     flex-direction: row;
   }
 
   .sum-track .sum-pic {
-    flex: 0 0 52%;
+    flex: 0 0 46%;
   }
 
   .sum-track .sum-text {
     align-content: center;
   }
 
-  /* Mit Turnierstand wird es eng: die eigene Figur steht ohnehin im Fahrerfeld. */
-  .start-grid[data-cup="true"] .sum-char,
-  .start-grid[data-cup="true"] .sum-char-head {
-    display: none;
-  }
-
-  /* Der Hinweis bekommt eine eigene Zeile über den Knöpfen. */
-  .lobby-foot {
-    flex-wrap: wrap;
-    row-gap: 10px;
-  }
-
   .lobby-hint {
-    order: -1;
-    flex-basis: 100%;
-    text-align: left;
-    font-size: 14px;
-  }
-
-  .lobby-hint:empty {
     display: none;
   }
 
-  #btn-leave {
-    margin-right: auto;
-  }
-
-  .lobby-foot .btn:not(.btn-quiet) {
-    padding: 0 calc(18px + var(--slant)) 0 18px;
-    font-size: 15px;
-    letter-spacing: 0.1em;
-  }
-
-  .lobby-foot .btn-back {
-    padding: 0 18px;
+  .btn-go {
+    min-height: 64px;
+    font-size: 24px;
   }
 
   .char-trait {
@@ -1680,19 +1969,36 @@
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   }
 
-  .start-grid {
-    flex: none;
-    grid-template-columns: minmax(0, 1fr);
+  .stage {
+    height: auto;
   }
 
-  .lobby-foot {
+  .stage-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 18px;
+  }
+
+  .player-pic {
+    max-width: 190px;
+  }
+
+  .lobby-bar {
     flex-wrap: wrap;
   }
 
-  .lobby-hint {
-    order: 3;
+  .tabs {
+    order: 5;
     flex-basis: 100%;
-    text-align: left;
+    margin-right: 0;
+  }
+
+  .lvl-badge {
+    display: none;
+  }
+
+  .btn-go {
+    padding: 0 calc(26px + var(--slant)) 0 24px;
+    font-size: 21px;
   }
 
   .pairing {
@@ -1712,7 +2018,9 @@
   .track-card,
   .switch,
   .switch::after,
-  .lobby-steps button {
+  .tabs button,
+  .tabs button::before,
+  .player-face {
     transition: none;
   }
 }

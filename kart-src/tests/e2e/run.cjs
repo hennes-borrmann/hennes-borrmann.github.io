@@ -844,12 +844,15 @@ async function main() {
     const c6 = await openScreen('client6');
     await joinLobby(c6, 'Ben', code6);
     await c6.page.waitForSelector('#app[data-view="lobby"]', { timeout: 20000 });
-    // Die Lobby führt in drei Schritten: Figur, Strecke, Start. Gestartet wird erst im letzten.
+    // Die Lobby ist eine Bühne mit allen Fahrern (Reiter „Lobby“); Figur und Strecke sind Reiter daneben.
     const steps6 = await Promise.all([h6, c6].map((s) => s.page.getAttribute('.view-lobby', 'data-step')));
-    check('Die Lobby beginnt auf beiden Bildschirmen mit Schritt 1 (Figur)', steps6.every((x) => x === '1'), steps6.join(', '));
-    check('Start- und Bereit-Knopf erst im Schritt „Start“', (await h6.page.isHidden('#btn-start')) && (await c6.page.isHidden('#btn-ready')) && (await h6.page.isVisible('#btn-step-next')));
+    check('Die Lobby beginnt auf beiden Bildschirmen auf der Bühne', steps6.every((x) => x === '3'), steps6.join(', '));
+    check('Auf der Bühne stehen alle vier Plätze, der Start- bzw. Bereit-Knopf unten rechts', (await h6.page.locator('#lobby-players .player').count()) === 4 && (await h6.page.isVisible('#btn-start')) && (await c6.page.isVisible('#btn-ready')) && (await h6.page.isHidden('#btn-step-next')));
+    await lobbyStep(h6.page, 2);
+    check('Reiter „Strecke“: kein Start-Knopf, dafür „Zur Lobby“', (await h6.page.isHidden('#btn-start')) && (await h6.page.isVisible('#btn-step-next')) && (await h6.page.isVisible('.track-card >> nth=0')));
     await h6.page.click('#btn-step-next');
-    check('„Weiter“ führt zur Strecke', (await h6.page.getAttribute('.view-lobby', 'data-step')) === '2' && (await h6.page.isVisible('.track-card >> nth=0')));
+    check('„Zur Lobby“ führt zurück auf die Bühne', (await h6.page.getAttribute('.view-lobby', 'data-step')) === '3');
+    await lobbyStep(h6.page, 2);
     check('Fünfundzwanzig Strecken stehen zur Wahl', (await h6.page.locator('.track-card').count()) === 25);
     check('Jede Strecke als Kachel mit Bild', (await h6.page.locator('.track-card img.track-img').count()) === 25);
     check('Mitspieler kann Strecke und KI-Stärke nicht ändern', (await c6.page.locator('.track-card').first().isDisabled()) && (await c6.page.locator('#ai-level button').first().isDisabled()));

@@ -379,7 +379,7 @@ export class App {
     });
 
     this.menu = new HomeMenu(this.progress, {
-      face: (character, slot, cls, render, px, look) => this.ui.face(character, slot, cls, render, px, look),
+      face: (character, slot, cls, render, px, look, full) => this.ui.face(character, slot, cls, render, px, look, full),
       character: () => this.character,
       lookChanged: () => this.pushLook(),
       click: (kind) => {
@@ -389,6 +389,7 @@ export class App {
     });
     this.progress.onChange = () => {
       if (this.ui.view === 'home') this.menu.render();
+      this.showBadge();
     };
 
     window.addEventListener('keydown', (e) => {
@@ -432,6 +433,7 @@ export class App {
     this.ui.onHome = () => {
       this.ui.setPlayed(this.playTime.text());
       this.menu.render();
+      this.showBadge();
     };
     // Bewertungen, die beim letzten Mal nicht rausgingen (ohne Netz, ohne eingetragene Adresse)
     void this.feedback.flush();
@@ -793,6 +795,7 @@ export class App {
       controllerRtt: this.pairing.rtt,
     };
     this.ui.renderLobby(model);
+    this.showBadge();
     this.scene?.setRoster(this.drivers(state));
     this.pairing.pushInfo();
     this.syncPhase(state.phase);
@@ -953,6 +956,12 @@ export class App {
       else if (state.bots) list.push({ slot, name: BOT_NAMES[slot], bot: true, character: slot, look: null });
     }
     return list;
+  }
+
+  /** Stufe oben rechts in Hauptmenü und Lobby. */
+  private showBadge(): void {
+    const lv = this.progress.level();
+    this.ui.setBadge(lv.level, lv.into, lv.need);
   }
 
   /** Das eigene Aussehen hat sich geändert (Garage, neue Stufe): an die Lobby. */

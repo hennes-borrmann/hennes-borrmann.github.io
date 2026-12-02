@@ -12,11 +12,13 @@ Alles ist selbst entworfen: Figuren, Strecken, Items, Namen, Klänge. Es gibt ke
 
 **https://hennes-borrmann.github.io/kart/**
 
-Auf dem iPad oder Rechner öffnen, Lobby erstellen, über „Handy koppeln“ den QR-Code mit dem Handy scannen, dann in drei Schritten: **1 Figur**, **2 Strecke**, **3 Start**.
+Auf dem iPad oder Rechner öffnen, Lobby erstellen, über „Handy koppeln“ den QR-Code mit dem Handy scannen, Figur und Strecke wählen, starten.
 
-**Hauptmenü:** Links „Lobby erstellen“ und „Beitreten“ (Raumcode), darunter in drei Schritten, wie es losgeht. Rechts der eigene Fahrer mit allem, was angelegt ist, darunter Name (zum Ändern antippen), Fahrerstufe, Titel und der Balken bis zur nächsten Stufe. Darunter zwei Kacheln: **Das Heft** (Saisonpass) und **Garage**; beide gehen als Leiste von rechts auf (Esc oder Tipp daneben schließt sie). Ein Tipp auf den Fahrer öffnet ebenfalls die Garage.
+**Hauptmenü und Lobby sehen gleich aus:** oben eine Reiterleiste, rechts oben die Fahrerstufe, in der Mitte eine Bühne mit Lichtkegeln und Podesten, unten rechts ein großer Knopf. Die Tuschekonturen und schrägen Schilder der Comic-Grafik bleiben.
 
-Die Lobby führt wie an der Konsole Schritt für Schritt, jeder Schritt passt auf einen Bildschirm (Schrittleiste oben, „Zurück“/„Weiter“ unten): Figurenwahl mit Fahrwerten, Strecken als Bilder-Raster mit Detail zur gewählten Strecke (im Turnier: der Lostopf), dann Modus, Runden, KI-Gegner und Fahrerfeld mit dem Start-Knopf. Raumcode und Einladungslink stehen in der Kopfzeile, daneben „Handy koppeln“ (Punkt grün = verbunden) und das Zahnrad für Einstellungen und Diagnose.
+**Hauptmenü** – Reiter **Spielen**, **Heft**, **Garage**. „Spielen“ zeigt den eigenen Fahrer mit ganzem Kart und allem, was angelegt ist, groß auf seinem Podest; im Namensschild darüber steht der Name (zum Ändern antippen) mit Stufe und Titel, darunter der Balken bis zur nächsten Stufe. Links „Beitreten“ mit Raumcode, in drei Schritten, wie es losgeht, und die Kachel des Hefts; unten rechts **Lobby erstellen**. „Heft“ und „Garage“ sind eigene Seiten (Esc führt zurück); eine rote Zahl am Reiter „Garage“ zählt die neuen Teile, ein Tipp auf den Fahrer öffnet sie ebenfalls.
+
+**Lobby** – Reiter **Lobby**, **Figur** und **Strecke** (im Turnier: **Lostopf**); jeder passt auf einen Bildschirm (iPad quer). Wer die Lobby betritt oder aus dem Rennen zurückkommt, steht auf der Bühne: alle vier Plätze nebeneinander, jeder Fahrer groß mit Kart auf einem Podest in der Farbe seines Platzes, im Lichtkegel; darüber Name, Stufe und Titel, darunter Figur, Bereit und Handy. Freie Plätze zeigen den Raumcode und „Einladen“ (kopiert den Link), mit KI fährt dort ein KI-Gegner. Ein Tipp auf den eigenen Fahrer (oder „Figur wechseln“) führt zur Figurenwahl. Links daneben das Rennen: Strecke, Modus, Runden, KI-Gegner und Stärke (ändern kann nur der Host), im Turnier sein Stand. Unten rechts der große Knopf – beim Host „Rennen starten“, bei den anderen „Ich bin bereit“; in „Figur“ und „Strecke“ steht dort „Zur Lobby“. In der Kopfzeile Raumcode, „Einladen“, „Handy koppeln“ (Punkt grün = verbunden) und das Zahnrad für Einstellungen und Diagnose.
 
 ### Einzelrennen oder Turnier
 
@@ -244,7 +246,7 @@ Für echte Handys reicht `npm run dev` nicht: der Bewegungssensor braucht HTTPS.
 1. iPad/Rechner: Seite öffnen, Namen eintragen, **Lobby erstellen**.
 2. Handy: In der Kopfzeile „Handy koppeln“ antippen, QR-Code scannen → **Tippen zum Starten** → Sensor erlauben → Handy quer halten → **Kalibrieren**.
 3. Zweiter Bildschirm: Einladungslink öffnen oder Raumcode eintippen, eigenes Handy koppeln, **Ich bin bereit**.
-4. Host: Figur, Strecke, dann im Schritt „Start“ KI-Stärke und Rundenzahl (2–5, Vorgabe 3) wählen, **Rennen starten**. Die Mitspieler sehen die Auswahl, ändern kann sie nur der Host.
+4. Host: unter „Figur“ und „Strecke“ wählen, zurück in der Lobby links KI-Stärke und Rundenzahl (2–5, Vorgabe 3), **Rennen starten**. Die Mitspieler sehen die Auswahl, ändern kann sie nur der Host.
 5. Auf dem iPad in den Einstellungen **Bildrate anzeigen** einschalten und im Rennen ablesen.
 6. Nach dem Ziel: Ergebnisliste, dann **Nochmal** oder **Zur Lobby** (wählt der Host).
 7. Diagnose (Zahnrad in der Lobby, im Menü oder Taste F2) bei Bedarf: Latenz, Raten, „direkt“ oder „über TURN“.
@@ -354,7 +356,7 @@ src/render/      three.js-Szene: world.ts Fahrbahn, Gelände, Himmel · scenery.
                  · things.ts Items und Hindernisse · mechanics.ts (+ mechanics/) Verkehr, Lava, Maschinen, Gezeiten, Flug, Tauchen
                  · effects.ts Teilchen, Spuren, Comic-Wörter · toon.ts Farbstufen und Kontur · cosmetics3d.ts Hüte, Wimpel, Schild-Motive
 src/audio/       Ton: Mischpult, Motoren, Geräusche, Musik – alles zur Laufzeit erzeugt
-src/screen/      Ablauf und Oberfläche des Bildschirms (Lobby, Renn-Anzeige, Minikarte, Einstellungen) · menu.ts Hauptmenü, Heft, Garage
+src/screen/      Ablauf und Oberfläche des Bildschirms (Lobby mit Bühne, Renn-Anzeige, Minikarte, Einstellungen) · menu.ts Hauptmenü, Heft, Garage
 ```
 
 Netzwerkmodell: Der Lobby-Ersteller rechnet das Rennen. Die anderen schicken ihre Eingaben (60/s) und bekommen den kompletten Spielstand zurück (30/s). Das eigene Kart wird vorhergesagt – samt Drift, Schub, Bande, Sprüngen, Abstürzen und Boost-Feldern – und beim Eintreffen des Host-Stands abgeglichen. Fremde Karts werden 85 ms verzögert interpoliert. Rempler, Treffer, Kisten und Hindernisse entscheidet allein der Host.

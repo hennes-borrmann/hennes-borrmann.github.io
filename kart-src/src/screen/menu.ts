@@ -15,8 +15,8 @@ const PREVIEW_SLOT = 0;
 const KINDS: SlotKind[] = ['hat', 'flag', 'decal', 'title'];
 
 export interface MenuHost {
-  /** Bild einer Figur (wie in der Lobby, mit Aussehen). */
-  face(character: number, slot: number, cls: string, render: boolean, px: number, look: PlayerLook | null): HTMLImageElement;
+  /** Bild einer Figur (wie in der Lobby, mit Aussehen; full = ganzes Kart). */
+  face(character: number, slot: number, cls: string, render: boolean, px: number, look: PlayerLook | null, full?: boolean): HTMLImageElement;
   /** Gewählte Figur (−1 = noch keine). */
   character(): number;
   /** Ein Teil wurde angelegt (Lobby und Szene nachziehen). */
@@ -24,24 +24,23 @@ export interface MenuHost {
   click(kind: 'click' | 'back'): void;
 }
 
+export type MenuPage = 'play' | 'heft' | 'garage';
+
 export class HomeMenu {
-  private sheetKind: 'garage' | 'heft' | null = null;
+  private page: MenuPage = 'play';
   private tab: SlotKind = 'hat';
-  private closeTimer = 0;
 
   constructor(
     private readonly progress: Progress,
     private readonly host: MenuHost,
   ) {
-    $('btn-garage').addEventListener('click', () => this.open('garage'));
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('.home-tabs button')) {
+      btn.addEventListener('click', () => this.open(btn.dataset.page as MenuPage));
+    }
     $('btn-driver-pic').addEventListener('click', () => this.open('garage'));
-    $('btn-heft').addEventListener('click', () => this.open('heft'));
-    $('btn-sheet-close').addEventListener('click', () => this.close());
-    $('sheet').addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).dataset.close === 'true') this.close();
-    });
+    $('tile-heft').addEventListener('click', () => this.open('heft'));
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape' && this.sheetKind) this.close();
+      if (e.code === 'Escape' && this.page !== 'play' && document.getElementById('app')?.dataset.view === 'home') this.close();
     });
   }
 
@@ -55,12 +54,12 @@ export class HomeMenu {
     const look = this.progress.look();
     const lv = this.progress.level();
     const pg = this.progress.page();
-    // Bild des eigenen Fahrers (mit Hut usw.)
+    // Bild des eigenen Fahrers (ganzes Kart, mit Hut usw.)
     const pic = $('btn-driver-pic');
     const old = pic.querySelector('img');
     const key = `${this.charNow()}:${JSON.stringify(look)}`;
     if (!old || old.dataset.key !== key) {
-      const img = this.host.face(this.charNow(), PREVIEW_SLOT, 'home-face', true, 512, look);
+      const img = this.host.face(this.charNow(), PREVIEW_SLOT, 'player-face', true, 640, look, true);
       img.id = 'home-face';
       img.dataset.key = key;
       img.alt = CHARACTERS[this.charNow()]?.name ?? '';
@@ -68,7 +67,7 @@ export class HomeMenu {
       else pic.append(img);
     }
     $('home-level').textContent = `Stufe ${lv.level}`;
-    $('home-title').textContent = titleText(look);
+    $('home-title').textContent = titleText(look) ? `· ${titleText(look)}` : '';
     $('home-xp-fill').style.transform = `scaleX(${(lv.into / lv.need).toFixed(3)})`;
     $('home-xp-text').textContent = `${lv.into} / ${lv.need} XP bis Stufe ${lv.level + 1}`;
 
@@ -91,59 +90,57 @@ export class HomeMenu {
     const fresh = this.progress.newCount();
     const badge = $('garage-new');
     badge.hidden = fresh === 0;
-    badge.textContent = fresh === 1 ? '1 neu' : `${fresh} neu`;
+    badge.textContent = String(fresh);
+    badge.title = fresh === 1 ? '1 neues Teil' : `${fresh} neue Teile`;
 
-    if (this.sheetKind === 'garage') this.renderGarage();
-    else if (this.sheetKind === 'heft') this.renderHeft();
+    if (this.page === 'garage') this.renderGarage();
+    else if (this.page === 'heft') this.renderHeft();
   }
 
-  // --- Leiste -------------------------------------------------------------------------------------------------------
+  // --- Seiten --------------------------------------------------------------------------------------------------------
 
-  open(kind: 'garage' | 'heft'): void {
-    this.host.click('click');
-    window.clearTimeout(this.closeTimer);
-    this.sheetKind = kind;
-    const sheet = $('sheet');
-    sheet.hidden = false;
-    if (kind === 'garage') this.renderGarage();
-    else this.renderHeft();
-    // (Erst sichtbar machen, im nächsten Bild hineingleiten lassen.)
-    requestAnimationFrame(() => requestAnimationFrame(() => (sheet.dataset.open = 'true')));
-    $<HTMLButtonElement>('btn-sheet-close').focus({ preventScroll: true });
+  /** Reiter wechseln: Spielen, Heft oder Garage. */
+  open(page: MenuPage): void {
+    if (page === this.page) return;
+    this.host.click(page === 'play' ? 'back' : 'click');
+    if (this.page === 'garage') this.progress.markSeen(this.tab);
+    this.page = page;
+    const view = document.querySelector<HTMLElement>('.view-home');
+    if (view) {
+      view.dataset.page = page;
+      view.scrollTop = 0;
+    }
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('.home-tabs button')) btn.setAttribute('aria-selected', String(btn.dataset.page === page));
+    if (page === 'garage') this.renderGarage();
+    else if (page === 'heft') this.renderHeft();
+    else this.render();
   }
 
   close(): void {
-    if (!this.sheetKind) return;
-    this.host.click('back');
-    if (this.sheetKind === 'garage') this.progress.markSeen(this.tab);
-    this.sheetKind = null;
-    const sheet = $('sheet');
-    sheet.dataset.open = 'false';
-    this.closeTimer = window.setTimeout(() => {
-      sheet.hidden = true;
-      $('sheet-body').replaceChildren();
-    }, 380);
-    this.render();
+    this.open('play');
   }
 
   get isOpen(): boolean {
-    return this.sheetKind !== null;
+    return this.page !== 'play';
   }
 
   // --- Garage -------------------------------------------------------------------------------------------------------
 
   private renderGarage(): void {
-    $('sheet-eyebrow').textContent = 'Garage';
-    $('sheet-title').textContent = 'Dein Fahrer';
     const look = this.progress.look();
     const char = this.charNow();
-    const preview = h('div', { class: 'garage-pic' }, this.host.face(char, PREVIEW_SLOT, 'garage-face', true, 384, look));
-    const who = h(
+    // Links der Fahrer auf seinem Podest, rechts die Teile.
+    const preview = h(
       'div',
-      { class: 'garage-who' },
-      h('strong', { text: CHARACTERS[char]?.name ?? '' }),
-      h('span', { text: `Stufe ${look.level}${titleText(look) ? ` · ${titleText(look)}` : ''}` }),
-      h('span', { text: 'Alles hier ist nur fürs Auge – am Fahren ändert es nichts. Die Lackfarbe kommt vom Platz in der Lobby.' }),
+      { class: 'stage garage-stage' },
+      h(
+        'div',
+        { class: 'player player-me' },
+        h('div', { class: 'player-head' }, h('span', { class: 'player-id-name' }, h('span', { class: 'player-n', text: CHARACTERS[char]?.name ?? '' })), h('span', { class: 'player-title' }, h('b', { text: `Stufe ${look.level}` }), titleText(look) ? ` · ${titleText(look)}` : '')),
+        h('div', { class: 'player-pic' }, this.host.face(char, PREVIEW_SLOT, 'player-face', true, 640, look, true)),
+        h('div', { class: 'podium', 'aria-hidden': 'true' }),
+        h('div', { class: 'player-foot' }, h('span', { class: 'player-fig', text: 'Nur fürs Auge – am Fahren ändert nichts davon etwas.' })),
+      ),
     );
     const tabs = h(
       'div',
@@ -169,7 +166,8 @@ export class HomeMenu {
       const has = this.progress.has(this.tab, c.id);
       grid.append(this.itemCard(this.tab, c.id, c.name, on === c.id, has, this.progress.isNew(this.tab, c.id), c.tier, i + 1, has ? c.text : sourceOf(this.tab, c.id)));
     });
-    $('sheet-body').replaceChildren(h('div', { class: 'garage-top' }, preview, who), tabs, grid);
+    const head = h('header', { class: 'sub-head' }, h('p', { class: 'eyebrow', text: 'Garage' }), h('h2', { text: 'Dein Fahrer' }));
+    $('page-garage').replaceChildren(h('div', { class: 'garage-layout' }, preview, h('div', { class: 'garage-items' }, head, tabs, grid)));
   }
 
   private itemCard(kind: SlotKind, id: number, name: string, on: boolean, has: boolean, fresh: boolean, tier: number, i: number, text = ''): HTMLElement {
@@ -207,11 +205,10 @@ export class HomeMenu {
     const issue = CURRENT_ISSUE;
     const pg = this.progress.page();
     const total = issue.pages.length;
-    $('sheet-eyebrow').textContent = `Das Heft · ${issue.name}`;
-    $('sheet-title').textContent = issue.theme;
     const head = h(
       'div',
       { class: 'heft-head' },
+      h('header', { class: 'sub-head' }, h('p', { class: 'eyebrow', text: `Das Heft · ${issue.name}` }), h('h2', { text: issue.theme })),
       h('p', { class: 'heft-theme', text: `${total} Seiten, jede mit einem Teil für die Garage. Jedes Rennen bringt XP; alle ${issue.perPage} XP ist eine Seite geschafft. Die Ausgabe läuft nicht ab.` }),
       h('div', { class: 'heft-progress' }, h('strong', { text: pg.done ? 'Komplett!' : `Seite ${pg.page + 1} von ${total}` }), h('span', { text: pg.done ? '' : `${pg.into} / ${pg.need} XP` })),
       h('span', { class: 'tile-bar' }, (() => {
@@ -252,9 +249,10 @@ export class HomeMenu {
         { class: 'heft-rules', text: `XP je Rennen: ${XP_FINISH} fürs Ankommen, ${XP_PER_BEATEN} je Kart hinter dir, ${XP_WIN} für den Sieg, ${XP_SPECIAL} in der Spezialrunde, ${XP_FIRST_TODAY} fürs erste Rennen des Tages; Turnierende ${XP_CUP[1]} für den Sieg, ${XP_CUP[2]} für Platz 2, sonst ${XP_CUP[3]}. Der Fortschritt steht nur auf diesem Gerät.` },
       ),
     );
-    const body = $('sheet-body');
-    body.replaceChildren(head);
-    if (next) body.append(next);
-    body.append(pages, rewards);
+    const body = $('page-heft');
+    const wrap = h('div', { class: 'heft-layout' }, head);
+    if (next) wrap.append(next);
+    wrap.append(pages, rewards);
+    body.replaceChildren(wrap);
   }
 }

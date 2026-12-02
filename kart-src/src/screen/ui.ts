@@ -378,7 +378,7 @@ export class ScreenUi {
   private charSlot = -2;
   private tracksBuilt = false;
   private readonly portraits = new Map<string, string>();
-  private portraitJobs: { key: string; character: number; slot: number; px: number; look: PlayerLook | null; targets: HTMLImageElement[] }[] = [];
+  private portraitJobs: { key: string; character: number; slot: number; px: number; look: PlayerLook | null; full: boolean; targets: HTMLImageElement[] }[] = [];
   private portraitTimer = 0;
   private lastOrderJson = '';
   private lastCupJson = '';
@@ -471,8 +471,9 @@ export class ScreenUi {
     for (const btn of document.querySelectorAll<HTMLButtonElement>('#lobby-steps button')) {
       btn.addEventListener('click', () => this.goStep(Number(btn.dataset.step) as LobbyStep));
     }
-    $('btn-step-back').addEventListener('click', () => this.goStep((this.step - 1) as LobbyStep));
-    $('btn-step-next').addEventListener('click', () => this.goStep((this.step + 1) as LobbyStep));
+    // (Figur und Strecke führen mit „Zur Lobby“ zurück auf die Bühne.)
+    $('btn-step-back').addEventListener('click', () => this.goStep(3));
+    $('btn-step-next').addEventListener('click', () => this.goStep(3));
     $('sum-track').addEventListener('click', () => this.goStep(2));
     $('sum-char').addEventListener('click', () => this.goStep(1));
     const pair = (): void => {
@@ -656,7 +657,7 @@ export class ScreenUi {
     }
 
     // Liste nur neu aufbauen, wenn sich etwas Sichtbares geändert hat.
-    const json = JSON.stringify([m.players, m.localSlot, m.bots]);
+    const json = JSON.stringify([m.players, m.localSlot, m.bots, m.code]);
     if (json !== this.lastPlayersJson) {
       this.lastPlayersJson = json;
       this.renderPlayers(m);
@@ -737,8 +738,11 @@ export class ScreenUi {
     this.stepInit = null;
     // Zurück aus dem Rennen: Der Host eines Einzelrennens sucht meist die nächste Strecke aus, alle anderen
     // (Mitspieler melden sich neu bereit, Turnier mit Stand) stehen gleich am Start.
-    if (from === 'race') this.step = m.isHost && m.cupRaces === 0 && m.cup === null ? 2 : 3;
-    else this.step = m.cup ? 3 : 1;
+    // Wie an der Konsole: Wer die Lobby betritt oder aus dem Rennen zurückkommt, steht auf der Bühne; Figur und Strecke
+    // liegen in den Reitern daneben.
+    void from;
+    void m;
+    this.step = 3;
     this.syncStep();
   }
 
@@ -757,12 +761,13 @@ export class ScreenUi {
     const m = this.lastLobby;
     const isHost = m?.isHost ?? true;
     const last = this.step === 3;
-    $('btn-step-back').hidden = this.step === 1;
+    $('btn-step-back').hidden = true;
     const next = $('btn-step-next');
     next.hidden = last;
-    next.textContent = this.step === 1 ? (m && m.cupRaces > 0 ? 'Zum Lostopf' : 'Zur Strecke') : 'Zum Start';
+    next.textContent = 'Zur Lobby';
     this.btnReady.hidden = !last || isHost;
     this.btnStart.hidden = !last || !isHost;
+    $('lobby-hint').hidden = !last;
   }
 
   /** Zahnrad: Grafik, Ton und Diagnose in einer Leiste am Rand. */
@@ -1484,66 +1489,97 @@ export class ScreenUi {
   }
 
   /** Fahrerfeld im Start-Schritt: vier Plätze mit Figur, Bereitschaft und Handy. */
+  /**
+   * Die Bühne: alle vier Plätze nebeneinander, jeder Fahrer groß mit Kart auf seinem Podest, darüber Name, Stufe und Titel,
+   * darunter Figur, Bereit und Handy. Freie Plätze laden ein; mit KI fährt dort ein KI-Gegner.
+   */
   private renderPlayers(m: LobbyModel): void {
     const list = $('lobby-players');
     list.replaceChildren();
     const bySlot = new Map(m.players.map((p) => [p.slot, p]));
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const p = bySlot.get(slot);
-      const chip = h('span', { class: 'chip', text: String(slot + 1) });
-      chip.style.setProperty('--c', playerColor(slot));
+      const color = playerColor(slot);
       if (!p) {
+        const invite = h('button', { class: 'btn btn-small stage-invite', type: 'button', text: 'Einladen' });
+        invite.addEventListener('click', () => {
+          this.on.click('click');
+          void this.copyInvite();
+        });
         const li = h(
           'li',
-          { class: `player player-empty${m.bots ? ' player-bot' : ''}` },
-          chip,
-          m.bots ? this.face(slot, slot, 'player-face') : h('span', { class: 'player-face player-face-empty' }),
+          { class: `player player-empty${m.bots ? ' player-bot' : ''}`, style: `--c:${color}`, 'data-slot': slot },
           h(
-            'span',
-            { class: 'player-id' },
-            h('span', { class: 'player-id-name', text: m.bots ? BOT_NAMES[slot] : 'Platz frei' }),
-            h('span', { class: 'player-sub', text: m.bots ? `KI · fährt ${CHARACTERS[slot]?.name ?? ''}` : 'per Raumcode beitreten' }),
+            'div',
+            { class: 'player-head' },
+            h('span', { class: 'player-id-name' }, h('span', { class: 'player-n', text: m.bots ? BOT_NAMES[slot] : 'Platz frei' })),
+            h('span', { class: 'player-title', text: m.bots ? 'KI-Gegner' : `Raumcode ${m.code}` }),
           ),
-          m.bots ? h('span', { class: 'player-state' }, h('span', { class: 'pill pill-bot', text: 'KI' })) : null,
+          h('div', { class: 'player-pic' }, m.bots ? this.face(slot, slot, 'player-face', true, 360, null, true) : h('span', { class: 'player-plus', text: '+' })),
+          h('div', { class: 'podium', 'aria-hidden': 'true' }),
+          h(
+            'div',
+            { class: 'player-foot' },
+            m.bots ? h('span', { class: 'player-fig', text: `fährt ${CHARACTERS[slot]?.name ?? ''}` }) : null,
+            m.bots ? h('span', { class: 'player-state' }, h('span', { class: 'pill pill-bot', text: 'KI' })) : invite,
+          ),
         );
         list.append(li);
         continue;
       }
       const me = slot === m.localSlot;
-      const id = h(
-        'span',
-        { class: 'player-id' },
-        h(
-          'span',
-          { class: 'player-id-name' },
-          h('span', { class: 'player-n', text: p.name }),
-          me ? h('span', { class: 'you', text: 'du' }) : null,
-          p.isHost ? h('span', { class: 'tag tag-host', text: 'Host' }) : null,
-          p.online ? null : h('span', { class: 'tag tag-bad', text: 'getrennt' }),
-        ),
-        h('span', { class: 'player-fig', text: `fährt ${CHARACTERS[p.character]?.name ?? ''}` }),
-        p.look ? h('span', { class: 'player-title' }, h('b', { text: `Stufe ${p.look.level}` }), titleText(p.look) ? ` · ${titleText(p.look)}` : '') : null,
-      );
       const readyOk = p.isHost || p.ready;
-      const ready = h('span', { class: `pill stat-ready ${readyOk ? 'stat-ok' : 'stat-off'}`, text: p.isHost ? 'startet' : p.ready ? 'bereit' : 'nicht bereit' });
-      const net = p.isHost ? '' : ` · Netz ${p.online ? ms(p.ping) : '–'}`;
+      const ready = h('span', { class: `pill stat-ready ${readyOk ? 'stat-ok' : 'stat-off'}`, text: p.isHost ? 'Host' : p.ready ? 'Bereit' : 'Nicht bereit' });
+      const net = p.isHost ? '' : ` · ${p.online ? ms(p.ping) : '–'}`;
       const controller = h(
         'span',
         { class: `stat-controller ${p.controller ? 'stat-ok' : 'stat-off'}` },
         h('i', { class: 'pair-dot' }),
-        p.controller ? `Handy ${ms(p.ctrlRtt)}${net}` : `kein Handy${net}`,
+        p.controller ? `Handy${net}` : `kein Handy${net}`,
       );
       (controller.firstChild as HTMLElement).dataset.on = String(p.controller);
-      const row = h(
+      const title = titleText(p.look);
+      const change = me ? h('button', { class: 'stage-change', type: 'button', text: 'Figur wechseln' }) : null;
+      change?.addEventListener('click', () => this.goStep(1));
+      const pic = h('div', { class: 'player-pic' }, this.face(p.character, slot, 'player-face', true, 360, p.look ?? null, true));
+      if (me) {
+        pic.setAttribute('role', 'button');
+        pic.tabIndex = 0;
+        pic.title = 'Figur wechseln';
+        pic.addEventListener('click', () => this.goStep(1));
+      }
+      const li = h(
         'li',
-        { class: `player${me ? ' player-me' : ''}${p.online ? '' : ' player-off'}` },
-        chip,
-        this.face(p.character, slot, 'player-face', true, 192, p.look ?? null),
-        id,
-        h('span', { class: 'player-state' }, ready, controller),
+        { class: `player${me ? ' player-me' : ''}${p.online ? '' : ' player-off'}${readyOk ? ' player-ready' : ''}`, style: `--c:${color}`, 'data-slot': slot },
+        h(
+          'div',
+          { class: 'player-head' },
+          h(
+            'span',
+            { class: 'player-id-name' },
+            h('span', { class: 'player-n', text: p.name }),
+            me ? h('span', { class: 'you', text: 'du' }) : null,
+            p.online ? null : h('span', { class: 'tag tag-bad', text: 'getrennt' }),
+          ),
+          h('span', { class: 'player-title' }, h('b', { text: `Stufe ${p.look?.level ?? 1}` }), title ? ` · ${title}` : ''),
+        ),
+        pic,
+        h('div', { class: 'podium', 'aria-hidden': 'true' }),
+        h('div', { class: 'player-foot' }, h('span', { class: 'player-fig', text: `fährt ${CHARACTERS[p.character]?.name ?? ''}` }), h('span', { class: 'player-state' }, ready, controller), change),
       );
-      row.title = `Platz ${slot + 1} · ${PLAYER_COLOR_NAMES[slot]}`;
-      list.append(row);
+      li.title = `Platz ${slot + 1} · ${PLAYER_COLOR_NAMES[slot]}`;
+      list.append(li);
+    }
+  }
+
+  /** Stufe oben rechts (Hauptmenü und Lobby): Zahl, Titel als Tooltip, Balken bis zur nächsten. */
+  setBadge(level: number, into: number, need: number): void {
+    for (const el of document.querySelectorAll<HTMLElement>('.lvl-badge')) {
+      const num = el.querySelector('.lvl-num');
+      if (num && num.textContent !== String(level)) num.textContent = String(level);
+      const bar = el.querySelector<HTMLElement>('.lvl-bar b');
+      if (bar) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, into / Math.max(1, need))).toFixed(3)})`;
+      el.title = `Fahrerstufe ${level} · ${into} / ${need} XP bis zur nächsten`;
     }
   }
 
@@ -1554,17 +1590,17 @@ export class ScreenUi {
    * @param render false = nur bereits fertige Bilder verwenden (im Rennen wird nichts nachgerendert)
    * @param px Kantenlänge des gerenderten Bildes
    */
-  face(character: number, slot: number, cls: string, render = true, px = 192, look: PlayerLook | null = null): HTMLImageElement {
+  face(character: number, slot: number, cls: string, render = true, px = 192, look: PlayerLook | null = null, full = false): HTMLImageElement {
     const img = h('img', { class: cls, alt: '' });
     img.style.setProperty('--c', playerColor(slot));
-    const key = `${character}:${slot}:${px}:${lookKey(look)}`;
+    const key = `${character}:${slot}:${px}:${lookKey(look)}:${full ? 'f' : 'k'}`;
     const ready = this.portraits.get(key);
     if (ready) img.src = ready;
     else {
       img.dataset.empty = 'true';
       if (render) {
         let job = this.portraitJobs.find((j) => j.key === key);
-        if (!job) this.portraitJobs.push((job = { key, character, slot, px, look, targets: [] }));
+        if (!job) this.portraitJobs.push((job = { key, character, slot, px, look, full, targets: [] }));
         job.targets.push(img);
         this.pumpPortraits();
       }
@@ -1578,7 +1614,7 @@ export class ScreenUi {
       this.portraitTimer = 0;
       const job = this.portraitJobs.shift();
       if (!job) return;
-      const url = portraitUrl(job.character, job.slot, job.px, job.look);
+      const url = portraitUrl(job.character, job.slot, job.px, job.look, job.full);
       if (url) {
         this.portraits.set(job.key, url);
         for (const img of job.targets) {
@@ -1861,7 +1897,7 @@ export class ScreenUi {
       input.focus();
       input.select();
     }
-    btn.textContent = ok ? 'Kopiert' : 'Markiert';
-    window.setTimeout(() => (btn.textContent = 'Kopieren'), 1600);
+    btn.textContent = ok ? 'Link kopiert' : 'Markiert';
+    window.setTimeout(() => (btn.textContent = 'Einladen'), 1600);
   }
 }

@@ -15,33 +15,22 @@
     <p class="boot-text">Lade …</p>
   </main>
 
-  <!-- Startseite: Fahrerkarte, Spielen, Heft und Garage -->
-  <main class="view view-home">
-    <div class="home">
-      <header class="home-top">
-        <h1 class="home-logo">Schräglage</h1>
+  <!-- Hauptmenü: Reiter oben (Spielen, Heft, Garage), darunter die jeweilige Seite -->
+  <main class="view view-home" data-page="play">
+    <header class="lobby-bar home-bar">
+      <h1 class="bar-logo">Schräglage</h1>
+      <nav class="tabs home-tabs" role="tablist" aria-label="Hauptmenü">
+        <button id="tab-play" type="button" role="tab" data-page="play" aria-selected="true"><span>Spielen</span></button>
+        <button id="btn-heft" type="button" role="tab" data-page="heft" aria-selected="false"><span>Heft</span></button>
+        <button id="btn-garage" type="button" role="tab" data-page="garage" aria-selected="false"><span>Garage</span><i id="garage-new" class="tab-badge" hidden></i></button>
+      </nav>
+      <div class="lvl-badge" aria-label="Fahrerstufe"><b class="lvl-num">1</b><span class="lvl-text"><span class="lvl-label">Stufe</span><i class="lvl-bar"><b></b></i></span></div>
+    </header>
+
+    <!-- Spielen: der eigene Fahrer auf der Bühne -->
+    <section class="home-page home-play" data-page="play">
+      <aside class="home-side">
         <p class="home-tag">Kart-Racer für den großen Bildschirm, gelenkt mit dem Handy.</p>
-      </header>
-
-      <section class="home-driver" aria-label="Dein Fahrer">
-        <button id="btn-driver-pic" class="driver-pic" type="button" aria-label="Garage öffnen"><img id="home-face" alt="" decoding="async" draggable="false"></button>
-        <div class="driver-info">
-          <label class="driver-name">
-            <span class="field-label">Dein Name</span>
-            <input id="in-name" type="text" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Name eingeben">
-          </label>
-          <p class="driver-meta"><b id="home-level">Stufe 1</b><span id="home-title"></span></p>
-          <div class="driver-xp" aria-hidden="true"><i><b id="home-xp-fill"></b></i></div>
-          <p id="home-xp-text" class="driver-xp-text"></p>
-        </div>
-      </section>
-
-      <section class="home-play" aria-label="Spielen">
-        <button id="btn-create" class="play-create" type="button">
-          <span class="play-create-label">Lobby erstellen</span>
-          <span class="play-create-sub">Du bekommst einen Raumcode – bis zu drei weitere Bildschirme können beitreten.</span>
-          <svg class="play-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
-        </button>
         <div class="play-join">
           <label class="play-join-field">
             <span class="field-label">Raumcode</span>
@@ -54,67 +43,73 @@
           <li><b>Handy koppeln</b> QR-Code scannen, quer halten, lenken</li>
           <li><b>Figur, Strecke, Start</b> oder gleich ein Turnier über mehrere Rennen</li>
         </ol>
-      </section>
-
-      <section class="home-side" aria-label="Fortschritt">
-        <button id="btn-heft" class="tile tile-heft" type="button">
+        <button id="tile-heft" class="tile tile-heft" type="button">
           <span class="tile-eyebrow" id="heft-eyebrow">Das Heft</span>
           <strong class="tile-title" id="heft-title">Ausgabe 1</strong>
           <span class="tile-meta" id="heft-meta"></span>
           <span class="tile-bar" aria-hidden="true"><b id="heft-fill"></b></span>
           <span class="tile-next" id="heft-next"></span>
         </button>
-        <button id="btn-garage" class="tile tile-garage" type="button">
-          <span class="tile-eyebrow">Garage</span>
-          <strong class="tile-title">Hüte, Wimpel, Aufkleber</strong>
-          <span class="tile-meta" id="garage-meta"></span>
-          <span class="tile-badge" id="garage-new" hidden></span>
-        </button>
-      </section>
+      </aside>
+
+      <div class="stage home-stage">
+        <div class="player player-me home-driver">
+          <div class="player-head driver-plate">
+            <label class="driver-name">
+              <span class="sr-only">Dein Name</span>
+              <input id="in-name" type="text" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Dein Name">
+            </label>
+            <span class="player-title"><b id="home-level">Stufe 1</b> <span id="home-title"></span></span>
+          </div>
+          <button id="btn-driver-pic" class="player-pic driver-pic" type="button" aria-label="Garage öffnen"></button>
+          <div class="podium" aria-hidden="true"></div>
+          <div class="player-foot driver-foot">
+            <div class="driver-xp" aria-hidden="true"><i><b id="home-xp-fill"></b></i></div>
+            <p id="home-xp-text" class="driver-xp-text"></p>
+            <span class="tile-meta" id="garage-meta"></span>
+          </div>
+        </div>
+      </div>
 
       <footer class="home-foot">
-        <p id="home-msg" class="home-msg" role="status"></p>
-        <p id="home-played" class="home-played" hidden></p>
-        <p id="home-version" class="home-version"></p>
+        <div class="home-info">
+          <p id="home-msg" class="home-msg" role="status"></p>
+          <p id="home-played" class="home-played" hidden></p>
+          <p id="home-version" class="home-version"></p>
+        </div>
+        <div class="go">
+          <button id="btn-create" class="btn btn-primary btn-go" type="button">Lobby erstellen</button>
+        </div>
       </footer>
-    </div>
+    </section>
 
-    <!-- Heft und Garage: Leiste von rechts -->
-    <div id="sheet" class="sheet" hidden>
-      <div class="sheet-scrim" data-close="true"></div>
-      <section class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-        <header class="sheet-head">
-          <div>
-            <p id="sheet-eyebrow" class="eyebrow"></p>
-            <h2 id="sheet-title"></h2>
-          </div>
-          <button id="btn-sheet-close" class="sheet-close" type="button" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-        </header>
-        <div id="sheet-body" class="sheet-body"></div>
-      </section>
-    </div>
+    <!-- Heft und Garage als eigene Seiten -->
+    <section id="page-heft" class="home-page home-sub" data-page="heft"></section>
+    <section id="page-garage" class="home-page home-sub" data-page="garage"></section>
   </main>
 
-  <!-- Lobby: drei Schritte nacheinander – Figur, Strecke, Start -->
-  <main class="view view-lobby" data-step="1">
+  <!-- Lobby: Reiter oben (Lobby = Bühne mit Start, Figur, Strecke) -->
+  <main class="view view-lobby" data-step="3">
     <header class="lobby-bar">
+      <div class="bar-logo" aria-hidden="true">Schräglage</div>
+      <nav id="lobby-steps" class="lobby-steps tabs" aria-label="Lobby">
+        <button type="button" data-step="3"><span>Lobby</span></button>
+        <button type="button" data-step="1"><span>Figur</span></button>
+        <button type="button" data-step="2"><span id="step2-label">Strecke</span></button>
+      </nav>
       <div class="lobby-room">
         <span class="eyebrow">Raum</span>
         <strong id="lobby-code" class="lobby-code">–</strong>
       </div>
       <div class="lobby-invite">
         <input id="lobby-link" class="invite-link" type="text" readonly aria-label="Einladungslink">
-        <button id="btn-copy" class="btn btn-small" type="button">Kopieren</button>
+        <button id="btn-copy" class="btn-bar" type="button">Einladen</button>
       </div>
-      <nav id="lobby-steps" class="lobby-steps" aria-label="Schritte">
-        <button type="button" data-step="1"><b>1</b><span>Figur</span></button>
-        <button type="button" data-step="2"><b>2</b><span id="step2-label">Strecke</span></button>
-        <button type="button" data-step="3"><b>3</b><span>Start</span></button>
-      </nav>
       <button id="btn-pair-lobby" class="btn-bar btn-pair" type="button"><i id="pair-dot" class="pair-dot" data-on="false"></i><span>Handy koppeln</span></button>
       <button id="btn-tools" class="btn-bar btn-icon" type="button" aria-label="Einstellungen und Diagnose" title="Einstellungen und Diagnose">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M19.92 9.87 L22.35 10.24 L22.35 13.76 L19.92 14.13 L19.10 16.10 L20.56 18.08 L18.08 20.56 L16.10 19.10 L14.13 19.92 L13.76 22.35 L10.24 22.35 L9.87 19.92 L7.90 19.10 L5.92 20.56 L3.44 18.08 L4.90 16.10 L4.08 14.13 L1.65 13.76 L1.65 10.24 L4.08 9.87 L4.90 7.90 L3.44 5.92 L5.92 3.44 L7.90 4.90 L9.87 4.08 L10.24 1.65 L13.76 1.65 L14.13 4.08 L16.10 4.90 L18.08 3.44 L20.56 5.92 L19.10 7.90 Z M15.4 12 A3.4 3.4 0 1 0 8.6 12 A3.4 3.4 0 1 0 15.4 12 Z"/></svg>
       </button>
+      <div class="lvl-badge" aria-label="Fahrerstufe"><b class="lvl-num">1</b><span class="lvl-text"><span class="lvl-label">Stufe</span><i class="lvl-bar"><b></b></i></span></div>
     </header>
 
     <div class="lobby-stage">
@@ -147,14 +142,10 @@
         </div>
       </section>
 
-      <!-- Schritt 3: Rennen einstellen, Fahrerfeld, Start -->
+      <!-- Lobby: links das Rennen, in der Mitte die Bühne mit allen Fahrern -->
       <section class="lstep lstep-start" data-step="3">
-        <div class="lstep-head">
-          <h2 class="lstep-title">Startaufstellung</h2>
-          <p id="bots-note" class="lstep-sub"></p>
-        </div>
         <div id="start-grid" class="start-grid">
-          <div class="start-col start-pick">
+          <aside class="start-col start-race" aria-label="Rennen">
             <h3 id="sum-track-head" class="eyebrow">Strecke</h3>
             <button id="sum-track" class="sum-track" type="button">
               <span class="sum-pic"><img id="sum-track-img" alt="" decoding="async" draggable="false"></span>
@@ -168,12 +159,6 @@
               <ol id="cup-table" class="cup-table"></ol>
               <button id="btn-cup-end" class="btn btn-quiet btn-small" type="button">Turnier beenden</button>
             </div>
-            <h3 class="eyebrow sum-char-head">Deine Figur</h3>
-            <button id="sum-char" class="sum-char" type="button"></button>
-          </div>
-
-          <div class="start-col start-race">
-            <h3 class="eyebrow">Rennen</h3>
             <div class="opt-list">
               <div class="opt">
                 <span class="opt-label">Modus</span>
@@ -216,16 +201,17 @@
                 </div>
               </div>
             </div>
-          </div>
-
-          <div class="start-col start-field">
-            <h3 class="eyebrow">Fahrerfeld</h3>
-            <ol id="lobby-players" class="player-list"></ol>
+            <p id="bots-note" class="opt-note"></p>
+            <button id="sum-char" class="sum-char" type="button" hidden></button>
             <div id="pair-hint" class="pair-hint" hidden>
               <i class="pair-dot" data-on="false"></i>
-              <p>Noch kein Handy gekoppelt. Ohne Handy lenkst du am Rechner mit Pfeiltasten oder WASD.</p>
+              <p>Kein Handy gekoppelt – am Rechner lenkst du mit Pfeiltasten oder WASD.</p>
               <button id="btn-pair-hint" class="btn btn-small" type="button">Koppeln</button>
             </div>
+          </aside>
+
+          <div class="start-col start-field stage">
+            <ol id="lobby-players" class="player-list stage-row"></ol>
           </div>
         </div>
       </section>
@@ -233,11 +219,13 @@
 
     <footer class="lobby-foot">
       <button id="btn-leave" class="btn btn-quiet" type="button">Lobby verlassen</button>
+      <button id="btn-step-back" class="btn btn-back" type="button" hidden>Zurück</button>
       <p id="lobby-hint" class="lobby-hint"></p>
-      <button id="btn-step-back" class="btn btn-back" type="button">Zurück</button>
-      <button id="btn-step-next" class="btn btn-primary btn-next" type="button">Weiter</button>
-      <button id="btn-ready" class="btn" type="button">Ich bin bereit</button>
-      <button id="btn-start" class="btn btn-primary" type="button">Rennen starten</button>
+      <div class="go">
+        <button id="btn-step-next" class="btn btn-primary btn-next" type="button">Zur Lobby</button>
+        <button id="btn-ready" class="btn btn-go" type="button">Ich bin bereit</button>
+        <button id="btn-start" class="btn btn-primary btn-go" type="button">Rennen starten</button>
+      </div>
     </footer>
 
     <!-- Zahnrad: Grafik und Ton, Diagnose -->
