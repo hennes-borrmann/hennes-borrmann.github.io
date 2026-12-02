@@ -66,6 +66,7 @@ import {
 import { CRAWLER_LEG_HALF, CRAWLER_LEG_HALF_WIDTH, CRAWLER_LEG_U, CRAWLER_LEG_W, CRAWLER_SLAB, planUntil, PULSE_AVALANCHE, PULSE_BUBBLE, PULSE_KICK, PULSE_ROD, FLOOD_FROM, floodPeak, gustStrength, gustWarning, planActive, portalOpen, pulseCycle, SIZE_WARN, sizeClass, raftAt, tideLevel, tidePhase, vehicleAt, vehicleSpeed, bandLineLat } from './mechanics';
 import { TAP_HELD, TRAMP_PUSH, TRAMP_PUSH_TO, TRAMP_TURN, trampCap, trampOut, trampOwn } from './mechanics';
 import { MOD_MOON, MOON_GRAVITY } from './mods';
+import { BLASE_INDEX, BLASE_RING_BIT, BLASE_STEER, blaseMeters } from './blasen';
 import { SURFACES } from './surface';
 import {
   EDGE_BAND,
@@ -1011,6 +1012,13 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
     b.itemPressed = false;
     return { steer: 0, buttons: BTN_GAS };
   }
+  // In der Seifenblase: Gas und Bremse wirken nicht, lenken verschiebt die Blase (blasen.ts).
+  if (s.blase > 0) {
+    b.stuck = 0;
+    b.drifting = 0;
+    b.itemPressed = false;
+    return { steer: blaseSteer(s, b, others), buttons: BTN_GAS };
+  }
   const vf = forwardSpeed(s);
   const v = Math.abs(vf);
   const air = (s.flags & FLAG_AIR) !== 0;
@@ -1751,7 +1759,10 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
   const tight = maxCurvatureAhead(brakeDist);
   // (Im hohen Gras der Almwiese wird nicht gedriftet: der Untergrund bremst das Kart dabei bis zum Stehen.)
   const slowGround = (SURFACES[t.surf[s.seg < t.total ? s.seg : 0]]?.speed ?? 1) < 0.8;
-  const mayDrift = !openAhead && !gapAhead && !close && !slowGround;
+  // (Auf der Seifenbahn des Seifenwerks auch nicht: Der Mini-Turbo am Ende schöbe das Kart in der nächsten Gegenkurve
+  // an die Bande – bremsen kann es dort kaum.)
+  const soap = SURFACES[t.surf[aheadSeg(0)]]?.id === 'soap' || SURFACES[t.surf[aheadSeg(30)]]?.id === 'soap';
+  const mayDrift = !openAhead && !gapAhead && !close && !slowGround && !soap;
   // Wer driftet, kommt enger herum als mit normaler Lenkung und darf schneller hinein.
   const cornering = tight > b.driftFrom && mayDrift ? A_LAT * DRIFT_TIGHT * 0.86 : A_LAT * (openAhead ? 0.8 : CORNER_SAFE[b.level]);
   const limit = pro
@@ -2056,6 +2067,38 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
 
 // Der Profi wird in Führung nicht langsamer (ein Mensch tut das auch nicht) und holt von hinten nur sanft auf.
 /** Tempo-Faktor, den die sehr leichte KI vor einem Sprung mindestens bekommt. */
+/**
+ * Seifenblase (Seifenwerk): Wohin lenkt die KI ihre Blase? Wer aufpasst, hält auf den nächsten Pustering zu (der Profi und
+ * der Autopilot auf jeden, die mittlere KI auf jeden zweiten, die leichte nicht); einer anderen Blase gleich daneben weicht
+ * sie aus. Sonst bleibt sie in ihrer Spur.
+ */
+function blaseSteer(s: KartState, b: BotBrain, others: KartState[]): number {
+  const t = TRACK;
+  const bl = t.blasen[s.blaseK & BLASE_INDEX];
+  if (!bl) return 0;
+  projectOnTrack(t, s.x, s.z, s.seg);
+  const lat = proj.lat;
+  const m = blaseMeters(t, bl, proj.seg, proj.along);
+  let want = lat;
+  for (let i = 0; i < bl.rings.length; i++) {
+    const r = bl.rings[i];
+    if (r.m < m || (s.blaseK & (BLASE_RING_BIT << i)) !== 0) continue;
+    const dare = b.auto || b.level >= AI_HARD || (b.level === AI_MEDIUM && i % 2 === 0);
+    // (Nur, wenn er noch erreichbar ist.)
+    if (dare && Math.abs(r.lat - lat) <= ((r.m - m) / bl.speed) * BLASE_STEER + 1) want = r.lat;
+    break;
+  }
+  for (const o of others) {
+    if (o.blase === 0 || (o.blaseK & BLASE_INDEX) !== (s.blaseK & BLASE_INDEX)) continue;
+    const dx = o.x - s.x;
+    const dz = o.z - s.z;
+    if (dx * dx + dz * dz > 36) continue;
+    const ol = dx * rightX(t, proj.seg) + dz * rightZ(t, proj.seg);
+    if (Math.abs(ol) < 4.2) want = lat - Math.sign(ol || 1) * 2;
+  }
+  return Math.round(Math.max(-1, Math.min(1, (want - lat) * 0.9)) * 127);
+}
+
 export const RUN_UP = 0.9;
 
 /**

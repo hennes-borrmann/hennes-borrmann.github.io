@@ -43,6 +43,7 @@ import {
   PULSE_KICK,
   PULSE_BLAST,
   PULSE_FLAME,
+  PULSE_FOAM,
   type CrawlerPlan,
   crawlerAt,
   crawlerSpeed,
@@ -84,8 +85,9 @@ import {
 } from './mechanics';
 import { SURFACE_INDEX, type SurfaceId } from './surface';
 import { TRACK_DEFS } from './tracks';
+import { buildBlase, type Blase, type BlaseDef } from './blasen';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'seife';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -282,6 +284,17 @@ export interface PathFeatures {
    * Ein Tor mit only ('small' | 'big') lässt an seiner Abzweigung nur Karts dieser Größe durch.
    */
   sizers?: { at: number; lat0: number; lat1: number; grow?: boolean }[];
+  /**
+   * Seifenblasen (Seifenwerk, blasen.ts): ein Düsenfeld bei at; wer darüberfährt, schwebt in einer Blase in time Sekunden
+   * die Strecke entlang bis to (dort platzt sie) – auch über eine Lücke hinweg. Lenken verschiebt die Blase quer; Pusteringe
+   * (rings) in der Bahn geben nach der Landung Schub.
+   */
+  blasen?: BlaseDef[];
+  /**
+   * Schaumberge (Seifenwerk, mechanics.ts: PULSE_FOAM): wachsen im Takt aus einem Bodengitter und fallen wieder zusammen.
+   * Kein Treffer – aber wer hineinfährt, steckt im weichen Schaum und wird stark gebremst.
+   */
+  foams?: { at: number; lat: number; period: number; phase: number }[];
 }
 
 /** Eine Abzweigung: verlässt die Hauptstrecke bei from und mündet bei to wieder ein. */
@@ -591,6 +604,8 @@ export interface Track {
   roofed: boolean;
   /** Größenringe (mechanics.ts). */
   sizers: Sizer[];
+  /** Seifenblasen (Seifenwerk, blasen.ts): die Blasenbahnen. */
+  blasen: Blase[];
   /** Je Abzweigung: 0 = für alle offen; −1 / +1 = nur für winzige bzw. riesige Karts (Größentor an der Mündung). */
   branchOnly: Int8Array;
   /**
@@ -1290,6 +1305,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     portals: [],
     roofed: false,
     sizers: [],
+    blasen: [],
     branchOnly: new Int8Array(def.branches?.length ?? 0),
     pontoons: [],
     swaying: false,
@@ -1387,6 +1403,8 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     for (const b of p.f.rods ?? []) pulse(PULSE_ROD, b);
     for (const b of p.f.kicks ?? []) pulse(PULSE_KICK, b);
     for (const b of p.f.blasts ?? []) pulse(PULSE_BLAST, b);
+    for (const b of p.f.foams ?? []) pulse(PULSE_FOAM, b);
+    for (const d of p.f.blasen ?? []) track.blasen.push(buildBlase(track, d, (u) => segAt(p, u), p.meters, p.closed));
     for (const b of p.f.flames ?? []) {
       pulse(PULSE_FLAME, b);
       if (b.radius !== undefined) track.pulses[track.pulses.length - 1].radius = b.radius;
@@ -1975,6 +1993,8 @@ const PULSE_KINDS = [
   { radius: 3.6, on: 24, warn: 150 },
   // Abgasstrahl: anderthalb Sekunden Feuer; zehn Sekunden vorher beginnt der Countdown
   { radius: 4.5, on: 96, warn: 600 },
+  // Schaumberg: steht gut zwei Sekunden; gut eine Sekunde vorher brodelt es im Bodengitter und der Schaum quillt
+  { radius: 2.7, on: 130, warn: 75 },
 ];
 /** Innenradius eines Schubrings (Meter). */
 const RING_RADIUS = 3.4;
