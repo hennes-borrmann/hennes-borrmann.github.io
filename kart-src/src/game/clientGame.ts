@@ -23,6 +23,7 @@ import {
   type SnapshotThing,
 } from '../net/protocol';
 import type { BotContext } from './ai';
+import { plannerHelper } from './plannerHelper';
 import { AutoPilot, autoPath, obstacles } from './planner';
 import { EntityInterp, lerpState } from './interp';
 import {
@@ -203,7 +204,7 @@ export class ClientGame implements GameView {
     // Autopilot: Lenkung, Gas, Bremse und Drift kommen aus der KI (auf diesem Gerät gerechnet, an den Host geht das Ergebnis
     // wie jede Eingabe); die Item-Taste bleibt beim Fahrer.
     if (this.predicted.auto > 0) {
-      this.autoPilot ??= new AutoPilot(this.localSlot);
+      this.autoPilot ??= new AutoPilot(this.localSlot, plannerHelper());
       if (this.predicted.auto >= this.predicted.autoLen) this.autoPilot.stop();
       const others: KartState[] = [];
       for (const r of this.remotes.values()) if (!r.info.finished) others.push(r.info.state);

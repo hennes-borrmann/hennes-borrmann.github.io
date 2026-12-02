@@ -32,6 +32,7 @@ import {
   CHARACTERS,
   EV_FALL,
   EV_WALL,
+  FLAG_AIR,
   HAZARD_RADIUS,
   KART_RADIUS,
   OIL_RADIUS,
@@ -213,12 +214,62 @@ interface Node {
   warm: boolean;
   /** Hat (bis hierher) ein Item bzw. eine Kiste eingesammelt – weitere Kisten zählen nicht mehr. */
   got: boolean;
+  /** Vorschlag der Hilfssuche (siehe acceptSuggestion), hier nachgerechnet. */
+  ext?: boolean;
 }
 
 /** Wie viel Suche ein Aufruf machen darf: Millisekunden (im Spiel) oder Zahl der simulierten Schritte (Tests – wiederholbar). */
 export interface PlanBudget {
   ms?: number;
   steps?: number;
+}
+
+/** So lange (Ticks) darf das Kart stehen, bevor es sich wie der Profi befreit – und so lange höchstens (siehe AutoPilot). */
+const STUCK_TICKS = 90;
+const RESCUE_TICKS = 240;
+
+/** Laufende Nummer der Pläne (über alle Planer hinweg – so passt ein alter Vorschlag nie zu einem neuen Plan). */
+let epochs = 0;
+
+/** Vorausgeschätzte Spur eines anderen Karts (siehe observe). */
+interface Lane {
+  seg: number;
+  lat: number;
+  vl: number;
+  v: number;
+  y: number;
+}
+
+/**
+ * Hilfssuche (Web Worker, plannerWorker.ts): Sie spiegelt den Planer – bekommt jeden Neustart, jede Beobachtung und jeden
+ * festgelegten Schritt mitgeteilt –, sucht mit der vollen Rechenzeit eines eigenen Prozessorkerns weiter und schlägt ihren
+ * besten Verlauf vor. Der Planer rechnet den Vorschlag selbst nach (dieselbe Physik, dieselben Eingaben, also genau
+ * dasselbe Ergebnis) und nimmt ihn in seine Suche auf; ist er besser, wird er gefahren. Fehlt die Hilfe, ändert sich nichts.
+ */
+export type HelpMsg =
+  | {
+      type: 'start';
+      epoch: number;
+      track: number;
+      slot: number;
+      s: KartState;
+      time: number;
+      hostTick: number;
+      ticks: number;
+      speed: number;
+      calcTicks: number;
+      carry: number[] | null;
+    }
+  | { type: 'observe'; lanes: Lane[]; lanesAt: number; obs: Obstacle[]; obsAt: number; boxAvail: number }
+  | { type: 'commit'; depth: number; act: number }
+  | { type: 'stop' };
+
+/** Vorschlag der Hilfssuche: ab der festgelegten Stufe from die Steuerungen je Stufe; epoch = zu welchem Plan. */
+export interface HelpSuggestion {
+  epoch: number;
+  from: number;
+  acts: number[];
+  score: number;
 }
 
 export class AutoPlanner {
@@ -244,7 +295,7 @@ export class AutoPlanner {
   /** Was der Plan für jetzt erwartet (jeden Tick mitgerechnet, mit genau den Eingaben, die gefahren werden). */
   private readonly expect = newState();
   /** Die anderen Karts zuletzt (Spur, Tempo, wann gesehen) und ihre vorausgeschätzten Orte je Planticks. */
-  private lanes: { seg: number; lat: number; vl: number; v: number; y: number }[] = [];
+  private lanes: Lane[] = [];
   private lanesAt = 0;
   private readonly othersCache = new Map<number, KartState[]>();
   /** Ölflecken, Rollreifen, Brummkreisel (wann gesehen). */
@@ -261,10 +312,19 @@ export class AutoPlanner {
    */
   private refining: Node | null = null;
   private refineBy = 0;
+  /**
+   * Hilfssuche: Nachrichten an sie (null = keine Hilfe angebunden); Nummer des laufenden Plans; als Hilfssuche selbst: so
+   * viele Suchaufrufe zählen wie ein Tick (für die Suchbreite), und bis zu welcher Stufe zuletzt vorgeschlagen wurde.
+   */
+  out: HelpMsg[] | null = null;
+  private epoch = 0;
+  callsPerTick = 1;
+  private suggestedAt = -1;
+  private suggestedScore = -Infinity;
   private readonly env: StepEnv = { canDrive: true, speedFactor: 1, time: 0 };
   private readonly brainTpl: BotBrain;
   /** Für Tests und Anzeige: so oft wurde (neu) geplant, so viele Schritte simuliert, Stand der Suche. */
-  readonly stats = { plans: 0, restarts: 0, steps: 0, depth: 0, done: false, best: 0 };
+  readonly stats = { plans: 0, restarts: 0, steps: 0, depth: 0, done: false, best: 0, helped: 0, helpedBest: 0 };
 
   constructor(readonly slot: number) {
     this.brainTpl = newAutoBrain(slot);
@@ -275,6 +335,10 @@ export class AutoPlanner {
    * Tempo-Faktor speed; die ersten calcTicks fährt der Profi (Rechenphase – mindestens LEAD Schritte).
    */
   start(s: KartState, time: number, hostTick: number, ticks: number, speed: number, calcTicks: number): void {
+    this.epoch = ++epochs;
+    this.out?.push({ type: 'start', epoch: this.epoch, track: TRACK.index, slot: this.slot, s: copyState(newState(), s), time, hostTick, ticks, speed, calcTicks, carry: this.carry });
+    this.suggestedAt = -1;
+    this.suggestedScore = -Infinity;
     this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, falls: 0, warm: this.carry !== null, got: s.item !== 0 || s.roulette > 0, mid: [s.x, s.y, s.z, s.seg] };
     this.warmActs = this.carry;
     this.carry = null;
@@ -313,6 +377,7 @@ export class AutoPlanner {
   }
 
   stop(): void {
+    if (this.root) this.out?.push({ type: 'stop' });
     this.root = null;
     this.carry = null;
     this.refining = null;
@@ -336,6 +401,103 @@ export class AutoPlanner {
     this.othersCache.clear();
     this.obs = things.slice();
     this.obsAt = this.tick;
+    this.out?.push({ type: 'observe', lanes: this.lanes.map((l) => ({ ...l })), lanesAt: this.lanesAt, obs: this.obs.map((o) => ({ ...o })), obsAt: this.obsAt, boxAvail: this.boxAvail });
+  }
+
+  // --- Hilfssuche ---------------------------------------------------------------------------------------------------
+
+  /** Als Hilfssuche: eine Nachricht des Planers nachvollziehen. */
+  help(m: HelpMsg): void {
+    if (m.type === 'start') {
+      this.carry = m.carry;
+      this.start(m.s, m.time, m.hostTick, m.ticks, m.speed, m.calcTicks);
+      this.epoch = m.epoch;
+    } else if (m.type === 'observe') {
+      this.lanes = m.lanes;
+      this.lanesAt = m.lanesAt;
+      this.obs = m.obs;
+      this.obsAt = m.obsAt;
+      this.boxAvail = m.boxAvail;
+      this.othersCache.clear();
+    } else if (m.type === 'commit') this.commitExternal(m.depth, m.act);
+    else this.stop();
+  }
+
+  /** Als Hilfssuche: Der Planer hat für Stufe depth die Steuerung act festgelegt – dem folgen, die Suche dahinter behalten. */
+  private commitExternal(depth: number, act: number): void {
+    if (!this.root || this.fixed[depth] || !this.fixed[depth - 1]) return;
+    const parent = this.fixed[depth - 1];
+    this.tick = (depth - 1) * MACRO;
+    let n: Node | null = null;
+    for (const list of [this.frontier, this.next]) {
+      for (const x of list) {
+        let p: Node | null = x;
+        while (p && p.depth > depth) p = p.parent;
+        if (p && p.parent === parent && p.act === act) {
+          n = p;
+          break;
+        }
+      }
+      if (n) break;
+    }
+    if (n) {
+      this.fixed[depth] = n;
+      this.prune(n);
+    } else {
+      n = this.expand(parent, act);
+      this.fixed[depth] = n;
+      this.frontier = [n];
+      this.next = [];
+      this.cursor = 0;
+    }
+  }
+
+  /** Als Hilfssuche: weitersuchen (budget) und, wenn sich etwas getan hat, den besten Verlauf vorschlagen. */
+  think(budget: PlanBudget): HelpSuggestion | null {
+    if (!this.root) return null;
+    this.search(budget);
+    const best = this.bestLeaf();
+    if (!best) return null;
+    if (best.depth <= this.suggestedAt && best.score <= this.suggestedScore) return null;
+    this.suggestedAt = best.depth;
+    this.suggestedScore = best.score;
+    const from = this.fixed.length - 1;
+    const acts: number[] = [];
+    for (let n: Node | null = best; n && n.depth > from; n = n.parent) acts.push(n.act);
+    acts.reverse();
+    return { epoch: this.epoch, from, acts, score: best.score };
+  }
+
+  /**
+   * Vorschlag der Hilfssuche aufnehmen: vom festgelegten Teil aus nachrechnen und – reicht er bis zur Tiefe der eigenen
+   * Suche – als Verlauf in sie einreihen (geschützt). Passt er nicht mehr (anderer Plan, anders festgelegt), verfällt er.
+   */
+  acceptSuggestion(sug: HelpSuggestion): void {
+    if (!this.root || sug.epoch !== this.epoch || this.frontier.length === 0 || !this.fixed[sug.from]) return;
+    const fd = this.frontier[0].depth;
+    const m = this.fixed.length - 1;
+    let n: Node = this.fixed[sug.from];
+    for (let i = 0; i < sug.acts.length && n.depth < fd; i++) {
+      const d = sug.from + 1 + i;
+      if (d <= m) {
+        if (this.fixed[d].act !== sug.acts[i]) return;
+        n = this.fixed[d];
+      } else {
+        n = this.expand(n, sug.acts[i]);
+        n.ext = true;
+      }
+    }
+    // (Reicht er nicht ganz so weit, mit dem Profi auffüllen.)
+    while (n.depth < fd && fd - n.depth <= 3) {
+      n = this.expand(n, PROFI);
+      n.ext = true;
+    }
+    if (n.depth === fd && n.ext) {
+      this.frontier.push(n);
+      this.stats.helped++;
+      const best = this.bestLeaf();
+      if (best === n) this.stats.helpedBest++;
+    }
   }
 
   /**
@@ -377,12 +539,14 @@ export class AutoPlanner {
         while (n.depth > j + 1) n = n.parent!;
         this.fixed[j + 1] = n;
         this.prune(n);
+        this.out?.push({ type: 'commit', depth: j + 1, act: n.act });
       } else {
         // Die Suche liegt zurück (oder hat sich verrannt): einen Schritt wie der Profi (bzw. der alte Plan), dahinter von
         // vorn suchen.
         if (lost) this.stats.restarts++;
         const n = this.expand(this.fixed[j], lost ? PROFI : this.warmAct(this.fixed[j]));
         this.fixed[j + 1] = n;
+        this.out?.push({ type: 'commit', depth: j + 1, act: n.act });
         this.frontier = [n];
         this.next = [];
         this.cursor = 0;
@@ -405,7 +569,9 @@ export class AutoPlanner {
       // Beim Nachbessern fährt er den fertigen Plan weiter (in der neuen Suche nachgerechnet). Ist die neue Suche noch
       // nicht bis hierher gekommen, gilt der fertige Plan wieder allein.
       const fd = this.frontier.length > 0 ? this.frontier[0].depth : 0;
-      if (fd > j + 1) for (const n of this.frontier) if (n.warm) return n;
+      // (Nur, solange der nachgerechnete Plan nicht stürzt – nachgerechnet kann er anders ausgehen, wenn sich die
+      // Vorhersage der anderen Karts inzwischen geändert hat; dann gilt der fertige Plan, wie er gerechnet war.)
+      if (fd > j + 1) for (const n of this.frontier) if (n.warm && n.falls <= this.fixed[j].falls) return n;
       this.frontier = [this.refining];
       this.next = [];
       this.cursor = 0;
@@ -503,12 +669,13 @@ export class AutoPlanner {
     const j = Math.floor(this.tick / MACRO);
     const fd = this.frontier[0].depth;
     const missing = Math.max(1, this.maxDepth() - fd);
+    const rate = this.rate * this.callsPerTick;
     let beam: number;
-    if (j + 1 <= this.calcEnd && fd < this.maxDepth()) beam = (this.rate * Math.max(MACRO, this.calcEnd * MACRO - this.tick)) / (missing * NODE_COST);
-    else if (this.refining) beam = (this.rate * Math.max(MACRO, this.refineBy - this.tick)) / (missing * NODE_COST);
-    else if (fd < j + 1 + LOOK) beam = PLAN.min;
-    else beam = (this.rate * MACRO * 0.85) / (NODE_COST * (1 + Math.min(1, (missing - 1) / CATCH_UP)));
-    this.beam = Math.max(PLAN.min, Math.min(PLAN.max, Math.floor(beam)));
+    if (j + 1 <= this.calcEnd && fd < this.maxDepth()) beam = (rate * Math.max(MACRO, this.calcEnd * MACRO - this.tick)) / (missing * NODE_COST);
+    else if (this.refining) beam = (rate * Math.max(MACRO, this.refineBy - this.tick)) / (missing * NODE_COST);
+    else if (fd < j + 1 + LOOK) beam = PLAN.min * Math.max(1, Math.min(4, this.callsPerTick));
+    else beam = (rate * MACRO * 0.85) / (NODE_COST * (1 + Math.min(1, (missing - 1) / CATCH_UP)));
+    this.beam = Math.max(PLAN.min, Math.min(PLAN.max * Math.max(1, this.callsPerTick), Math.floor(beam)));
   }
 
   /**
@@ -521,7 +688,7 @@ export class AutoPlanner {
     const j = Math.floor(this.tick / MACRO);
     const leaf = this.bestLeaf();
     const endD = Math.ceil(this.end / MACRO);
-    if (this.refining || !leaf || leaf.depth < maxDepth || maxDepth < endD || j + 1 <= this.calc || !this.fixed[j + 1]) return false;
+    if (this.out || this.refining || !leaf || leaf.depth < maxDepth || maxDepth < endD || j + 1 <= this.calc || !this.fixed[j + 1]) return false;
     const ahead = Math.ceil((endD - j - 1) * REFINE);
     if (ahead < 3 || endD - (j + 1 + ahead) < 4) return false;
     let root: Node = leaf;
@@ -894,6 +1061,7 @@ function select(list: Node[], fixedDepth: number, beam: number): Node[] {
   let pure: Node | null = null;
   let early: Node | null = null;
   let warm: Node | null = null;
+  let ext: Node | null = null;
   // (Je Abzweigung der beste Verlauf darauf: Eine Abkürzung zahlt sich oft erst nach ein paar Sekunden aus – bei schmaler
   // Suche fiele sie sonst heraus, bevor sich das zeigt.)
   const branches: Node[] = [];
@@ -902,10 +1070,11 @@ function select(list: Node[], fixedDepth: number, beam: number): Node[] {
     if (!pure && n.profiFrom <= fixedDepth) pure = n;
     if (!early || n.profiFrom < early.profiFrom) early = n;
     if (!warm && n.warm) warm = n;
+    if (!ext && n.ext) ext = n;
     const b = n.s.seg < t.total ? t.branchOf[n.s.seg] : -1;
     if (b >= 0 && n.falls <= list[0].falls && !branches.some((x) => t.branchOf[x.s.seg] === b)) branches.push(n);
   }
-  for (const n of [pure, early, warm, ...branches]) {
+  for (const n of [pure, early, warm, ext, ...branches]) {
     if (!n || out.includes(n)) continue;
     out.push(n);
     seen.add(key(n));
@@ -925,16 +1094,55 @@ function select(list: Node[], fixedDepth: number, beam: number): Node[] {
  * auf welchem Gerät rechnet: der Bildschirm des Fahrers für sich selbst (die Eingaben gehen wie sonst an den Host), der
  * Host für seinen eigenen Fahrer und für die KI.
  */
+/** Anbindung einer Hilfssuche (siehe HelpMsg): Nachrichten hin, Vorschläge zurück (null = gerade keiner). */
+export interface PlanHelper {
+  post(m: HelpMsg): void;
+  poll(): HelpSuggestion | null;
+}
+
+/** Hilfssuche im selben Programm, Schritt für Schritt (für Tests und Messläufe – im Spiel läuft sie im Web Worker). */
+export class SyncHelper implements PlanHelper {
+  readonly planner: AutoPlanner;
+
+  constructor(
+    slot: number,
+    private readonly budget: PlanBudget,
+  ) {
+    this.planner = new AutoPlanner(slot);
+  }
+
+  post(m: HelpMsg): void {
+    this.planner.help(m);
+  }
+
+  poll(): HelpSuggestion | null {
+    return this.planner.think(this.budget);
+  }
+}
+
 export class AutoPilot {
   readonly planner: AutoPlanner;
 
-  constructor(slot: number) {
+  constructor(
+    slot: number,
+    private readonly helper: PlanHelper | null = null,
+  ) {
     this.planner = new AutoPlanner(slot);
+    if (helper) this.planner.out = [];
   }
 
   /** Neu beginnen (frisch eingeschaltet). */
   stop(): void {
     this.planner.stop();
+    this.flush();
+  }
+
+  /** Nachrichten an die Hilfssuche abschicken. */
+  private flush(): void {
+    const out = this.planner.out;
+    if (!out || !this.helper || out.length === 0) return;
+    for (const m of out) this.helper.post(m);
+    out.length = 0;
   }
 
   /**
@@ -954,9 +1162,28 @@ export class AutoPilot {
   ): Cmd {
     const p = this.planner;
     if (!racing || s.auto <= 0) {
-      p.stop();
+      this.stop();
       return { steer: 0, buttons: own.buttons & BTN_ITEM };
     }
+    // Festgefahren (steht seit STUCK_TICKS, ohne Dreher, nicht in der Luft)? Dann befreit sich das Kart wie der Profi
+    // (zurücksetzen, neu anfahren) – erst danach wird wieder geplant. (Die Suche fände das Zurücksetzen kaum: Es kostet erst
+    // eine Weile, bevor es sich lohnt. Und weil der Plan das Stehen genau vorhersagt, gäbe es auch keinen Neustart.)
+    const still = Math.hypot(s.vx, s.vz) < 1.5 && s.spin === 0 && s.respawn === 0 && (s.flags & FLAG_AIR) === 0;
+    this.still = still ? this.still + 1 : 0;
+    if (this.rescue === 0 && this.still >= STUCK_TICKS) {
+      this.rescue = RESCUE_TICKS;
+      this.rescueBrain = newAutoBrain(p.slot);
+      this.stop();
+    }
+    if (this.rescue > 0) {
+      this.rescue--;
+      const c = botCmd(s, this.rescueBrain!, others as KartState[], true, ctx);
+      // (Fährt es wieder, gleich zurück zum Plan.)
+      if (this.rescue < RESCUE_TICKS - 60 && forwardSpeed(s) > 8) this.rescue = 0;
+      return { steer: c.steer, buttons: (c.buttons & (BTN_GAS | BTN_BRAKE | BTN_DRIFT)) | (own.buttons & BTN_ITEM) };
+    }
+    // Vorschläge der Hilfssuche aufnehmen – vor dem Festlegen, damit sie schon zählen.
+    if (this.helper) for (let sug = this.helper.poll(), k = 0; sug && k < 4; sug = this.helper.poll(), k++) p.acceptSuggestion(sug);
     const fresh = (calc: number): void => {
       p.start(s, ctx.time, ctx.tick, s.auto, speed, calc);
       p.observe(others, things, boxes);
@@ -973,10 +1200,15 @@ export class AutoPilot {
       fresh(autoCalcLeft(s));
       c = p.cmd(s, budget)!;
     }
+    this.flush();
     return { steer: c.steer, buttons: (c.buttons & ~BTN_ITEM) | (own.buttons & BTN_ITEM) };
   }
 
   private seen = 0;
+  /** Festgefahren: so viele Ticks steht das Kart schon; so lange befreit es sich noch wie der Profi (mit diesem Gehirn). */
+  private still = 0;
+  private rescue = 0;
+  private rescueBrain: BotBrain | null = null;
 
   /** Die geplante Bahn ab jetzt. */
   path(out: number[]): number[] {

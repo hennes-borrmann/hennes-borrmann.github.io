@@ -23,6 +23,7 @@ import {
   type SnapshotThing,
 } from '../net/protocol';
 import { AI_MEDIUM, botCmd, botSpeed, newBrain, rubberBand, type BotBrain, type BotContext } from './ai';
+import { plannerHelper } from './plannerHelper';
 import { AutoPilot, autoPath, obstacles } from './planner';
 import { SIZE_MASS, sizeClass, sizeScale } from './mechanics';
 import { EntityInterp, lerpState } from './interp';
@@ -1378,9 +1379,17 @@ export class HostGame implements GameView {
 
   /** Rechenzeit des Autopiloten für den eigenen Fahrer (ms je Tick; für Messläufe änderbar). */
   autoBudgetMs = AUTO_BUDGET_MS;
+  /** Für wiederholbare Messläufe: statt Millisekunden so viele Suchschritte je Tick, für alle Autopiloten (null = ms). */
+  autoBudgetSteps: number | null = null;
 
   /** Name des Fahrers auf einem Platz (setzt die App aus der Lobby; ohne: keiner). */
   nameOf: (slot: number) => string = () => '';
+
+  /** Für Tests und Konsole: Stand des Autopiloten des eigenen Fahrers (null = keiner). */
+  autoStats(): Record<string, number | boolean> | null {
+    const k = this.karts.get(this.localSlot);
+    return k?.autoPilot ? { ...k.autoPilot.planner.stats } : null;
+  }
 
   autoPath(out: number[]): number[] {
     const k = this.karts.get(this.localSlot);
@@ -1392,14 +1401,16 @@ export class HostGame implements GameView {
    * Tempo-Faktor, mit dem das Kart gleich gerechnet wird (this.env.speedFactor); budgetMs = Rechenzeit für die Suche.
    */
   private autoInput(k: HostKart, own: Cmd, canDrive: boolean, raceTime: number, budgetMs: number): Cmd {
-    k.autoPilot ??= new AutoPilot(k.slot);
+    // (Der eigene Fahrer bekommt die Hilfssuche im Web Worker dazu – die KI rechnet ohne.)
+    k.autoPilot ??= new AutoPilot(k.slot, k.local ? plannerHelper() : null);
     // (Frisch eingeschaltet steht der Zähler noch auf AUTO_TICKS: neu planen, ohne Reste vom letzten Mal.)
     if (k.state.auto >= k.state.autoLen) k.autoPilot.stop();
     const others: KartState[] = [];
     for (const o of this.karts.values()) if (o !== k && !o.finished) others.push(o.state);
     const ctx: BotContext = { tick: this.tick, time: raceTime, place: k.place, smoke: false, boxes: this.boxTimers };
     const speed = this.env.speedFactor;
-    const cmd = k.autoPilot.cmd(k.state, others, canDrive, ctx, own, speed, { ms: budgetMs }, obstacles(this.thingList), this.boxMask());
+    const budget = this.autoBudgetSteps !== null ? { steps: this.autoBudgetSteps } : { ms: budgetMs };
+    const cmd = k.autoPilot.cmd(k.state, others, canDrive, ctx, own, speed, budget, obstacles(this.thingList), this.boxMask());
     this.env.canDrive = canDrive;
     this.env.time = raceTime;
     this.env.speedFactor = speed;
