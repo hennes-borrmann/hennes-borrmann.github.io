@@ -95,6 +95,44 @@ export interface Theme {
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
+  // Zirkuskuppel: Nacht über dem Zirkusplatz – tiefes Blauviolett mit Sternen, warmes Licht aus Lichterketten und dem Zelt.
+  // Im Zelt ist es dunkel (das Zelttuch nimmt den Himmel weg, render/life/zirkus.ts), Scheinwerfer und Manege leuchten;
+  // Farben: Zeltrot und Cremeweiß, Gold, Sägespäne, dunkles Holz.
+  zirkus: {
+    sky: [0x0b0a24, 0x24164a, 0x5a2a5e],
+    fog: 0x1c1430,
+    fogNear: 90,
+    fogFar: 520,
+    sunDir: [0.3, 0.8, -0.45],
+    sunColor: 0xffe2b8,
+    sunIntensity: 1.55,
+    hemiSky: 0xb89cff,
+    hemiGround: 0xff9a5a,
+    hemiIntensity: 1.45,
+    disc: 0xfff4d8,
+    discSize: 22,
+    clouds: 0x2a2250,
+    cloudShade: 0x140f2e,
+    stars: true,
+    road: 0x4a3f52,
+    roadAlt: 0x51465a,
+    line: 0xffd36b,
+    kerbA: 0xd8282f,
+    kerbB: 0xf4ead2,
+    shoulder: 0xb08a5a,
+    wallA: 0xd8282f,
+    wallB: 0xf4ead2,
+    wallCap: 0x2a1c22,
+    deck: 0x8a5a3a,
+    deckDark: 0x5a3a26,
+    pillar: 0x6a5a4a,
+    ground: [0x3a3046, 0x40354c, 0x2c2436, 0x4a3e52],
+    liquidY: null,
+    liquid: [0, 0, 0],
+    liquidGlow: false,
+    farY: 0,
+    rough: 0,
+  },
   // Startrampe: ein Raketenstartplatz an der Küste an einem klaren Nachmittag mit dramatischem Himmel – tiefes Blau oben,
   // ein warmer, heller Horizont über dem Meer, große Haufenwolken mit kräftigem Schatten. Weißer Beton, Stahlgrau und das
   // Signalorange der Startanlagen; Dünen aus hellem Sand mit Strandhafer.

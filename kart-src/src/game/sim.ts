@@ -111,6 +111,9 @@ import {
   metroFront,
   SPRING_HOP,
   SPRING_MEMORY,
+  SHOT_MEMORY,
+  cannonAim,
+  cannonLift,
   SPRING_PERFECT,
   SPRING_WALL,
   TAP_HELD,
@@ -435,6 +438,11 @@ export interface KartState {
   springChain: number;
   /** Trampolin, Timing: der Drift-Druck – TAP_HELD, darunter der Zustand des Versuchs (mechanics.ts: TAP_WINDOW, TAP_SPENT). */
   tap: number;
+  /**
+   * Zirkuskanone: Ticks seit dem Schuss (1 = in diesem Schritt; zählt bis SHOT_MEMORY, dann 0 = keiner in letzter Zeit) – so
+   * erkennen Bild und Ton den Knall am Zustand, auch wenn sie einen Schritt verpasst haben.
+   */
+  shot: number;
 }
 
 // --- Ereignisse eines Schritts (Rückgabewert von stepKart) -------------------
@@ -812,6 +820,7 @@ export function newState(): KartState {
     springKind: 0,
     springChain: 0,
     tap: 0,
+    shot: 0,
   };
 }
 
@@ -863,6 +872,7 @@ export function copyState(dst: KartState, src: KartState): KartState {
   dst.springKind = src.springKind;
   dst.springChain = src.springChain;
   dst.tap = src.tap;
+  dst.shot = src.shot;
   return dst;
 }
 
@@ -1621,6 +1631,8 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     s.spring = 0;
     s.springKind = 0;
   }
+  // Zirkuskanone: Zeit seit dem Schuss.
+  if (s.shot > 0 && ++s.shot > SHOT_MEMORY) s.shot = 0;
   stepTap(s, (cmd.buttons & BTN_DRIFT) !== 0);
 
   // --- Zeitgeber ---
@@ -2530,6 +2542,32 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
   }
 
+  // --- Zirkuskanone: wer am Boden in den Ladetrichter fährt, fliegt sofort aus der Mündung ---
+  // (Auf das Ziel, auf das das Rohr in diesem Tick zeigt – mechanics.ts „Zirkuskanone“.)
+  if (t.cannon && env.canDrive && vf > 2 && (!air || (g > NO_GROUND / 2 && s.y - g < 0.6))) {
+    const c = t.cannon;
+    const d = segDelta(t, s.seg, c.seg);
+    if (d > 0 && d <= c.load && t.branchOf[s.seg] < 0 && Math.abs(lat) <= t.wh[s.seg] + 0.5) {
+      const a = c.aims[cannonAim(c, env.time)];
+      s.x = c.x;
+      s.y = c.y;
+      s.z = c.z;
+      s.seg = c.seg;
+      s.vx = a.vx;
+      s.vz = a.vz;
+      s.vy = cannonLift(a, GRAVITY * grav);
+      // (Die Nase zeigt längs der Strecke: Wer seitlich ins Netz geschossen wird, federt von dort geradeaus weiter.)
+      s.heading = trackHeading(t, c.seg);
+      s.driftDir = 0;
+      s.driftCharge = 0;
+      s.robot = 0;
+      s.springChain = 0;
+      s.shot = 1;
+      flags |= FLAG_AIR;
+      ev |= EV_TAKEOFF;
+    }
+  }
+
   // --- Sprungplatten ---
   // Auch wer knapp über der Platte schwebt (nach einem Hüpfer, bei geringer Schwerkraft dauert das), wird erfasst –
   // sonst flöge er ohne Schwung in die Lücke dahinter.
@@ -2630,6 +2668,11 @@ function springDone(s: KartState, push: number, perfect: boolean, wall: boolean,
     const dz = h > 1 ? s.vz / h : Math.cos(s.heading);
     s.vx += dx * (want - h);
     s.vz += dz * (want - h);
+  } else if (want < h - 1e-6 && h > 1e-6) {
+    // Ein weiches Tuch (push < 0, Fangnetz): Es fängt einen Teil des Schwungs ab.
+    const f = Math.max(0, want) / h;
+    s.vx *= f;
+    s.vz *= f;
   }
   if (perfect) s.boost = Math.max(s.boost, TRAMP_BOOST);
   s.spring = 1;

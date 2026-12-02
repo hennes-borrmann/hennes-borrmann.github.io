@@ -6,7 +6,7 @@
 import { type Cmd, type KartState } from '../game/sim';
 
 /** Wird bei jeder inkompatiblen Änderung erhöht; steckt auch in den Peer-Kennungen. */
-export const PROTOCOL_VERSION = 34;
+export const PROTOCOL_VERSION = 35;
 const ID_PREFIX = `hbkart${PROTOCOL_VERSION}`;
 
 export const roomPeerId = (code: string): string => `${ID_PREFIX}-r-${code}`;
@@ -314,7 +314,7 @@ export const THING_TOP = 3;
 export const THING_SMOKE = 4;
 export const THING_DRILL = 5;
 
-const STATE_SIZE = 88;
+const STATE_SIZE = 89;
 const SNAP_HEADER = 22;
 const SNAP_KART_SIZE = 9 + STATE_SIZE + 7;
 const SNAP_THING_SIZE = 29;
@@ -423,6 +423,8 @@ function writeState(v: DataView, o: number, s: KartState): void {
   v.setUint8(o + 85, s.springKind);
   v.setUint8(o + 86, s.springChain);
   v.setUint8(o + 87, s.tap);
+  // Zirkuskanone: Zeit seit dem Schuss (0 … 255)
+  v.setUint8(o + 88, s.shot);
 }
 
 function readState(v: DataView, o: number): KartState {
@@ -476,6 +478,7 @@ function readState(v: DataView, o: number): KartState {
     springKind: v.getUint8(o + 85),
     springChain: v.getUint8(o + 86),
     tap: v.getUint8(o + 87),
+    shot: v.getUint8(o + 88),
   };
 }
 
