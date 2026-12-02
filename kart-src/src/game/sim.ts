@@ -129,7 +129,7 @@ import {
   FOAM_DRAG,
   PULSE_FOAM,
 } from './mechanics';
-import { BLASE_INDEX, BLASE_MARGIN, BLASE_RING_BIT, BLASE_RING_BOOST, BLASE_RING_HALF, BLASE_RISE, BLASE_STEER, blaseField, blaseHeight, blaseMeters, blaseRings } from './blasen';
+import { BLASE_INDEX, BLASE_MARGIN, BLASE_RING_BIT, BLASE_RING_HALF, BLASE_RING_PUSH, BLASE_RISE, BLASE_STEER, blaseField, blaseHeight, blaseMeters, blaseRings } from './blasen';
 import {
   BOUNCE_BACK,
   BOUNCE_UP,
@@ -2658,8 +2658,9 @@ function stepBlase(s: KartState, cmd: Cmd, env: StepEnv, spinning: boolean, item
   const x0 = s.x;
   const z0 = s.z;
   const y0 = s.y;
-  s.x += t.tx[seg0] * b.speed * DT;
-  s.z += t.tz[seg0] * b.speed * DT;
+  const speed = b.speed * (1 + BLASE_RING_PUSH * blaseRings(s.blaseK));
+  s.x += t.tx[seg0] * speed * DT;
+  s.z += t.tz[seg0] * speed * DT;
   projectOnTrack(t, s.x, s.z, seg0);
   const seg = proj.seg;
   s.x += rightX(t, seg) * (lat - proj.lat);
@@ -2677,7 +2678,7 @@ function stepBlase(s: KartState, cmd: Cmd, env: StepEnv, spinning: boolean, item
   // Pusteringe: Wer beim Durchgang nah genug an der Mitte ist, hat ihn.
   for (let i = 0; i < b.rings.length; i++) {
     const r = b.rings[i];
-    if (m < r.m || m - b.speed * DT >= r.m) continue;
+    if (m < r.m || m - speed * DT >= r.m) continue;
     if (Math.abs(lat - r.lat) <= BLASE_RING_HALF && Math.abs(s.y + 0.6 - r.y) <= BLASE_RING_HALF + 0.6) s.blaseK |= BLASE_RING_BIT << i;
   }
   s.driftDir = 0;
@@ -2685,10 +2686,8 @@ function stepBlase(s: KartState, cmd: Cmd, env: StepEnv, spinning: boolean, item
   s.draft = 0;
   s.springChain = 0;
   s.flags = FLAG_AIR | (itemBtn ? FLAG_ITEM_HELD : 0);
-  // Landung: Die Blase platzt, das Kart setzt mit ihrem Tempo auf – mit dem Schub der Ringe.
+  // Landung: Die Blase platzt, das Kart setzt mit ihrem Tempo auf (mit den Ringen schneller).
   if (m >= b.meters) {
-    const rings = blaseRings(s.blaseK);
-    if (rings > 0) s.boost = Math.max(s.boost, rings * BLASE_RING_BOOST);
     s.blase = 0;
     s.blaseK &= BLASE_INDEX;
     s.vy = 0;

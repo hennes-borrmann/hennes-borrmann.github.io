@@ -5,14 +5,16 @@
 //   1. Siedehof: Startgerade nach Osten zwischen den Kesseln, weite Kurve nach Norden.
 //   2. Schaumgasse: In drei Reihen quellen Schaumberge aus Bodengittern, reihum (mechanics.ts PULSE_FOAM) – eine Spur ist
 //      immer frei. Rechts vor der mittleren Reihe liegt ein schmaler Schwamm: Mit Timing fliegt man über den Schaumberg.
-//   3. Großer Siedekessel (Gabelung 1): außen herum auf der breiten Straße – oder links auf dem Kesselsteg, einem schmalen
-//      Gitterrost am Kesselrand ohne Geländer zur Kesselseite (wer hineinfällt, wird neu aufgesetzt).
+//   3. Großer Siedekessel (Gabelung 1): außen herum auf der breiten Straße mit einer Kistenreihe – oder links auf den
+//      Kesselsteg, einen schmalen Gitterrost am Kesselrand ohne Geländer zur Kesselseite, mit zwei Boost-Feldern (wer
+//      hineinfällt, wird neu aufgesetzt). Beide Wege sind etwa gleich schnell: Items gegen Schub und Risiko.
 //   4. Ecke nach Westen: an ihrer Außenbande hängt ein Schwamm, der zurückfedert.
 //   5. Blasenaufzug: Ein Düsenfeld über die ganze Breite – jede und jeder wird von einer Seifenblase eingeschlossen und
-//      schwebt über das Laugenbecken zehn Meter hinauf auf die Galerie (blasen.ts). Zwei Pusteringe hängen in der Bahn.
+//      schwebt über das Laugenbecken zehn Meter hinauf auf die Galerie (blasen.ts). Lenken verschiebt die Blase: Wer durch
+//      die zwei Pusteringe in der Bahn lenkt, wird schneller voran geblasen.
 //   6. Trockenregal-Galerie: über die Lücke zwischen zwei Regaltürmen auf einer Kette aus vier Schwamm-Inseln.
-//   7. Seifenbahn: eine geschwungene Rinne mit hohen Rändern und glattem Seifenfilm (Untergrund soap), sechs Steilkurven,
-//      15 m hinunter – kaum Halt, aber bergab schießt es los.
+//   7. Seifenbahn: eine geschwungene Rinne mit hohen Rändern und glattem Seifenfilm (Untergrund soap), fünf Steilkurven,
+//      14 m hinunter – kaum Halt, aber bergab schießt es los.
 //   8. Abfluss-Strudel: eine runde Wanne, deren Wasser spiralig zum Abfluss in der Mitte strömt (Bänder: längs mit, quer
 //      nach innen; innen stärker). Außen herum ist sicher und lang, innen trägt die Strömung schneller – aber hinter der
 //      Innenkante zieht der Strudel hinunter (Sturz). Abkürzung (Gabelung 2, 'risk'): geradeaus auf den Blasensteg, am
@@ -201,7 +203,7 @@ export const SEIFE: TrackDef = {
     { at: 49.0, length: 1, height: 0, gap: 72 },
   ],
   // Blasenaufzug: Düsenfeld über die ganze Breite, über das Laugenbecken auf die Galerie (zwei Pusteringe)
-  blasen: [{ at: 44.0, length: 6, to: 47.1, time: 2.6, up: 2.2, rings: [{ at: 45.65, lat: -2.6 }, { at: 46.45, lat: 2.6 }] }],
+  blasen: [{ at: 44.0, length: 6, to: 47.1, time: 2.6, up: 2.2, rings: [{ at: 45.5, lat: -2.2 }, { at: 46.55, lat: 2.2 }] }],
   trampolines: [
     // Schaumgasse: schmaler Schwamm rechts vor der mittleren Reihe – mit Timing über den Schaumberg
     { at: 16.61, length: 5, lat: 4.4, halfWidth: 1.7, power: 1.25, skin: 'schwamm' },
@@ -214,7 +216,8 @@ export const SEIFE: TrackDef = {
     { at: 50.583, length: 15, halfWidth: 3.5, lat: 1.5, rise: 2, skin: 'schwamm' },
   ],
   pads: [{ at: 95.6, lat: 0 }],
-  boxRows: [2.4, 26.4, 48.2, 66.5, 97.6],
+  // (Kistenreihe am Kessel nur außen herum: Der Kesselsteg hat dafür zwei Boost-Felder.)
+  boxRows: [2.4, 32.5, 51.6, 66.5, 97.6],
   branches: [
     // Gabelung 1: Kesselsteg – links am Rand des Großen Siedekessels, schmaler Gitterrost ohne Geländer zur Kesselseite.
     {
@@ -237,7 +240,7 @@ export const SEIFE: TrackDef = {
       surface: 'metal',
       decks: [[1.5, 9.5]],
       open: [[3, 8, 1]],
-      pads: [{ at: 5.5, lat: 0 }],
+      pads: [{ at: 2.6, lat: 0 }, { at: 6.4, lat: 0 }],
     },
     // Gabelung 2 (Abkürzung mit Risiko): Blasensteg – geradeaus auf einen schmalen Steg in die Wanne, am Ende ein
     // Düsenfeld, in der Blase quer über den Strudel. Wer vom Steg rutscht oder in der Blase getroffen wird, fällt hinein.

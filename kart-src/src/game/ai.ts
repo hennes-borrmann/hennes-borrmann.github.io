@@ -66,7 +66,7 @@ import {
 import { CRAWLER_LEG_HALF, CRAWLER_LEG_HALF_WIDTH, CRAWLER_LEG_U, CRAWLER_LEG_W, CRAWLER_SLAB, planUntil, PULSE_AVALANCHE, PULSE_BUBBLE, PULSE_KICK, PULSE_ROD, FLOOD_FROM, floodPeak, gustStrength, gustWarning, planActive, portalOpen, pulseCycle, SIZE_WARN, sizeClass, raftAt, tideLevel, tidePhase, vehicleAt, vehicleSpeed, bandLineLat } from './mechanics';
 import { TAP_HELD, TRAMP_PUSH, TRAMP_PUSH_TO, TRAMP_TURN, trampCap, trampOut, trampOwn } from './mechanics';
 import { MOD_MOON, MOON_GRAVITY } from './mods';
-import { BLASE_INDEX, BLASE_RING_BIT, BLASE_STEER, blaseMeters } from './blasen';
+import { BLASE_INDEX, BLASE_RING_BIT, BLASE_RING_HALF, BLASE_STEER, blaseMeters } from './blasen';
 import { SURFACES } from './surface';
 import {
   EDGE_BAND,
@@ -418,6 +418,7 @@ export const PRO_ROUTE: Record<string, number> = {
   baum: 3,
   daecher: 3,
   rampe: 1,
+  seife: 2,
 };
 
 // --- Ideallinie (Profi) ---------------------------------------------------------
@@ -1759,9 +1760,9 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
   const tight = maxCurvatureAhead(brakeDist);
   // (Im hohen Gras der Almwiese wird nicht gedriftet: der Untergrund bremst das Kart dabei bis zum Stehen.)
   const slowGround = (SURFACES[t.surf[s.seg < t.total ? s.seg : 0]]?.speed ?? 1) < 0.8;
-  // (Auf der Seifenbahn des Seifenwerks auch nicht: Der Mini-Turbo am Ende schöbe das Kart in der nächsten Gegenkurve
-  // an die Bande – bremsen kann es dort kaum.)
-  const soap = SURFACES[t.surf[aheadSeg(0)]]?.id === 'soap' || SURFACES[t.surf[aheadSeg(30)]]?.id === 'soap';
+  // (Der Profi auch nicht auf der Seifenbahn des Seifenwerks: Mit seinem Tempo schöbe ihn der Mini-Turbo am Ende in der
+  // nächsten Gegenkurve an die Bande – bremsen kann er dort kaum.)
+  const soap = pro && (SURFACES[t.surf[aheadSeg(0)]]?.id === 'soap' || SURFACES[t.surf[aheadSeg(30)]]?.id === 'soap');
   const mayDrift = !openAhead && !gapAhead && !close && !slowGround && !soap;
   // Wer driftet, kommt enger herum als mit normaler Lenkung und darf schneller hinein.
   const cornering = tight > b.driftFrom && mayDrift ? A_LAT * DRIFT_TIGHT * 0.86 : A_LAT * (openAhead ? 0.8 : CORNER_SAFE[b.level]);
@@ -2084,8 +2085,11 @@ function blaseSteer(s: KartState, b: BotBrain, others: KartState[]): number {
     const r = bl.rings[i];
     if (r.m < m || (s.blaseK & (BLASE_RING_BIT << i)) !== 0) continue;
     const dare = b.auto || b.level >= AI_HARD || (b.level === AI_MEDIUM && i % 2 === 0);
-    // (Nur, wenn er noch erreichbar ist.)
-    if (dare && Math.abs(r.lat - lat) <= ((r.m - m) / bl.speed) * BLASE_STEER + 1) want = r.lat;
+    // Nur so weit hinüber, dass sie sicher im Ring ist (dann bleibt Zeit für den nächsten) – und nur, wenn er noch
+    // erreichbar ist.
+    const inner = BLASE_RING_HALF - 0.6;
+    const aim = Math.max(r.lat - inner, Math.min(r.lat + inner, lat));
+    if (dare && Math.abs(aim - lat) <= ((r.m - m) / bl.speed) * BLASE_STEER + 0.5) want = aim;
     break;
   }
   for (const o of others) {

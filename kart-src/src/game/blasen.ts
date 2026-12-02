@@ -3,12 +3,12 @@
 // über den Abfluss-Strudel –, bis sie an der Landung platzt.
 //
 // Der Weg ist die Mittellinie der Strecke von der Düse bis zur Landung (PathFeatures.blasen): Die Blase gleitet mit festem
-// Tempo an ihr entlang (die Fahrt dauert immer gleich lang), die Höhe folgt einem festen Bogen (blaseHeight) von der
+// Tempo an ihr entlang (ohne Ringe dauert die Fahrt immer gleich lang), die Höhe folgt einem festen Bogen (blaseHeight) von der
 // Fahrbahn an der Düse zur Fahrbahn an der Landung, in der Mitte um up Meter angehoben. Lenken verschiebt die Blase quer
-// (BLASE_STEER m/s) – so trifft man die Pusteringe in der Bahn: Jeder durchflogene gibt nach der Landung Schub.
+// (BLASE_STEER m/s) – so trifft man die Pusteringe in der Bahn: Jeder durchflogene bläst die Blase schneller voran.
 //
 // Die Blase platzt
-//   – an der Landung (nach fester Zeit): das Kart setzt mit dem Tempo der Blase auf;
+//   – an der Landung: das Kart setzt mit dem Tempo der Blase auf;
 //   – wenn das Kart darin getroffen wird (Item, Strecke): es fällt – über einem Abgrund hinein, wie bei jeder Lücke;
 //   – wenn ein Kart ohne Blase sie berührt (hostGame.ts, collideKarts) – erst, wenn sie fertig gewachsen ist (BLASE_GRACE).
 // Zwei Blasen prallen dagegen sanft voneinander ab, wie echte Seifenblasen.
@@ -75,8 +75,12 @@ export const BLASE_GRACE = 30;
 export const BLASE_FIELD = 6;
 /** Pustering: halbe lichte Weite (Meter, quer und in der Höhe). */
 export const BLASE_RING_HALF = 1.8;
-/** Schub je durchflogenem Ring (Ticks), gutgeschrieben bei der Landung. */
-export const BLASE_RING_BOOST = 50;
+/**
+ * Jeder durchflogene Ring bläst die Blase so viel schneller voran (Anteil ihres Grundtempos) – bis zur Landung, und mit
+ * diesem Tempo setzt das Kart auf. (Kein Turbo: Wer schneller ist, als er fahren kann, rollt einfach aus – vor der
+ * Schwamm-Kette auf der Galerie kann die KI so wie gewohnt auf ihr Anlauftempo bremsen.)
+ */
+export const BLASE_RING_PUSH = 0.15;
 /** KartState.blaseK: die unteren Bits sind die Nummer der Blasenbahn, darüber je ein Bit pro durchflogenem Ring. */
 export const BLASE_INDEX = 15;
 export const BLASE_RING_BIT = 16;
