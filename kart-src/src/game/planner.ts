@@ -109,6 +109,8 @@ const ACTIONS: readonly (readonly [number, number, boolean | 2])[] = [
   [0.45, BTN_GAS | BTN_DRIFT, 2],
   [0, BTN_BRAKE, false],
 ];
+/** Turbo-Kette: so stark in die Driftrichtung lenken, solange sie lädt (ab 0,35 lädt es doppelt so schnell). */
+const HOLD = 0.45;
 /** Steuerung „wie der Profi“ (eigener Eintrag nach ACTIONS). */
 const PROFI = ACTIONS.length;
 
@@ -117,7 +119,7 @@ const W_SPEED = 0.35;
 /** So viel (Meter) ist eine Item-Kiste wert, die er unterwegs einsammelt (nur ohne Item in der Hand). */
 const W_BOX = 15;
 /** Gewicht des Werts von Drift-Ladung und Schub (siehe turboValue). */
-const W_TURBO = 1;
+const W_TURBO = 0.7;
 const W_WALL = 25;
 const W_SPIN = 40;
 const W_FALL = 600;
@@ -1067,7 +1069,7 @@ function macroCmd(a: number, from: number, k: number, s: KartState): Cmd {
   // dann zur Seite der Lenkung neu ansetzen.
   if (release === 2 && driftDir !== 0) {
     const ready = turboStage(s.driftCharge, s.char) >= 1;
-    return { steer: Math.round((ready ? steer : driftDir * 0.45) * 127), buttons: ready ? buttons & ~BTN_DRIFT : buttons };
+    return { steer: Math.round((ready ? steer : driftDir * HOLD) * 127), buttons: ready ? buttons & ~BTN_DRIFT : buttons };
   }
   const f = Math.min(1, (k + 1) / BLEND);
   const st = Math.max(-1, Math.min(1, from + (steer - from) * f));

@@ -1385,6 +1385,11 @@ export class HostGame implements GameView {
   /** Name des Fahrers auf einem Platz (setzt die App aus der Lobby; ohne: keiner). */
   nameOf: (slot: number) => string = () => '';
 
+  /** Für Tests und Konsole: Rennfortschritt eines Fahrers (Abschnitte der Hauptstrecke, über Runden gezählt). */
+  progressOf(slot: number): number {
+    return this.karts.get(slot)?.progress ?? 0;
+  }
+
   /** Für Tests und Konsole: Stand des Autopiloten des eigenen Fahrers (null = keiner). */
   autoStats(): Record<string, number | boolean> | null {
     const k = this.karts.get(this.localSlot);

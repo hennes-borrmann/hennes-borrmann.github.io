@@ -42,6 +42,9 @@ let broken = false;
 /** Die Hilfssuche für den eigenen Fahrer – oder null, wo es keine Web Worker gibt (Tests, sehr alte Browser). */
 export function plannerHelper(): PlanHelper | null {
   if (broken || typeof Worker === 'undefined' || typeof window === 'undefined') return null;
+  // Vorerst nur mit ?help=1: Im Messlauf machten die Vorschläge einer sehr starken Hilfssuche den Plan schlechter (die
+  // Ursache wird noch gesucht) – ohne sie bessert der Autopilot selbst nach, und das bringt mehr.
+  if (!new URLSearchParams(location.search).has('help')) return null;
   try {
     shared ??= new WorkerHelper();
     return shared;
