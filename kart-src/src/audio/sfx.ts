@@ -349,6 +349,11 @@ const LEVEL: Record<SfxName, number> = {
   ratchet: 2.2,
   tilt: 2.6,
   marble: 2.4,
+  // Seifenwerk: das Einschließen so deutlich wie ein Federschlag, das Platzen etwas kräftiger (es ist kurz), der
+  // Schaumberg ein leises Bett (er quillt in der Schaumgasse im Sekundentakt).
+  blase: 2.4,
+  'blase-platzt': 2.6,
+  schaum: 1.6,
   rumble: 1.2,
   charge: 2,
   // Kristallmine: die Sprengung so kräftig wie der Meteorit (sie kommt ortsfest und muss aus 30 m über Motor und Musik
@@ -2230,6 +2235,36 @@ export class SfxPlayer {
           at += 0.32 - i * 0.025;
         }
         v.tone('sine', 1900, 1890, 1.6, 0.02, { attack: 0.3, vibHz: 5, vibDepth: 0.004 }).tone('sine', 3100, 3090, 1.2, 0.012, { attack: 0.3, at: 0.1 });
+        break;
+      }
+      // --- Seifenwerk ---
+      case 'blase': {
+        // Eine Seifenblase schließt das Kart ein (bzw., höher: es fliegt durch einen Pustering): Die Seifenhaut zieht sich
+        // zu – ein runder Sinus, der von 240 auf 620 Hz hinaufgleitet und dabei wabbelt (Vibrato 7 Hz), mit leiser Quinte
+        // darüber; ein schimmerndes Rauschband zieht mit hinauf, am Ende glitzern zwei hohe Töne. Tonhöhe: pitch.
+        const p = this.pitch;
+        v.tone('sine', 240 * p, 620 * p, 0.38, 0.28, { attack: 0.02, vibHz: 7, vibDepth: 0.05 })
+          .tone('sine', 360 * p, 930 * p, 0.3, 0.08, { at: 0.03, attack: 0.02, vibHz: 7.5, vibDepth: 0.05 })
+          .noise(900 * p, 3200 * p, 0.35, 0.07, { q: 2.2, attack: 0.08 })
+          .notes('triangle', [[88, 0.18, 0.08], [93, 0.24, 0.12]], 0.04);
+        break;
+      }
+      case 'blase-platzt': {
+        // Die Blase platzt: ein trockenes „Plopp“ – ein ganz kurzer Knall aus hohem Rauschen und ein Klick, der von 1,3 kHz
+        // auf 180 Hz fällt –, danach sprüht die Seifenhaut als feiner Nebel (hohes Rauschband) und ein paar Tröpfchen
+        // perlen ab (vier kurze, hohe Sinustöne).
+        v.noise(4200, 2500, 0.04, 0.32, { type: 'highpass', attack: 0.001 })
+          .tone('sine', 1300, 180, 0.05, 0.25, { attack: 0.001 })
+          .noise(6000, 3000, 0.25, 0.05, { q: 1.5, at: 0.02, attack: 0.01 })
+          .notes('sine', [[96, 0.05, 0.04], [91, 0.09, 0.04], [99, 0.13, 0.03], [94, 0.17, 0.04]], 0.05);
+        break;
+      }
+      case 'schaum': {
+        // Ein Schaumberg quillt aus seinem Bodengitter (ortsfest): ein weiches, dumpfes Aufwallen (braunes Rauschen hinter
+        // einem Tiefpass, das anschwillt) und darin ein Blubbern – acht kurze Sinustöne, die je ein Stück hinaufschnellen,
+        // in unregelmäßiger Höhe, immer heller.
+        v.noise(500, 900, 0.9, 0.18, { type: 'lowpass', brown: true, attack: 0.25 });
+        [320, 470, 390, 560, 430, 680, 520, 760].forEach((hz, i) => v.tone('sine', hz, hz * 1.6, 0.07, 0.09, { at: 0.06 + i * 0.09, attack: 0.005 }));
         break;
       }
       case 'cone': {
