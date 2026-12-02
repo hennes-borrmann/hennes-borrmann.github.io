@@ -461,25 +461,63 @@ export function racingLine(t: Track): Float64Array {
  * dorthin verschieben, dass es sicher getroffen wird – mehr nicht, die Linie bleibt sonst, wie sie ist.
  * look: Abstand des Zielpunkts; was weiter weg liegt, zieht schwächer.
  */
+/**
+ * Je Strecke vorberechnet (aimForPickups fragt das für jeden Abschnitt voraus, jeden Tick): das erste Boost-Feld (in der
+ * Reihenfolge von t.pads), das einen Abschnitt bedeckt (−1 = keins), und die Kisten je Abschnitt (CSR: boxAt[seg] …
+ * boxAt[seg + 1] in boxIdx, aufsteigend).
+ */
+interface PickupIndex {
+  padAt: Int16Array;
+  boxAt: Int32Array;
+  boxIdx: Int16Array;
+}
+const pickupCache = new WeakMap<Track, PickupIndex>();
+function pickupIndex(t: Track): PickupIndex {
+  let ix = pickupCache.get(t);
+  if (ix) return ix;
+  const padAt = new Int16Array(t.total).fill(-1);
+  for (let seg = 0; seg < t.total; seg++) {
+    for (let p = 0; p < t.pads.length; p++) {
+      const d = segDelta(t, t.pads[p].seg, seg);
+      if (d >= 0 && d <= t.pads[p].length) {
+        padAt[seg] = p;
+        break;
+      }
+    }
+  }
+  const boxAt = new Int32Array(t.total + 1);
+  for (const b of t.boxes) if (b.seg >= 0 && b.seg < t.total) boxAt[b.seg + 1]++;
+  for (let i = 0; i < t.total; i++) boxAt[i + 1] += boxAt[i];
+  const fill = boxAt.slice(0, t.total);
+  const boxIdx = new Int16Array(t.boxes.length);
+  for (let i = 0; i < t.boxes.length; i++) {
+    const seg = t.boxes[i].seg;
+    if (seg >= 0 && seg < t.total) boxIdx[fill[seg]++] = i;
+  }
+  ix = { padAt, boxAt, boxIdx };
+  pickupCache.set(t, ix);
+  return ix;
+}
+
 function aimForPickups(s: KartState, lat: number, ctx: BotContext, look: number): number {
   const t = TRACK;
+  const ix = pickupIndex(t);
   const reach = Math.min(PATH.length - 1, Math.round(PRO.padReach / t.step));
   for (let k = 1; k < reach; k++) {
-    const seg = PATH[k];
-    for (const pad of t.pads) {
-      const d = segDelta(t, pad.seg, seg);
-      if (d < 0 || d > pad.length) continue;
-      const half = Math.max(0.2, pad.halfWidth - PRO.padIn);
-      return Math.max(pad.lat - half, Math.min(pad.lat + half, lat));
-    }
+    const p = ix.padAt[PATH[k]];
+    if (p < 0) continue;
+    const pad = t.pads[p];
+    const half = Math.max(0.2, pad.halfWidth - PRO.padIn);
+    return Math.max(pad.lat - half, Math.min(pad.lat + half, lat));
   }
   if (s.item !== ITEM_NONE || s.roulette > 0) return lat;
   let best = Number.NaN;
   for (let k = 3; k < reach; k++) {
     const seg = PATH[k];
-    for (let i = 0; i < t.boxes.length; i++) {
+    for (let q = ix.boxAt[seg], end = ix.boxAt[seg + 1]; q < end; q++) {
+      const i = ix.boxIdx[q];
       const box = t.boxes[i];
-      if (box.seg !== seg || (ctx.boxes && ctx.boxes[i] > 0) || Math.abs(box.y - s.y) > 3) continue;
+      if ((ctx.boxes && ctx.boxes[i] > 0) || Math.abs(box.y - s.y) > 3) continue;
       const bl = (box.x - t.px[seg]) * rightX(t, seg) + (box.z - t.pz[seg]) * rightZ(t, seg);
       if (!(Math.abs(bl - lat) >= Math.abs(best - lat))) best = bl;
     }

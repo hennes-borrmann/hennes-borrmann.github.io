@@ -23,6 +23,7 @@ import {
   type SnapshotThing,
 } from '../net/protocol';
 import type { BotContext } from './ai';
+import { plannerHelper } from './plannerHelper';
 import { AutoPilot, autoPath, obstacles } from './planner';
 import { EntityInterp, lerpState } from './interp';
 import {
@@ -203,12 +204,12 @@ export class ClientGame implements GameView {
     // Autopilot: Lenkung, Gas, Bremse und Drift kommen aus der KI (auf diesem Gerät gerechnet, an den Host geht das Ergebnis
     // wie jede Eingabe); die Item-Taste bleibt beim Fahrer.
     if (this.predicted.auto > 0) {
-      this.autoPilot ??= new AutoPilot(this.localSlot);
+      this.autoPilot ??= new AutoPilot(this.localSlot, plannerHelper());
       if (this.predicted.auto >= this.predicted.autoLen) this.autoPilot.stop();
       const others: KartState[] = [];
       for (const r of this.remotes.values()) if (!r.info.finished) others.push(r.info.state);
       const ctx: BotContext = { tick: Math.round(this.hostTick(nowSec)), time: this.envTime, place: this.own?.place ?? 1, smoke: false };
-      cmd = this.autoPilot.cmd(this.predicted, others, canDrive, ctx, cmd, 1, { ms: AUTO_BUDGET_MS }, obstacles(this.thingList));
+      cmd = this.autoPilot.cmd(this.predicted, others, canDrive, ctx, cmd, 1, { ms: AUTO_BUDGET_MS }, obstacles(this.thingList), this.boxes);
     }
     this.seq++;
     this.pending.push({ seq: this.seq, cmd: { steer: cmd.steer, buttons: cmd.buttons }, canDrive, time: this.envTime });
