@@ -28,6 +28,7 @@ import { buildCanopy } from './mechanics/canopy';
 import { buildAltstadt } from './mechanics/altstadt';
 import { buildRampe } from './mechanics/rampe';
 import { buildRails } from './mechanics/rails';
+import { buildSeife } from './mechanics/seife';
 import { buildSizers } from './mechanics/sizers';
 import { buildSnow } from './mechanics/snow';
 import { buildStorm } from './mechanics/storm';
@@ -81,11 +82,15 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.def.theme === 'daecher') out.push(buildAltstadt(track, detail, world));
   // Startrampe: Startsockel, Rakete, Flammengraben, Kriechweg mit Raupentransporter, Serviceturm, Magnetring, Countdown-Tafeln
   if (track.def.theme === 'rampe') out.push(buildRampe(track, detail, world));
+  // Seifenwerk: Düsenfelder, Blasen um die Karts, Pusteringe, Schaumberge, Laugenbecken, Trockenregale, Siedekessel, Strudel,
+  // die Strömung in der Wanne (dazu die Optik der Schwamm-Trampoline)
+  if (track.def.theme === 'seife') out.push(buildSeife(track, detail, world));
   const presses = track.pulses.some((p) => p.kind === PULSE_PRESS);
   if (track.pulses.some((p) => p.kind === PULSE_VENT || p.kind === PULSE_BOMB) || track.floods.length > 0) out.push(buildLava(track, detail));
   // (Im Dschungel ist ein „Band“ die Querströmung der Furt: die zeichnet mechanics/river.ts.)
-  // (Auf der Talsperre ist es das Wasser über der Wehrkrone: das zeichnet mechanics/dam.ts.)
-  if ((track.belts.some((b) => !b.swim) && track.def.theme !== 'dschungel' && track.def.theme !== 'talsperre') || presses) out.push(buildMachines(track, detail));
+  // (Auf der Talsperre ist es das Wasser über der Wehrkrone: das zeichnet mechanics/dam.ts, im Seifenwerk die Strömung in der
+  // Wanne: mechanics/seife.ts.)
+  if ((track.belts.some((b) => !b.swim) && track.def.theme !== 'dschungel' && track.def.theme !== 'talsperre' && track.def.theme !== 'seife') || presses) out.push(buildMachines(track, detail));
   if (track.tide) out.push(buildTide(track, detail, world));
   if (track.thermals.length > 0 || track.rings.length > 0 || hasGlide(track)) out.push(buildFlight(track, detail));
   if (track.belts.some((b) => b.swim) || track.pulses.some((p) => p.kind === PULSE_BUBBLE)) out.push(buildDive(track, detail));

@@ -10,8 +10,11 @@
 //   – Host: zwei Blasen weichen sich aus, ein Kart ohne Blase bringt eine fertige Blase zum Platzen (eine frische nicht);
 //   – Schaum bremst nur, solange er steht; die Seifenbahn ist bergab schneller als Beton;
 //   – Strudel: wer innen liegen bleibt, wird in den Abfluss gezogen;
-//   – Schwämme: die Kette ist für jede Stärke planbar, keine KI-Stufe stürzt, Timing am Schwamm der Schaumgasse lohnt.
+//   – Schwämme: die Kette ist für jede Stärke planbar, keine KI-Stufe stürzt, Timing am Schwamm der Schaumgasse lohnt;
+//   – Optik (in Node gebaut): Schwamm-Optik an allen Trampolinen, die Blase ums Kart wächst und zerplatzt, Schaumberge quellen
+//     im Takt.
 
+import * as THREE from 'three';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AI_LEVEL_NAMES, AI_EASY, AI_HARD, AI_MEDIUM, AI_PRO, AI_VERY_EASY, botCmd, botSpeed, newBrain, trampPlan } from '../../src/game/ai';
 import { BLASE_GRACE, BLASE_MARGIN, BLASE_RING_HALF, BLASE_RING_PUSH, blaseField, blaseMeters, blaseRings } from '../../src/game/blasen';
@@ -524,3 +527,54 @@ describe('Seifenwerk: Schwämme und KI', () => {
   });
 });
 
+
+describe('Seifenwerk: Optik', () => {
+  it('Schwamm-Optik für alle Trampoline; Blase ums Kart wächst und zerplatzt in Tropfen; Schaumberge quellen nur, solange sie stehen', async () => {
+    const { buildSeife } = await import('../../src/render/mechanics/seife');
+    const { buildTrampolines } = await import('../../src/render/mechanics/trampolines');
+    const t = setTrack(TI);
+    const world = { groundY: () => 0 } as never;
+    for (const detail of [true, false]) {
+      // Schwämme: jede Stelle mit der eigenen Optik (Name „Schwamm …“), das Tuch dellt ein wie bei der Standard-Optik
+      const tv = buildTrampolines(t, detail, null);
+      expect(tv.group.children.length).toBe(t.trampolines.length);
+      expect(tv.group.children.every((c) => c.name.startsWith('Schwamm'))).toBe(true);
+      tv.dispose();
+
+      const view = buildSeife(t, detail, world);
+      const cam = new THREE.Vector3(0, 50, 0);
+      const fx = { sparks: 0, puffs: 0, spark() { this.sparks++; }, puff() { this.puffs++; } };
+      // Blase: eingefangen (blase > 0) ist sie zu sehen, erst klein, dann voll; geplatzt verschwindet sie mit Tropfen
+      const b = t.blasen[0];
+      const e = { ...newState(), slot: 2, bot: false, lap: 1, place: 1, finished: false, seg: b.seg, x: t.px[b.seg], y: t.py[b.seg], z: t.pz[b.seg], blase: 1 };
+      const kugel = (): THREE.Mesh | undefined => view.group.children.find((c) => c instanceof THREE.Mesh && c.renderOrder === 3) as THREE.Mesh | undefined;
+      view.observe!([e as never], 1 / 60, fx as never);
+      expect(kugel()!.visible).toBe(true);
+      const klein = kugel()!.scale.x;
+      view.observe!([{ ...e, blase: BLASE_GRACE + 10 } as never], 1 / 60, fx as never);
+      expect(kugel()!.scale.x).toBeGreaterThan(klein);
+      expect(fx.sparks).toBe(0);
+      view.observe!([{ ...e, blase: 0 } as never], 1 / 60, fx as never);
+      expect(kugel()!.visible).toBe(false);
+      expect(fx.sparks).toBeGreaterThan(5);
+      // Schaumberge: sichtbar genau dann, wenn der Takt sie stehen lässt (mitten in der Standzeit) – sonst höchstens ein
+      // kleiner Hügel in der Vorwarnung
+      const foams = t.pulses.filter((p) => p.kind === PULSE_FOAM);
+      const meshes = view.group.children.filter((c) => c instanceof THREE.Mesh && foams.some((p) => c.position.x === p.x && c.position.z === p.z));
+      expect(meshes.length).toBe(foams.length);
+      const p = foams[0];
+      const tAt = (c: number): number => p.period * 20 + c - (p.phase % p.period);
+      const mid = tAt(Math.floor(p.on / 2));
+      view.update(mid, mid / 60, 1 / 60, cam, fx as never);
+      const m = meshes[0];
+      expect(pulseActive(p, mid)).toBe(true);
+      expect(m.visible).toBe(true);
+      expect(m.scale.y).toBeGreaterThan(0.8);
+      const off = tAt(p.on + 20);
+      view.update(off, off / 60, 1 / 60, cam, fx as never);
+      expect(pulseActive(p, off)).toBe(false);
+      expect(!m.visible || m.scale.y < 0.4).toBe(true);
+      view.dispose();
+    }
+  });
+});
