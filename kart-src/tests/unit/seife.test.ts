@@ -21,7 +21,10 @@ import { RACE_RUNNING } from '../../src/net/protocol';
 import {
   BTN_DRIFT,
   BTN_GAS,
+  BTN_ITEM,
   EV_FALL,
+  ITEM_BOOST,
+  ITEM_NONE,
   FLAG_AIR,
   NEUTRAL,
   gridState,
@@ -248,6 +251,28 @@ describe('Seifenwerk: Blasen', () => {
       expect(r.vLand).toBeCloseTo(b.speed * (1 + BLASE_RING_PUSH * b.rings.length), 0);
       expect(r.tLand).toBeLessThan(plain.tLand);
     }
+  });
+
+  it('in der Blase gehen keine Items – wer die Taste hält, löst bei der Landung aus', () => {
+    setTrack(TI);
+    let inBubble = 0;
+    let usedInBubble = false;
+    let usedAt = -1;
+    const r = flug(
+      0,
+      () => ({ steer: 0, buttons: BTN_GAS | BTN_ITEM }),
+      420,
+      (tick, s) => {
+        if (tick === 0) s.item = ITEM_BOOST;
+        if (s.blase > 0) {
+          inBubble++;
+          if (s.item !== ITEM_BOOST) usedInBubble = true;
+        } else if (inBubble > 0 && usedAt < 0 && s.item === ITEM_NONE) usedAt = tick;
+      },
+    );
+    expect(inBubble).toBeGreaterThan(100);
+    expect(usedInBubble).toBe(false);
+    expect(usedAt).toBe(r.tLand + 1);
   });
 
   it('getroffen platzt sie – über dem Becken fällt das Kart hinein und wird neu aufgesetzt', () => {
