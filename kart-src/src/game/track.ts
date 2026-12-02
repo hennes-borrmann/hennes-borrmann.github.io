@@ -82,10 +82,11 @@ import {
   metroArrive,
   metroFront,
 } from './mechanics';
+import { BALL_RADIUS, FLIPPER_FLIGHT, POP_RADIUS, makeBall, type Ball, type Flipper, type Pop } from './flipper';
 import { SURFACE_INDEX, type SurfaceId } from './surface';
 import { TRACK_DEFS } from './tracks';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'flipper';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -282,6 +283,14 @@ export interface PathFeatures {
    * Ein Tor mit only ('small' | 'big') lässt an seiner Abzweigung nur Karts dieser Größe durch.
    */
   sizers?: { at: number; lat0: number; lat1: number; grow?: boolean }[];
+  /** Pilzbumper (Flipperhalle, game/flipper.ts): Mitte bei at, seitlich lat (Meter); radius = Halbmesser des Schafts. */
+  pops?: { at: number; lat: number; radius?: number }[];
+  /**
+   * Flipperarme (Flipperhalle, game/flipper.ts): Schlagfeld von from bis to auf diesem Weg, der Arm liegt an der Seite side
+   * (−1 links, 1 rechts). Er schlägt alle period Sekunden (versetzt um phase); wer dann im Feld steht, fliegt in flight
+   * Sekunden (ohne Angabe 1,1) zum Landepunkt land auf demselben Weg.
+   */
+  flippers?: { from: number; to: number; land: number; side: -1 | 1; period: number; phase: number; flight?: number }[];
 }
 
 /** Eine Abzweigung: verlässt die Hauptstrecke bei from und mündet bei to wieder ein. */
@@ -383,6 +392,11 @@ export interface TrackDef extends PathFeatures {
    * Plattform den Graben überbrückt, wenn man dort ankommt.
    */
   crawler?: { branch: number; to: [number, number]; floor: number; travel: number; dwell: [number, number]; phase: number };
+  /**
+   * Stahlkugeln (Flipperhalle, game/flipper.ts: Ball): Weg als Punkte [x, z, Höhe der Kugelmitte, Tempo in m/s] (mit scale wie
+   * die Stützpunkte), Takt und Versatz in Sekunden, radius in Metern; every/slot: nur in jedem every-ten Zyklus (Multiball).
+   */
+  balls?: { points: number[][]; period: number; phase: number; radius?: number; every?: number; slot?: number }[];
 }
 
 export interface BoostPad {
@@ -610,6 +624,10 @@ export interface Track {
   /** Zeitalter der Strecke (mechanics.ts) – null: sie hat keine. */
   era: Era | null;
   laps: number;
+  /** Flipperhalle (game/flipper.ts): Pilzbumper, Flipperarme, Stahlkugeln. */
+  pops: Pop[];
+  flippers: Flipper[];
+  balls: Ball[];
 }
 
 /** Prallpoller am Rand eines Schwebebands. */
@@ -1301,8 +1319,22 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     gates: [],
     era: def.eras ? { period: Math.round(def.eras.period * 60), split: Math.round(def.eras.split * 60), names: def.eras.names, notes: def.eras.notes } : null,
     laps: def.laps,
+    pops: [],
+    flippers: [],
+    balls: (def.balls ?? []).map((b) => makeBall(b.points.map((q) => [q[0] * scale, q[1] * scale, q[2], q[3]]), b.period, b.phase, b.radius ?? BALL_RADIUS, b.every ?? 1, b.slot ?? 0)),
   };
   for (const p of paths) {
+    // Flipperhalle: Pilzbumper und Flipperarme (game/flipper.ts)
+    for (const b of p.f.pops ?? []) {
+      const seg = segAt(p, b.at);
+      track.pops.push({ seg, lat: b.lat, x: px[seg] + rightX(track, seg) * b.lat, y: py[seg] + b.lat * bank[seg], z: pz[seg] + rightZ(track, seg) * b.lat, radius: b.radius ?? POP_RADIUS });
+    }
+    for (const f of p.f.flippers ?? []) {
+      const first = segAt(p, f.from);
+      const last = segAt(p, f.to);
+      const seg = segAt(p, f.land);
+      track.flippers.push({ first, count: Math.max(1, last - first + 1), x: px[seg], y: py[seg], z: pz[seg], seg, period: Math.round(f.period * 60), phase: Math.round(f.phase * 60), flight: f.flight ? Math.round(f.flight * 60) : FLIPPER_FLIGHT, side: f.side });
+    }
     for (const pad of p.f.pads ?? []) {
       const seg = segAt(p, pad.at);
       const half = pad.halfWidth === 0 ? rh[seg] - 0.4 : (pad.halfWidth ?? PAD_HALF_WIDTH);

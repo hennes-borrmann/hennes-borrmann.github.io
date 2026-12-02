@@ -95,6 +95,46 @@ export interface Theme {
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
+  // Flipperhalle: nachts in einer Spielhalle, auf dem Spielfeld eines haushohen Flipperautomaten. Der „Himmel“ ist die
+  // dunkle Hallendecke (violettschwarz, ohne Wolken und Sterne), das Licht kommt kühl von den Deckenstrahlern, von unten
+  // glimmt es magenta zurück. Das Spielfeld ist tiefblau lackiert, die Fahrbahnen sind Bahnen darauf mit gelben Pfeilen,
+  // eingefasst von verchromten Führungsschienen mit pinkem Leuchtband; Rampen aus Plexiglas und Draht.
+  flipper: {
+    sky: [0x07040f, 0x160b2c, 0x2a1240],
+    fog: 0x1c0f33,
+    fogNear: 170,
+    fogFar: 720,
+    sunDir: [0.25, 0.85, 0.35],
+    sunColor: 0xdfe4ff,
+    sunIntensity: 1.6,
+    hemiSky: 0x8a7cff,
+    hemiGround: 0xff4fa8,
+    hemiIntensity: 1.5,
+    disc: 0x2a1240,
+    discSize: 2,
+    clouds: 0x221a52,
+    cloudShade: 0x110d2c,
+    noClouds: true,
+    stars: false,
+    road: 0x1f2c6a,
+    roadAlt: 0x243376,
+    line: 0xffe45c,
+    kerbA: 0xff3a6e,
+    kerbB: 0xf4f0f8,
+    shoulder: 0x17204f,
+    wallA: 0xc9d2e2,
+    wallB: 0xff3fae,
+    wallCap: 0xf4f6fb,
+    deck: 0x8fd0ff,
+    deckDark: 0x4b6f9a,
+    pillar: 0xb8c2d4,
+    ground: [0x1d2a6e, 0x24307a, 0x161f52, 0x2b2380],
+    liquidY: null,
+    liquid: [0, 0, 0],
+    liquidGlow: false,
+    farY: -40,
+    rough: 0,
+  },
   // Startrampe: ein Raketenstartplatz an der Küste an einem klaren Nachmittag mit dramatischem Himmel – tiefes Blau oben,
   // ein warmer, heller Horizont über dem Meer, große Haufenwolken mit kräftigem Schatten. Weißer Beton, Stahlgrau und das
   // Signalorange der Startanlagen; Dünen aus hellem Sand mit Strandhafer.

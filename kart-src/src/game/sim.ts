@@ -185,6 +185,7 @@ import {
   trampAt,
   trampWallAt,
 } from './track';
+import { FLIPPER_REACH, POP_BACK, POP_GRAZE, POP_GRAZE_SPEED, POP_HEIGHT, POP_KICK, ballAt, flipperShot, flipperStrikes } from './flipper';
 import { SURFACES } from './surface';
 
 export const TICK_RATE = 60;
@@ -1025,6 +1026,12 @@ const VENT_LAUNCH = 10.5;
 const BLAST_LAUNCH = 7.5;
 /** So hoch wirft der Abgasstrahl (Startrampe) ein Kart (m/s). */
 const FLAME_LAUNCH = 6.5;
+/** Flipperhalle: Flugbahn eines geschlagenen Karts, Lage der Stahlkugel (wiederverwendet). */
+const SHOT = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+const ROLL = { x: 0, y: 0, z: 0, vx: 0, vz: 0 };
+/** Die Stahlkugel schiebt ein Kart so viel schneller weg, als sie selbst auf es zurollt (m/s), und wirft es so hoch. */
+const BALL_SHOVE = 5;
+const BALL_LAUNCH = 5.5;
 /** Internes Bit aus stepTraffic: das Kart wurde verschoben. */
 const TRAFFIC_MOVED = 1 << 30;
 
@@ -2316,6 +2323,44 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
   } else s.draft = 0;
 
+  // --- Pilzbumper (Flipperhalle, game/flipper.ts): stoßen kräftig ab – wer nur streift, bekommt dazu Schub ---
+  if (t.pops.length > 0 && env.canDrive && !sunk) {
+    for (const p of t.pops) {
+      const dx = s.x - p.x;
+      const dz = s.z - p.z;
+      const reach = p.radius + KART_RADIUS;
+      if (dx * dx + dz * dz >= reach * reach || s.y > p.y + POP_HEIGHT || s.y < p.y - 2) continue;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      const nx = d > 1e-6 ? dx / d : -t.tz[p.seg];
+      const nz = d > 1e-6 ? dz / d : t.tx[p.seg];
+      s.x = p.x + nx * reach;
+      s.z = p.z + nz * reach;
+      const speed = Math.hypot(s.vx, s.vz);
+      const vn = s.vx * nx + s.vz * nz;
+      const out = Math.max(POP_KICK, -vn * POP_BACK);
+      if (vn < out) {
+        s.vx += nx * (out - vn);
+        s.vz += nz * (out - vn);
+      }
+      if (-vn < POP_GRAZE * speed && speed > POP_GRAZE_SPEED) {
+        // Gestreift: Schub wie von einem Boost-Feld.
+        if (s.boost < PAD_TICKS - 8) {
+          s.boost = PAD_TICKS;
+          ev |= EV_PAD;
+        }
+      } else {
+        // Hart getroffen: Der Drift reißt ab.
+        s.driftDir = 0;
+        s.driftCharge = 0;
+        ev |= EV_LAND;
+      }
+      projectOnTrack(t, s.x, s.z, s.seg);
+      s.seg = proj.seg;
+      lat = proj.lat;
+      along = proj.along;
+    }
+  }
+
   // --- Boden: Stufen, Schwerkraft, Abheben und Landen ---
   let g = sunk ? NO_GROUND : groundNow(t, s.seg, along, lat, env.time);
   if (t.roofed && !sunk) {
@@ -2543,6 +2588,57 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
         flags |= FLAG_AIR;
         ev |= EV_LAUNCH | EV_TAKEOFF;
         break;
+      }
+    }
+  }
+
+  // --- Flipperarm (Flipperhalle, game/flipper.ts): Wer im Schlagfeld steht, wenn der Arm im Takt schlägt, fliegt die Rampe
+  // hinauf – auf fester Bahn genau zum Landepunkt (bei jeder Schwerkraft gleich weit). Die Nase dreht in die Flugrichtung. ---
+  if (t.flippers.length > 0 && drive && g > NO_GROUND / 2 && s.y - g < FLIPPER_REACH && s.vy < 3) {
+    for (const f of t.flippers) {
+      if (s.seg < f.first || s.seg >= f.first + f.count || !flipperStrikes(f, env.time)) continue;
+      flipperShot(t, f, s.x, s.y, s.z, lat, GRAVITY * grav, SHOT);
+      s.vx = SHOT.vx;
+      s.vy = SHOT.vy;
+      s.vz = SHOT.vz;
+      s.heading = Math.atan2(SHOT.vx, SHOT.vz);
+      s.y += AIR_EPS + 0.05;
+      s.driftDir = 0;
+      s.driftCharge = 0;
+      s.springChain = 0;
+      flags |= FLAG_AIR;
+      ev |= EV_LAUNCH | EV_TAKEOFF;
+      break;
+    }
+  }
+
+  // --- Stahlkugel (Flipperhalle, game/flipper.ts): rollt nach Fahrplan über das Spielfeld; wer ihr in den Weg gerät, wird
+  // mitgerissen und schleudert ---
+  if (t.balls.length > 0 && env.canDrive) {
+    for (const b of t.balls) {
+      if (!ballAt(b, env.time, ROLL)) continue;
+      const dx = s.x - ROLL.x;
+      const dz = s.z - ROLL.z;
+      const reach = b.radius + KART_RADIUS * 0.8;
+      if (dx * dx + dz * dz >= reach * reach || s.y > ROLL.y + b.radius - 0.3 || s.y + 1.2 < ROLL.y - b.radius) continue;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      const nx = d > 1e-6 ? dx / d : 1;
+      const nz = d > 1e-6 ? dz / d : 0;
+      s.x = ROLL.x + nx * reach;
+      s.z = ROLL.z + nz * reach;
+      const push = Math.max(0, ROLL.vx * nx + ROLL.vz * nz) + BALL_SHOVE;
+      const vn = s.vx * nx + s.vz * nz;
+      if (vn < push) {
+        s.vx += nx * (push - vn);
+        s.vz += nz * (push - vn);
+      }
+      const r = hitKart(s);
+      if (r === HIT_BLOCKED) ev |= EV_BLOCK;
+      else if (r === HIT_SPIN) {
+        ev |= EV_HIT;
+        s.vy = Math.max(s.vy, BALL_LAUNCH);
+        s.y += AIR_EPS + 0.05;
+        flags |= FLAG_AIR;
       }
     }
   }
