@@ -5,9 +5,9 @@
 // Führungsschienen; darüber spannen sich Rampen aus Draht und Plexiglas. Die Runde:
 //   1. Abschussrinne: Start ganz rechts, schmal und schnurgerade bergauf; unten schießt die Abzugsfeder (Boost-Felder),
 //      oben liegt rechts am Rand das Skill-Shot-Sprungtuch (mit Timing gibt es Schub in die Umlaufbahn).
-//   2. Umlaufbahn: in einer weiten Steilkurve links herum oben um das ganze Spielfeld.
-//   3. Linke Seite hinunter, dann die Wahl (a): durchs Pilzfeld (Pilzbumper stoßen kräftig ab, wer sie streift, bekommt
-//      Schub) – oder durch die Senkloch-Gasse über eine Kette aus Sprungtüchern hinweg.
+//   2. Die Wahl (a): in der Umlaufbahn, einer weiten Steilkurve, links herum oben um das ganze Spielfeld – oder geradeaus
+//      quer über den Kopf des Felds durch die Senkloch-Gasse, über eine Kette aus drei Sprungtüchern hinweg.
+//   3. Linke Seite hinunter, durch die Kehre ins Pilzfeld: Pilzbumper stoßen kräftig ab, wer sie streift, bekommt Schub.
 //   4. Drahtrampe: steil hinauf und in einer Schleife rechts herum hoch über die eigene Abschussrinne, dann hinab aufs Feld.
 //   5. Abfahrt durch die Mitte (S-Kurve) – hier quert die Stahlkugel; zwischen den Schleudern (schräge Sprungtücher an
 //      beiden Banden) hinunter zum linken Flipperarm.
@@ -51,15 +51,15 @@ function bogen(cx: number, cz: number, r: number, a0: number, a1: number, step =
 }
 
 /** Umlaufbahn: oben um das Spielfeld (Mitte und Halbmesser der Fahrbahnmitte). */
-export const ORBIT = { x: 0, z: -40, r: 104 };
+export const ORBIT = { x: 0, z: -40, r: 108 };
 /** Die beiden Flipperarme am Fuß (Drehpunkt) und der Ausguss dazwischen. */
 export const FLIPPER_L = { x: -40, z: 190 };
 export const FLIPPER_R = { x: 30, z: 206 };
 export const AUSGUSS = { x: 4, z: 226 };
 /** Takt der Flipperarme (Sekunden) – beide schlagen zugleich. */
-export const FLIPPERTAKT = { period: 2.5, phase: 0.4 };
+export const FLIPPERTAKT = { period: 3, phase: 0.4 };
 /** Takt der Stahlkugel (Sekunden): Sie wird im Takt des rechten Arms abgeschossen. */
-export const KUGELTAKT = { period: 25, phase: 0.4 - 20 };
+export const KUGELTAKT = { period: 24, phase: 0.4 - 21 };
 /** Tiefe des Unterbaus (Höhe seiner Sohle). */
 export const UNTERBAU_Y = -12.5;
 
@@ -95,7 +95,7 @@ export const FLIPPER: TrackDef = {
   id: 'flipper',
   name: 'Flipperhalle',
   theme: 'flipper',
-  blurb: 'Auf dem Spielfeld eines haushohen Flipperautomaten bei Nacht: die Abschussrinne hinauf, in der Umlaufbahn um das Feld, durchs Pilzfeld oder über die Sprungtücher der Senkloch-Gasse, über die Drahtrampe, zwischen den Schleudern hinunter zum Flipper.',
+  blurb: 'Auf dem Spielfeld eines haushohen Flipperautomaten bei Nacht: die Abschussrinne hinauf, in der Umlaufbahn um das Feld oder über die Sprungtücher der Senkloch-Gasse, durchs Pilzfeld, über die Drahtrampe, zwischen den Schleudern hinunter zum Flipper.',
   twist: 'Flipperarme schlagen im Takt: Wer im Schlagfeld steht, fliegt die Rampe hinauf – sonst geht es durch den Ausguss in den Unterbau. Pilzbumper stoßen ab, eine riesige Stahlkugel rollt übers Feld, beim Multiball drei.',
   grade: 3,
   surface: 'asphalt',
@@ -110,9 +110,9 @@ export const FLIPPER: TrackDef = {
     P(-104, -40),
     P(-104, 0),
     // 10–12: Kehre links herum
-    P(-96, 32),
-    P(-74, 44),
-    P(-52, 30),
+    P(-98, 38),
+    P(-76, 54),
+    P(-52, 36),
     // 13–15: Pilzfeld
     P(-30, 8),
     P(-6, -12),
@@ -134,7 +134,7 @@ export const FLIPPER: TrackDef = {
     P(6, 60),
     P(16, 88),
     P(2, 116),
-    P(-14, 140),
+    P(-16, 140),
     // 30–31: zwischen den Schleudern
     P(-24, 160),
     P(-32, 178),
@@ -251,7 +251,7 @@ export const FLIPPER: TrackDef = {
       from: 30.6,
       to: 42.45,
       shortcut: 'window',
-      points: [P(-18, 188), P(-6, 187), P(12, 186, 6.5), P(36, 183, 9), P(62, 177, 10), P(84, 165, 8), P(98, 145, 4)],
+      points: [P(-18, 188), P(-6, 187), P(12, 186, 6.5), P(36, 188, 9), P(62, 193, 10), P(88, 184, 9), P(98, 162, 6), P(98, 140, 3.5)],
       roadHalf: 5.4,
       shoulder: 0.6,
       surface: 'panel',
