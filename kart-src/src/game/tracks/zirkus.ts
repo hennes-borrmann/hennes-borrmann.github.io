@@ -7,18 +7,21 @@
 //      Hochsteg durch die Zeltwand in die Kuppel.
 //   3. Zirkuskanone (mechanics.ts: Cannon): Am Ende des Hochstegs fährt man in die Kanone und wird quer durch die Kuppel
 //      geschossen. Das Rohr schwenkt im Takt zwischen drei Zielen – mitten auf das Mastpodest am Hauptmast (der
-//      Volltreffer) oder links bzw. rechts ins große Fangnetz davor, von dem man auf das Podest federt. Wohin der Schuss
-//      geht, entscheidet allein der Moment des Hineinfahrens (Lampen an den Zielen und am Rohr zeigen es an).
-//   4. Hochseil: vom Mastpodest auf einem schmalen Seilsteg ohne Geländer quer über die Hauptmanege. Darunter hängt links
-//      und rechts das Fangnetz (Trampoline 7 m tiefer): Wer vom Seil fällt, stürzt nicht ab, sondern federt – ohne Timing
-//      bleibt er im Netz (das bremst ein wenig), mit perfektem Timing kommt er zurück aufs Seil. Am Ende springt man vom
-//      Seil auf das Abgangspodest; das Netz reicht bis dorthin.
+//      Volltreffer) oder links bzw. rechts ins große Netz davor, von dem man auf das Podest federt (das kostet gut eine
+//      halbe Sekunde). Wohin der Schuss geht, entscheidet allein der Moment des Hineinfahrens (Lampen an den Zielen und am
+//      Rohr zeigen es an, ein Trommelwirbel kündigt den Wechsel an).
+//   4. Hochseil: vom Mastpodest auf einem schmalen Seilsteg ohne Geländer quer über die Hauptmanege. Darunter hängt das
+//      Fangnetz (mechanics.ts: Trampoline.net), 7 m tiefer und waagerecht: Wer vom Seil fällt, stürzt nicht ab, sondern
+//      federt – ohne Timing bleibt er im Netz (das bremst ein wenig, und das Netz zieht ihn zur Mitte), mit perfektem
+//      Timing kommt er zurück aufs Seil. Am Ende springt man vom Seil auf das Abgangspodest; das Netz reicht bis dorthin.
+//      Durchs Seil hindurch fängt das Netz nicht – es trägt nur, wo darüber keine Fahrbahn ist.
 //   5. Rang-Abfahrt: hinunter in die Manege, an der Ostseite entlang – Gabelung (a) – und durch die Ostmanege – Gabelung (b).
-//   6. Durch den Artisteneingang hinaus auf den Platz und um die Wagenburg zurück zum Start.
+//   6. Durch den Artisteneingang (ein kurzer Gang durch die Zeltwand) hinaus auf den Platz und um die Wagenburg zurück
+//      zum Start.
 //
 // Zwei Abzweigungen mit echter Wahl (beide Wege dauern ähnlich lange):
-//   a) Orchestergraben: geradeaus über den Graben vor der Bühne, auf einer Kette von Sprungtüchern (Inseln), unten spielt
-//      die Kapelle – oder außen um den Graben herum an der Zeltwand entlang.
+//   a) Orchestergraben: schnurgerade über den Graben vor der Bühne, auf einer Kette von Sprungtüchern (Inseln), unten spielt
+//      die Kapelle – oder außen im Bogen an der Zeltwand entlang (etwas länger, aber ohne Risiko).
 //   b) Ostmanege: mitten durch die Manege über die Sägespäne (weicher Grund), wo der Paradezug quer hindurchzieht – ein
 //      Sprungtuch davor trägt über die Wagen hinweg – oder außen herum auf den Bohlen des Ringgangs.
 //
@@ -50,7 +53,7 @@ function schraube(cx: number, cz: number, r0: number, r1: number, a0: number, a1
 }
 
 /** Das Zelt: Mitte und Halbachsen des ovalen Grundrisses (Meter), Höhe der Seitenwand und der Kuppel. */
-export const ZELT = { x: 0, z: 0, a: 150, b: 110, wall: 20, top: 58 };
+export const ZELT = { x: 0, z: 0, a: 180, b: 135, wall: 20, top: 58 };
 /** Die Steilwand auf dem Zirkusplatz: Mitte, Halbmesser der Bahn unten und oben. */
 export const STEILWAND = { x: -118, z: 178, r0: 22, r1: 29 };
 /** Mündung der Kanone (Lage und Höhe der Fahrbahn dort) und ihre Schussrichtung (Grad, 0 = +x, 90 = +z). */
@@ -211,7 +214,8 @@ export const ZIRKUS: TrackDef = {
     { at: 45.5, lat: 0 },
   ],
   boxRows: [1.3, W1 + 1.6, K + 12.5, 46.5],
-  tunnels: [[43.45, 44]],
+  // Artisteneingang: der Gang durch die Zeltwand
+  tunnels: [[44.17, 44.62]],
   branches: [
     // a) Orchestergraben: innen an der Bühne vorbei und über den Graben davor – drei Sprungtücher, dazwischen je 2 m Luft.
     {
