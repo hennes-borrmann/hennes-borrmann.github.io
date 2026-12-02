@@ -27,6 +27,7 @@ import { BAUM_STUECK } from './stuecke/baum';
 import { DAECHER_STUECK } from './stuecke/daecher';
 import { RAMPE_STUECK } from './stuecke/rampe';
 import { KIPPBRETT_STUECK } from './stuecke/kippbrett';
+import { ORGEL_STUECK } from './stuecke/orgel';
 import { RUMMEL_STUECK } from './stuecke/rummel';
 import { ZIMMER_STUECK } from './stuecke/zimmer';
 import { WUESTE_STUECK } from './stuecke/wueste';
@@ -56,6 +57,12 @@ export interface SongDef {
   swing: number;
   /** Rennmusik reagiert auf die letzte Runde, Menü und Ergebnis nicht. */
   race: boolean;
+  /**
+   * Das Stück läuft im Takt der Rennzeit (Orgelwerk: Strecke und Musik teilen einen Takt): Schritt 0 fällt auf die
+   * Rennzeit 0, der Sequenzer richtet sich danach aus (MusicPlayer.sync), und die letzte Runde wird nicht schneller –
+   * nur einen Ganzton höher.
+   */
+  takt?: boolean;
   /** Gesamtpegel des Stücks – gleicht die Stücke untereinander an. */
   level: number;
   lead: {
@@ -468,6 +475,8 @@ export const SONGS: Record<MusicId, SongDef> = {
   rampe: RAMPE_STUECK,
   // Kippbrett: eigenes Stück (stuecke/kippbrett.ts)
   kippbrett: KIPPBRETT_STUECK,
+  // Orgelwerk: eigenes Stück (stuecke/orgel.ts), läuft im Takt der Rennzeit
+  orgel: ORGEL_STUECK,
   results: RESULTS,
 };
 

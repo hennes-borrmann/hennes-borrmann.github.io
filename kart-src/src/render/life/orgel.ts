@@ -332,7 +332,7 @@ export function buildOrgelLife(world: World): Life {
     THEMA.forEach((m, i) => {
       const row = i < 11 ? 0 : 1;
       const u = 0.08 + ((i % 11) / 11) * 0.88;
-      const v = (row === 0 ? 0.62 : 0.18) + ((m - 64) / 2) * 0.025;
+      const v = (row === 0 ? 0.62 : 0.18) + ((m - 72) / 2) * 0.025;
       face(mb, sheet(u, v - 0.02, 0.05), sheet(u + 0.035, v - 0.02, 0.05), sheet(u + 0.035, v + 0.02, 0.05), sheet(u, v + 0.02, 0.05), [0, 0.2, -1], TINTE);
     });
     // Orgelbank mit Samtpolster, davor das Pedal

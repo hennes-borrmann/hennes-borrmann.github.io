@@ -16,32 +16,32 @@ import { TASTEN } from './tracks/orgel';
 
 /**
  * Das Thema auf der Tastenbrücke (MIDI), eine Reihe je Ton, und der Akkord jeder Reihe (Grundton als Tonklasse 0 = C,
- * Akkordtöne als Halbtöne über dem Grundton). d-Moll, wie das Stück: „Aufstieg“ d'–f'–a'–d'', Lauf hinab, Wendung nach A,
- * zurück nach d – und zum Schluss das hohe a'', mit dem die Brücke in die Abfahrt kippt.
+ * Akkordtöne als Halbtöne über dem Grundton). a-Moll, wie das Stück: „Aufstieg“ a'–c''–e''–a'', Lauf hinab, Wendung nach
+ * E, zurück nach a – und zum Schluss das hohe e''', mit dem die Brücke in die Abfahrt kippt.
  */
-export const THEMA = [62, 65, 69, 74, 72, 70, 69, 67, 69, 73, 76, 79, 77, 76, 74, 73, 74, 77, 81, 79, 81];
+export const THEMA = [69, 72, 76, 81, 79, 77, 76, 74, 76, 80, 83, 86, 84, 83, 81, 80, 81, 84, 88, 86, 88];
 const AKKORDE: [number, number[]][] = [
-  [2, [0, 3, 7]], // d
-  [2, [0, 3, 7]],
-  [2, [0, 3, 7]],
-  [2, [0, 3, 7]],
-  [0, [0, 4, 7, 10]], // C7
-  [10, [0, 4, 7]], // B
+  [9, [0, 3, 7]], // a
+  [9, [0, 3, 7]],
+  [9, [0, 3, 7]],
+  [9, [0, 3, 7]],
+  [7, [0, 4, 7, 10]], // G7
   [5, [0, 4, 7]], // F
   [0, [0, 4, 7]], // C
-  [9, [0, 4, 7]], // A
-  [9, [0, 4, 7]],
-  [9, [0, 4, 7, 10]], // A7
-  [9, [0, 4, 7, 10]],
-  [7, [0, 3, 7]], // g
-  [9, [0, 4, 7]], // A
+  [7, [0, 4, 7]], // G
+  [4, [0, 4, 7]], // E
+  [4, [0, 4, 7]],
+  [4, [0, 4, 7, 10]], // E7
+  [4, [0, 4, 7, 10]],
   [2, [0, 3, 7]], // d
-  [9, [0, 4, 7]], // A
-  [2, [0, 3, 7]], // d
-  [10, [0, 4, 7]], // B
-  [2, [0, 3, 7]], // d
-  [9, [0, 4, 7, 10]], // A7
-  [9, [0, 4, 7]], // A
+  [4, [0, 4, 7]], // E
+  [9, [0, 3, 7]], // a
+  [4, [0, 4, 7]], // E
+  [9, [0, 3, 7]], // a
+  [5, [0, 4, 7]], // F
+  [9, [0, 3, 7]], // a
+  [4, [0, 4, 7, 10]], // E7
+  [4, [0, 4, 7]], // E
 ];
 
 /** Die Tastenbrücke einer Strecke: erster Abschnitt, Zahl der Reihen und ihre Länge (Meter), Ideallinie je Reihe (Taste). */

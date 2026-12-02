@@ -5,7 +5,7 @@
 import type { FxKind } from '../net/protocol';
 import type { KartAudio, SceneEvent } from '../render/raceScene';
 
-export type MusicName = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'results';
+export type MusicName = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'results';
 
 /** Was diese Datei vom Ton-Modul braucht (deckungsgleich mit audio/GameAudio). */
 export interface AudioEngine {
@@ -18,6 +18,8 @@ export interface AudioEngine {
   playMusic(id: MusicName): void;
   stopMusic(fadeSec?: number): void;
   setFinalLap(on: boolean): void;
+  /** Takt-Stücke laufen im Takt der Rennzeit (Sekunden seit „Los“; null = kein Rennen). */
+  syncMusic?(raceSeconds: number | null): void;
   duck(amount: number, seconds: number): void;
   sfx(name: string, opts?: { pan?: number; gain?: number; pitch?: number }): void;
   /** Unter Wasser klingt alles dumpf (Motor, Geräusche, Musik); k = 0 an der Luft … 1 abgetaucht. */
@@ -195,6 +197,11 @@ export class Sound {
       this.engine.sfx('final-lap');
       this.engine.setFinalLap(true);
     }
+  }
+
+  /** Pro Bild: die Rennzeit (Sekunden seit „Los“, null = kein Rennen) – ein Takt-Stück (Orgelwerk) läuft danach. */
+  raceTime(seconds: number | null): void {
+    this.engine?.syncMusic?.(seconds);
   }
 
   /** Ampel: bei jedem Wechsel der Anzeige ein Ton. */

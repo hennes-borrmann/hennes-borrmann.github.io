@@ -25,6 +25,24 @@ const FINAL_LAP_SHIFT = 2;
 const MUSIC_LEVEL = 1;
 /** Das Echo liegt drei Sechzehntel hinter dem Ton (punktierte Achtel). */
 const ECHO_STEPS = 3;
+/** Takt-Stücke: so weit (Sekunden) darf der nächste Schritt neben dem Takt der Rennzeit liegen, ehe der Sequenzer springt. */
+const SYNC_SLACK = 0.04;
+/** Takt-Stücke: springt der gemessene Anker weiter als das (Pause, neues Rennen), wird er neu gesetzt statt geglättet. */
+const ANCHOR_JUMP = 0.25;
+
+/**
+ * Takt-Stücke (SongDef.takt): wohin der Sequenzer gehört. Schritt k – über alle Wiederholungen gezählt, Schritt 0 bei
+ * Rennzeit 0 – liegt bei anchor + k · dur (Audiozeit). Liegt der geplante nächste Schritt (step zur Zeit next) höchstens
+ * SYNC_SLACK daneben, wird er sanft nachgezogen; sonst springt der Sequenzer auf den ersten Schritt nach now (Rennstart,
+ * nach einer Pause, Sprung der Rennzeit).
+ */
+export function taktSchritt(next: number, now: number, anchor: number, dur: number, steps: number, step: number): { time: number; step: number } {
+  const k = Math.round((next - anchor) / dur);
+  const off = next - (anchor + k * dur);
+  if ((((k % steps) + steps) % steps) === step && Math.abs(off) <= SYNC_SLACK) return { time: next - off * 0.25, step };
+  const j = Math.ceil((now + 0.02 - anchor) / dur);
+  return { time: anchor + j * dur, step: ((j % steps) + steps) % steps };
+}
 
 class Deck {
   /** Ausgang des Decks; hierüber wird ein- und ausgeblendet. */
@@ -60,6 +78,8 @@ class Deck {
   private arp = 0;
   private echoTime: number;
   private disposed = false;
+  /** Takt-Stücke: Audiozeit, zu der die Rennzeit 0 war (null = frei laufen). */
+  private anchor: number | null = null;
 
   /** Wird ausgeblendet und danach abgebaut. */
   dying = false;
@@ -224,7 +244,13 @@ class Deck {
     if (this.nextTime < now - 0.03) this.nextTime = now + 0.02;
     const def = this.song.def;
     const fast = finalLap && def.race;
-    const target = fast ? FINAL_LAP_TEMPO : 1;
+    // (Ein Takt-Stück bleibt im Takt der Strecke: in der letzten Runde nur höher, nicht schneller.)
+    const target = fast && !def.takt ? FINAL_LAP_TEMPO : 1;
+    if (this.anchor !== null) {
+      const at = taktSchritt(this.nextTime, now, this.anchor, 15 / def.bpm, this.song.steps, this.step);
+      this.nextTime = at.time;
+      this.step = at.step;
+    }
     while (this.nextTime < now + HORIZON) {
       const i = this.step;
       // Die Tonart springt nur am Taktanfang, das Tempo zieht über einige Schritte nach.
@@ -236,6 +262,11 @@ class Deck {
       this.nextTime += dur;
       this.step = (i + 1) % this.song.steps;
     }
+  }
+
+  /** Takt-Stücke: an der Rennzeit ausrichten (anchor = Audiozeit der Rennzeit 0, null = frei laufen). */
+  align(anchor: number | null): void {
+    this.anchor = this.song.def.takt ? anchor : null;
   }
 
   /** Blendet aus; danach räumt der Player das Deck ab. */
@@ -450,6 +481,8 @@ export class MusicPlayer {
   private current: Deck | null = null;
   private id: MusicId | null = null;
   private finalLap = false;
+  /** Takt-Stücke: Audiozeit der Rennzeit 0, geglättet (null = kein Rennen). */
+  private anchor: number | null = null;
 
   constructor(private readonly mx: Mixer) {}
 
@@ -461,6 +494,7 @@ export class MusicPlayer {
     if (this.current) this.current.fadeOut(now, fadeSec);
     this.current = null;
     this.id = id;
+    this.anchor = null;
     if (id === null) return;
     const song = this.song(id);
     if (!song) return;
@@ -473,6 +507,22 @@ export class MusicPlayer {
 
   setFinalLap(on: boolean): void {
     this.finalLap = on;
+  }
+
+  /**
+   * Takt-Stücke (SongDef.takt) folgen der Rennzeit: raceSeconds = Rennzeit dieses Bilds in Sekunden seit „Los“ (null =
+   * kein Rennen, frei laufen). Bildtakt und Audiouhr laufen nicht genau gleich – der Anker wird geglättet und nach einem
+   * Sprung (neues Rennen, Pause) neu gesetzt. Die Ausgabelatenz wird abgezogen, damit man den Takt hört, wenn man ihn sieht.
+   */
+  sync(raceSeconds: number | null): void {
+    if (raceSeconds === null || !Number.isFinite(raceSeconds)) this.anchor = null;
+    else {
+      const ctx = this.mx.ctx as BaseAudioContext & { outputLatency?: number; baseLatency?: number };
+      const latency = clamp((ctx.outputLatency || 0) + (ctx.baseLatency || 0), 0, 0.3);
+      const a = ctx.currentTime - raceSeconds - latency;
+      this.anchor = this.anchor === null || Math.abs(a - this.anchor) > ANCHOR_JUMP ? a : this.anchor + (a - this.anchor) * 0.05;
+    }
+    this.current?.align(this.anchor);
   }
 
   /** Plant die nächsten Schritte und räumt ausgeblendete Decks ab. Oft aufrufen (Timer und pro Bild). */

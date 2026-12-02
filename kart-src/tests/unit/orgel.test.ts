@@ -1,7 +1,8 @@
 // Orgelwerk (Strecke 26) – was die Strecke verspricht:
 //   – Messlatte: rund 1,5 km, Höhenwechsel, eine Steilkurve über 25°, zwei Abzweigungen (eine echte Abkürzung mit Zeitfenster,
 //     eine gleichwertige), Stellen über der eigenen Strecke;
-//   – der Takt: Registerzug (Tor) und Orgelwind folgen der Rennzeit auf ganzen Schlägen (TAKT, REGISTER);
+//   – der Takt: Registerzug (Tor) und Orgelwind folgen der Rennzeit auf ganzen Schlägen (TAKT, REGISTER); das Orgelstück
+//     läuft im selben Tempo und richtet sich nach der Rennzeit (Register auf der Eins jeder Viertaktgruppe);
 //   – der Windschacht: Solange die Pfeifen blasen, hebt ihr Wind über den Schacht auf die höhere Galerie und führt zur Mitte;
 //     ohne Wind fällt man hinein. Wer durch die offene Mündung fährt, kommt hinüber – auch langsam, auch bei geringer
 //     Schwerkraft. Die KI nimmt den Schacht nur bei offener Mündung und spart dann 1,5–4 s;
@@ -10,6 +11,9 @@
 //   – die Tastenbrücke: Reihen aus fünf Tasten; wer die Ideallinie fährt, spielt das Thema.
 
 import { afterAll, describe, expect, it } from 'vitest';
+import { taktSchritt } from '../../src/audio/music';
+import { SONGS, compileSong } from '../../src/audio/songs';
+import { ORGEL_STUECK } from '../../src/audio/stuecke/orgel';
 import { AI_EASY, AI_HARD, AI_LEVEL_NAMES, AI_MEDIUM, AI_PRO, AI_VERY_EASY, botCmd, botSpeed, newBrain, racingLine, trampPlan } from '../../src/game/ai';
 import { PIPE_ABOVE, SPRING_PERFECT, pipeBlowing, pipeBreath, pipeCycle, planActive } from '../../src/game/mechanics';
 import { MOD_MOON } from '../../src/game/mods';
@@ -144,6 +148,57 @@ describe('Orgelwerk', () => {
       expect(pipeBreath(w, z - w.warn - 1)).toBe(0);
       expect(pipeCycle(w, z) % TAKT.beat).toBe(0);
     }
+  });
+
+  it('Musik im Takt: das Orgelstück teilt Tempo und Viertaktgruppen mit der Strecke, der Sequenzer folgt der Rennzeit', () => {
+    setTrack(ORGEL);
+    expect(ORGEL_STUECK.takt).toBe(true);
+    expect(SONGS.orgel).toBe(ORGEL_STUECK);
+    expect(ORGEL_STUECK.bpm).toBe(TAKT.bpm);
+    const song = compileSong(ORGEL_STUECK, 'orgel');
+    // Ein Registerzyklus = vier Takte des Stücks (je Schlag vier Schritte); jede Wiederholung beginnt wieder auf seiner Eins.
+    const cycle = REGISTER.beats * 4;
+    expect(song.steps % cycle).toBe(0);
+    for (const s of Object.values(ORGEL_STUECK.sections)) expect((s.bars * 16) % cycle).toBe(0);
+    const dur = 15 / ORGEL_STUECK.bpm;
+    // Nah am Takt: sanft nachziehen, derselbe Schritt.
+    let r = taktSchritt(10 + 5 * dur + 0.01, 10 + 5 * dur - 0.06, 10, dur, song.steps, 5);
+    expect(r.step).toBe(5);
+    expect(r.time).toBeCloseTo(10 + 5 * dur + 0.0075, 9);
+    // Falscher Schritt oder zu weit daneben: auf den ersten Schritt nach jetzt springen.
+    r = taktSchritt(10.5, 10.43, 10, dur, song.steps, 77);
+    expect(r.step).toBe(Math.ceil(0.45 / dur));
+    expect(r.time).toBeCloseTo(10 + r.step * dur, 9);
+    // Während des Countdowns (Rennzeit negativ) zählt das Stück auf seine Eins bei „Los“ hin.
+    r = taktSchritt(17.5, 17, 20, dur, song.steps, 0);
+    expect(song.steps - r.step).toBe(Math.floor(2.98 / dur));
+    // Ein Sequenzer, der frei vor dem Rennen läuft und dann der Rennzeit folgt (Rennzeit 0 bei Audiozeit 3, Pumpen alle
+    // 25 ms wie in audio/index.ts): Danach liegt jeder Schritt genau im Takt, und auf der Eins jeder Viertaktgruppe des
+    // Stücks wird der Registerzug gezogen – das Tor zum Windschacht geht auf.
+    const gate = t.gates.find((g) => t.branchOf[g.first] === 0)!;
+    const anchor = 3;
+    let next = 0.06;
+    let step = 0;
+    let checked = 0;
+    for (let now = 0; now < 60; now += 0.025) {
+      if (now > 1) ({ time: next, step } = taktSchritt(next, now, anchor, dur, song.steps, step));
+      while (next < now + 0.12) {
+        if (now > 1.2) {
+          const k = Math.round((next - anchor) / dur);
+          expect(Math.abs(next - (anchor + k * dur))).toBeLessThan(1e-6);
+          expect(((k % song.steps) + song.steps) % song.steps).toBe(step);
+          const tick = Math.round((next - anchor) * 60);
+          if (step % cycle === 0 && tick >= 0) {
+            expect(planActive(gate.plan, tick)).toBe(false);
+            expect(planActive(gate.plan, tick - 1)).toBe(tick === 0 ? planActive(gate.plan, -1) : true);
+            checked++;
+          }
+        }
+        next += dur;
+        step = (step + 1) % song.steps;
+      }
+    }
+    expect(checked).toBeGreaterThan(8);
   });
 
   it('Windschacht: der Wind trägt über den Schacht auf die Galerie und führt zur Mitte – ohne Wind fällt man hinein', () => {
