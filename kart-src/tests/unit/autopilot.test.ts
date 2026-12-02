@@ -132,11 +132,14 @@ function hostStep(s: KartState, c: { steer: number; buttons: number }, time: num
   return { ev, hit };
 }
 
-/** Zehn Sekunden Autopilot ab diesem Stand: mit dem Planer (budget Schritte je Tick) oder nur mit dem Profi-Gehirn. */
+/**
+ * Zehn Sekunden Autopilot ab diesem Stand: mit dem Planer (budget Schritte je Tick) oder nur mit dem Profi-Gehirn. Danach
+ * (Übergabe) fährt noch zwei Sekunden lang der Profi weiter: Stürze und Bande dort zählen extra (afterFalls, afterWalls).
+ */
 function tenSeconds(
   from: { s: KartState; time: number },
   budget: number,
-): { meters: number; falls: number; plans: number; turbos: number; walls: number; box: boolean } {
+): { meters: number; falls: number; plans: number; turbos: number; walls: number; box: boolean; afterFalls: number; afterWalls: number } {
   const s = copyState(newState(), from.s);
   s.auto = AUTO_TICKS;
   const pilot = new AutoPilot(0);
@@ -160,7 +163,16 @@ function tenSeconds(
     // Durch eine Item-Kiste gefahren? (wie hostGame: stepItems)
     for (const b of TRACK.boxes) if (Math.abs(segDelta(TRACK, b.seg, s.seg)) <= 6 && Math.abs(s.y - b.y) <= 2.5 && Math.hypot(s.x - b.x, s.z - b.z) < BOX_RADIUS) box = true;
   }
-  return { meters: prog * TRACK.step, falls, plans: pilot.planner.stats.plans, turbos, walls, box };
+  let afterFalls = 0;
+  let afterWalls = 0;
+  const next = newAutoBrain(0);
+  for (let k = AUTO_TICKS; k < AUTO_TICKS + 120; k++) {
+    const time = from.time + k;
+    const { ev } = hostStep(s, botCmd(s, next, [], true, { tick: time, time, place: 1, smoke: false }), time, time);
+    if (ev & EV_FALL) afterFalls++;
+    if (ev & EV_WALL) afterWalls++;
+  }
+  return { meters: prog * TRACK.step, falls, plans: pilot.planner.stats.plans, turbos, walls, box, afterFalls, afterWalls };
 }
 
 describe('Autopilot', () => {
@@ -252,11 +264,11 @@ describe('Autopilot', () => {
     }
   });
 
-  it('Planer auf allen Strecken: 3 + 10 Sekunden ohne Sturz, nie spürbar langsamer als der Profi, im Schnitt deutlich weiter, viele Mini-Turbos, kaum Wand', { timeout: 600000 }, () => {
+  it('Planer auf allen Strecken: 3 + 10 Sekunden ohne Sturz, nie spürbar langsamer als der Profi, im Schnitt deutlich weiter, viele Mini-Turbos, kaum Wand; übergibt so, dass es danach weitergeht', { timeout: 600000 }, () => {
     const rows: string[] = [];
     let gain = 0;
     let n = 0;
-    const sum = { turbos: 0, proTurbos: 0, walls: 0, proWalls: 0, boxes: 0, proBoxes: 0 };
+    const sum = { turbos: 0, proTurbos: 0, walls: 0, proWalls: 0, boxes: 0, proBoxes: 0, afterFalls: 0, afterWalls: 0 };
     for (let ti = 0; ti < TRACK_COUNT; ti++) {
       setTrack(ti);
       const cells: string[] = [];
@@ -275,11 +287,13 @@ describe('Autopilot', () => {
         sum.proWalls += pro.walls;
         if (plan.box) sum.boxes++;
         if (pro.box) sum.proBoxes++;
+        sum.afterFalls += plan.afterFalls;
+        sum.afterWalls += plan.afterWalls;
       }
       rows.push(`${TRACK.def.name.padEnd(20)} ${cells.join('  ')}`);
     }
     console.log(
-      `Planer gegen Profi, je 13 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter · Mini-Turbos ${sum.turbos} (Profi ${sum.proTurbos}) · Wand-Ticks ${sum.walls} (Profi ${sum.proWalls}) · mit Kiste ${sum.boxes} (Profi ${sum.proBoxes}) von ${n}`,
+      `Planer gegen Profi, je 13 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter · Mini-Turbos ${sum.turbos} (Profi ${sum.proTurbos}) · Wand-Ticks ${sum.walls} (Profi ${sum.proWalls}) · mit Kiste ${sum.boxes} (Profi ${sum.proBoxes}) von ${n} · nach der Übergabe (2 s Profi): Stürze ${sum.afterFalls}, Wand-Ticks ${sum.afterWalls}`,
     );
     expect(gain / n).toBeGreaterThan(50);
     // Er reiht Mini-Turbos aneinander (Drift kurz lösen, gleich wieder ansetzen – in Kurven zur selben Seite, auf breiter
@@ -289,6 +303,10 @@ describe('Autopilot', () => {
     expect(sum.boxes).toBeGreaterThan(sum.proBoxes);
     // Und nicht auf Kosten der Bande.
     expect(sum.walls).toBeLessThanOrEqual(sum.proWalls + n / 4);
+    // Übergabe (Nachlauf): Er holt in den letzten Schritten keine Meter mehr heraus, wenn das Kart danach stürzt oder an die
+    // Bande prallt – wer dann fährt, übernimmt es in einem Stand, aus dem es weitergeht.
+    expect(sum.afterFalls).toBe(0);
+    expect(sum.afterWalls).toBeLessThanOrEqual(n / 10);
   });
 
   it('Planer: zu Beginn der Rechenphase fährt der Profi und die Bahn wächst nach vorn; danach steht der ganze Plan', () => {
@@ -452,6 +470,50 @@ describe('Autopilot', () => {
       rows.push(`${t.def.name}: ${cells.join(' ')}`);
     }
     console.log(`Treffer durch Hindernisse (Planer/Profi): ${rows.join(' · ')}`);
+    expect(hits).toBe(0);
+  });
+
+  it('Planer weicht auch in der Rechenphase aus: Würde der Profi dort getroffen, endet sie früher (Notausgang)', { timeout: 300000 }, () => {
+    const rows: string[] = [];
+    let hits = 0;
+    let proHits = 0;
+    for (let ti = 0; ti < TRACK_COUNT; ti++) {
+      setTrack(ti);
+      const t = TRACK;
+      const h = t.hazards[0];
+      if (!h) continue;
+      // Anfahrt aus 40 bzw. 80 m: Das Hindernis kommt, solange in der Rechenphase eigentlich noch der Profi fährt.
+      const cells: string[] = [];
+      for (const dist of [40, 80]) {
+        const at = walk(t, h.seg, -Math.round(dist / t.step));
+        for (let phase = 0; phase < 3; phase++) {
+          const t0 = 5000 + Math.round((phase * h.period) / 3);
+          const run = (plan: boolean): number => {
+            const s = gridState(0);
+            placeAt(s, at, 0, 24);
+            s.auto = AUTO_TICKS;
+            const pilot = new AutoPilot(0);
+            const brain = newAutoBrain(0);
+            let n = 0;
+            for (let k = 0; k < AUTO_CALC_TICKS; k++) {
+              const tick = t0 + k;
+              const ctx = { tick, time: tick, place: 1, smoke: false };
+              const c = plan ? pilot.cmd(s, [], true, ctx, NEUTRAL, 1, { steps: 1200 }) : botCmd(s, brain, [], true, ctx);
+              if (hostStep(s, c, tick, tick).hit) n++;
+            }
+            return n;
+          };
+          const plan = run(true);
+          const pro = run(false);
+          hits += plan;
+          proHits += pro;
+          cells.push(`${plan}/${pro}`);
+        }
+      }
+      rows.push(`${t.def.name}: ${cells.join(' ')}`);
+    }
+    console.log(`Treffer in der Rechenphase (Planer/Profi): ${rows.join(' · ')}`);
+    expect(proHits).toBeGreaterThan(0);
     expect(hits).toBe(0);
   });
 

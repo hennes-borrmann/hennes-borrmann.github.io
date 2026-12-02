@@ -27,6 +27,7 @@ import { buildMine } from './mechanics/mine';
 import { buildCanopy } from './mechanics/canopy';
 import { buildAltstadt } from './mechanics/altstadt';
 import { buildRampe } from './mechanics/rampe';
+import { buildKippbrett } from './mechanics/kippbrett';
 import { buildRails } from './mechanics/rails';
 import { buildSizers } from './mechanics/sizers';
 import { buildSnow } from './mechanics/snow';
@@ -84,6 +85,8 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.def.theme === 'rampe') out.push(buildRampe(track, detail, world));
   // Uhrturm: Zahnräder (Drehscheiben), Zifferblatt mit Zeigerbrücke und ihrem Tor, Glocke, Pendelbalken, Gewichte
   if (track.def.theme === 'uhrturm') out.push(buildUhrturm(track, detail, world));
+  // Kippbrett: das Brett samt Löchern, Gängen, Rutsche und Kugeln, Gestell und Antrieb, Neigungszeiger, der Holztrichter
+  if (track.def.theme === 'kippbrett') out.push(buildKippbrett(track, detail, world));
   const presses = track.pulses.some((p) => p.kind === PULSE_PRESS);
   if (track.pulses.some((p) => p.kind === PULSE_VENT || p.kind === PULSE_BOMB) || track.floods.length > 0) out.push(buildLava(track, detail));
   // (Im Dschungel ist ein „Band“ die Querströmung der Furt: die zeichnet mechanics/river.ts.)
