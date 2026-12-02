@@ -154,12 +154,16 @@ const LAT_AHEAD = 0.5;
  * fahren zu lassen, der dem Gegner nicht ausweicht (sonst: Rempler, Neustart, Profi, Rempler …).
  */
 const WARM_POS = 2;
+/** So viele Ticks am Stück darf er im Gedränge Rempler übernehmen, statt neu zu planen (siehe cmd). */
+const TOLERATE = 60;
+/** Gedränge: ein anderes Kart so nah (Mitte zu Mitte, m). */
+const CONTACT = 2.3;
 const WARM_V = 6;
 /** Ab so viel Abweichung vom Erwarteten (m bzw. m/s) wird neu geplant. */
 const OFF_POS = 0.25;
 const OFF_V = 1;
 /** Alle so viele Ticks wird nachgesehen, wo die anderen Karts und die Dinge auf der Strecke gerade sind. */
-const OBSERVE = 10;
+const OBSERVE = 5;
 
 /** Ein Ding auf der Strecke, in das man nicht hineinfahren will (Ölfleck, Rollreifen, Brummkreisel). */
 export interface Obstacle {
@@ -320,6 +324,9 @@ export class AutoPlanner {
   private epoch = 0;
   callsPerTick = 1;
   private suggestedAt = -1;
+  /** Im Gedränge übernommene Abweichungen am Stück; ob seit dem letzten Neuplanen welche übernommen wurden (siehe cmd). */
+  private tolerated = 0;
+  private shifted = false;
   private suggestedScore = -Infinity;
   private readonly env: StepEnv = { canDrive: true, speedFactor: 1, time: 0 };
   private readonly brainTpl: BotBrain;
@@ -343,6 +350,8 @@ export class AutoPlanner {
     this.warmActs = this.carry;
     this.carry = null;
     this.refining = null;
+    this.shifted = false;
+    this.tolerated = 0;
     this.time0 = time;
     this.hostTick0 = hostTick;
     this.end = Math.max(MACRO, ticks);
@@ -505,16 +514,29 @@ export class AutoPlanner {
    * Korrektur) – dann neu planen (start). Sucht im Rahmen von budget weiter und legt am Anfang jedes Schritts fest, was
    * jetzt gefahren wird.
    */
-  cmd(s: KartState, budget: PlanBudget): Cmd | null {
+  cmd(s: KartState, budget: PlanBudget, contact = false): Cmd | null {
     if (!this.root || this.tick >= this.end) return null;
     const e = this.expect;
     if (this.tick > 0) {
       const dv = Math.hypot(e.vx - s.vx, e.vz - s.vz, e.vy - s.vy);
       const dp = Math.hypot(e.x - s.x, e.z - s.z, e.y - s.y);
-      if (dp > OFF_POS || dv > OFF_V || s.spin !== e.spin || s.respawn !== e.respawn) {
-        this.carry = s.spin === e.spin && s.respawn === e.respawn && dp < WARM_POS && dv < WARM_V ? this.planAhead() : null;
+      // (Im Gedränge – ein anderes Kart berührt dieses gerade – schiebt jeder Rempler das Kart ein wenig vom Plan. Statt
+      // jedes Mal neu zu planen (dann führe zu Beginn wieder der Profi, der dem Gegner nicht ausweicht), wird ein kleiner
+      // Versatz übernommen und der Plan weitergefahren – höchstens TOLERATE Ticks am Stück.)
+      // (Ist das Gedränge vorbei, wird einmal neu geplant – mit dem alten Plan als Warmstart –, damit die Suche wieder vom
+      // wirklichen Stand ausgeht.)
+      const off = dp > OFF_POS || dv > OFF_V || s.spin !== e.spin || s.respawn !== e.respawn;
+      const same = s.spin === e.spin && s.respawn === e.respawn && dp < WARM_POS && dv < WARM_V;
+      if (off && contact && same && this.tolerated < TOLERATE) {
+        this.tolerated++;
+        this.shifted = true;
+        copyState(e, s);
+      } else if (off || (this.shifted && !contact)) {
+        this.shifted = false;
+        this.tolerated = 0;
+        this.carry = same ? this.planAhead() : null;
         return null;
-      }
+      } else this.tolerated = 0;
     }
     const j = Math.floor(this.tick / MACRO);
     const k = this.tick % MACRO;
@@ -542,9 +564,11 @@ export class AutoPlanner {
         this.out?.push({ type: 'commit', depth: j + 1, act: n.act });
       } else {
         // Die Suche liegt zurück (oder hat sich verrannt): einen Schritt wie der Profi (bzw. der alte Plan), dahinter von
-        // vorn suchen.
+        // vorn suchen. Hat sie sich verrannt, den nächsten Schritt des Verlaufs, in dem der Sturz am spätesten käme – das
+        // lässt der neuen Suche die meiste Zeit für einen Ausweg.
         if (lost) this.stats.restarts++;
-        const n = this.expand(this.fixed[j], lost ? PROFI : this.warmAct(this.fixed[j]));
+        const late = lost ? this.latestFall(j) : null;
+        const n = late ?? this.expand(this.fixed[j], lost ? PROFI : this.warmAct(this.fixed[j]));
         this.fixed[j + 1] = n;
         this.out?.push({ type: 'commit', depth: j + 1, act: n.act });
         this.frontier = [n];
@@ -878,6 +902,26 @@ export class AutoPlanner {
     return out;
   }
 
+  /** Unter lauter stürzenden Verläufen der, in dem der erste Sturz nach Stufe j am spätesten kommt: sein Schritt j + 1. */
+  private latestFall(j: number): Node | null {
+    let best: Node | null = null;
+    let at = -1;
+    for (const n of this.frontier) {
+      if (n.depth <= j + 1) continue;
+      // (erster neuer Sturz: die früheste Stufe nach j, in der die Zahl der Stürze steigt)
+      let f = Infinity;
+      for (let x: Node | null = n; x && x.parent && x.depth > j; x = x.parent) if (x.falls > x.parent.falls) f = x.depth;
+      if (f > at || (f === at && best && n.score > best.score)) {
+        at = f;
+        best = n;
+      }
+    }
+    if (!best) return null;
+    let n: Node = best;
+    while (n.depth > j + 1) n = n.parent!;
+    return n;
+  }
+
   /** Der beste Verlauf ohne weiteren Sturz ab Stufe j (null, wenn jeder stürzt). */
   private safest(j: number): Node | null {
     let best: Node | null = null;
@@ -1194,7 +1238,9 @@ export class AutoPilot {
       p.observe(others, things, boxes);
       this.seen = 0;
     }
-    let c = p.cmd(s, budget);
+    let contact = false;
+    for (const o of others) if (o.respawn === 0 && Math.abs(o.y - s.y) < 1.6 && Math.hypot(o.x - s.x, o.z - s.z) < CONTACT) contact = true;
+    let c = p.cmd(s, budget, contact);
     if (!c) {
       // Nicht mehr auf dem Plan: vom jetzigen Stand neu planen (die ersten Schritte fährt dabei gleich der Profi).
       fresh(autoCalcLeft(s));
