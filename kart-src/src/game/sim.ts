@@ -237,8 +237,8 @@ export const ITEM_HOOK = 15;
  */
 export const ITEM_AUTO = 16;
 /**
- * "Super-Autopilot": derselbe Autopilot, nur hält er eine Minute (nach den drei Sekunden „Weg wird berechnet“). Selten –
- * in einem von hundert Fällen – und nur für den Letzten. Der Planer rechnet die Minute in Stücken von AUTO_PLAN_TICKS:
+ * "Super-Autopilot": derselbe Autopilot, nur hält er 30 Sekunden (nach den drei Sekunden „Weg wird berechnet“). Selten –
+ * in einem von hundert Fällen – und nur für den Letzten. Der Planer rechnet die 30 s in Stücken von AUTO_PLAN_TICKS:
  * das nächste jeweils während der letzten AUTO_CALC_TICKS des laufenden voraus (planner.ts).
  */
 export const ITEM_SUPER = 17;
@@ -251,7 +251,7 @@ export const AUTO_CALC_TICKS = 180;
 export const AUTO_PLAN_TICKS = 600;
 export const AUTO_TICKS = AUTO_CALC_TICKS + AUTO_PLAN_TICKS;
 /** Super-Autopilot: so lange fährt er den Plan (Ticks) und so lange übernimmt er insgesamt. */
-export const SUPER_PLAN_TICKS = 3600;
+export const SUPER_PLAN_TICKS = 1800;
 export const SUPER_TICKS = AUTO_CALC_TICKS + SUPER_PLAN_TICKS;
 
 /** Autopilot: so viele Ticks dauert die Rechenphase noch (0 = vorbei oder aus). */

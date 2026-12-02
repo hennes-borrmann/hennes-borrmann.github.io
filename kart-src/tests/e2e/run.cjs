@@ -853,8 +853,8 @@ async function main() {
     await h6.page.click('#btn-step-next');
     check('„Zur Lobby“ führt zurück auf die Bühne', (await h6.page.getAttribute('.view-lobby', 'data-step')) === '3');
     await lobbyStep(h6.page, 2);
-    check('Fünfundzwanzig Strecken stehen zur Wahl', (await h6.page.locator('.track-card').count()) === 25);
-    check('Jede Strecke als Kachel mit Bild', (await h6.page.locator('.track-card img.track-img').count()) === 25);
+    check('Vierundzwanzig Strecken stehen zur Wahl', (await h6.page.locator('.track-card').count()) === 24);
+    check('Jede Strecke als Kachel mit Bild', (await h6.page.locator('.track-card img.track-img').count()) === 24);
     check('Mitspieler kann Strecke und KI-Stärke nicht ändern', (await c6.page.locator('.track-card').first().isDisabled()) && (await c6.page.locator('#ai-level button').first().isDisabled()));
     await pickTrack(h6.page, 1);
     await lobbyStep(h6.page, 3);
@@ -2357,14 +2357,14 @@ async function main() {
     await toLobby(h7.page);
     await c7.page.waitForSelector('#app[data-view="lobby"]', { timeout: 15000 });
 
-    // Magnetwerk: In der Magnettrommel schraubt sich die Bahn über Wand und Decke; die Deckenplatten schalten nach Fahrplan
+    // Magnetwerk (aus dem Spiel genommen, nur mit &alle=1 – am Ende der Liste): In der Magnettrommel schraubt sich die Bahn über Wand und Decke; die Deckenplatten schalten nach Fahrplan
     // ab – auf beiden Bildschirmen gleich, links und rechts nie zugleich; an der Wand halten die Magnete ein Kart fest.
-    await pickTrack(h7.page, 17);
-    await c7.page.waitForFunction(() => window.__kart.lobby().track === 17, null, { timeout: 5000 });
+    await pickTrack(h7.page, 24);
+    await c7.page.waitForFunction(() => window.__kart.lobby().track === 24, null, { timeout: 5000 });
     await clickReady(c7.page);
     await h7.page.waitForFunction(() => !document.getElementById('btn-start').disabled, null, { timeout: 8000 });
     await clickStart(h7.page);
-    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 17, null, { timeout: 30000 });
+    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 24, null, { timeout: 30000 });
     const plateState = (d) => d.plates.map((p) => (p.off ? 1 : 0)).join('');
     const [dH0, dC0] = await Promise.all([kart(h7.page, 'drum(1, 580)'), kart(c7.page, 'drum(1, 580)')]);
     const [dH1, dC1] = await Promise.all([kart(h7.page, 'drum(4, 480)'), kart(c7.page, 'drum(4, 480)')]);
@@ -2398,12 +2398,12 @@ async function main() {
     // Neonhochbahn: Auf dem Schwebeband schweben die Karts; es dreht sich senkrecht an eine Fassade, zwei Magnetlinien wandern
     // darüber – nach der Rennzeit, auf beiden Bildschirmen gleich. Die U-Bahn hält nach Fahrplan im Bahnhof; das Tor zur
     // Abkürzung über ihr Dach folgt ihm.
-    await pickTrack(h7.page, 19);
-    await c7.page.waitForFunction(() => window.__kart.lobby().track === 19, null, { timeout: 5000 });
+    await pickTrack(h7.page, 18);
+    await c7.page.waitForFunction(() => window.__kart.lobby().track === 18, null, { timeout: 5000 });
     await clickReady(c7.page);
     await h7.page.waitForFunction(() => !document.getElementById('btn-start').disabled, null, { timeout: 8000 });
     await clickStart(h7.page);
-    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 19, null, { timeout: 30000 });
+    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 18, null, { timeout: 30000 });
     const lineState = (b) => b.lines.map((x) => x.toFixed(3)).join('/');
     const [nH0, nC0] = await Promise.all([kart(h7.page, 'band(2, 200)'), kart(c7.page, 'band(2, 200)')]);
     const [nH1, nC1] = await Promise.all([kart(h7.page, 'band(3.5, 200)'), kart(c7.page, 'band(3.5, 200)')]);
@@ -2433,12 +2433,12 @@ async function main() {
     // Talsperre: Das Schleusentor folgt seinem Fahrplan – auf beiden Bildschirmen gleich, mal offen, mal zu. Auf der
     // Überlaufrinne drückt das Wasser zur Kante: Wer nicht gegenlenkt, wird zur Seite geschoben (oder fällt in die Rinne).
     // Im Stausee wird getaucht.
-    await pickTrack(h7.page, 20);
-    await c7.page.waitForFunction(() => window.__kart.lobby().track === 20, null, { timeout: 5000 });
+    await pickTrack(h7.page, 19);
+    await c7.page.waitForFunction(() => window.__kart.lobby().track === 19, null, { timeout: 5000 });
     await clickReady(c7.page);
     await h7.page.waitForFunction(() => !document.getElementById('btn-start').disabled, null, { timeout: 8000 });
     await clickStart(h7.page);
-    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 20, null, { timeout: 30000 });
+    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 19, null, { timeout: 30000 });
     let lockSame = true;
     let lockOpen = 0;
     let lockShut = 0;
@@ -2480,7 +2480,7 @@ async function main() {
 
     // Kristallmine: Die Weiche zum Sprengort folgt ihrem Fahrplan, die Sprengladungen gehen im Takt hoch – auf beiden
     // Bildschirmen gleich. Wer an einer Ladung steht, wenn sie hochgeht, wird geworfen (auch auf dem Bildschirm des anderen).
-    const KRISTALL = 21;
+    const KRISTALL = 20;
     await pickTrack(h7.page, KRISTALL);
     await c7.page.waitForFunction((k) => window.__kart.lobby().track === k, KRISTALL, { timeout: 5000 });
     await clickReady(c7.page);
@@ -2558,12 +2558,12 @@ async function main() {
     // Baumkronenpfad: Die Hängebrücken heben sich und pendeln quer nach der Rennzeit, die Tannenzapfen fallen im Takt – auf
     // beiden Bildschirmen gleich. Wer mitten auf einer Brücke steht, pendelt mit ihr. Zwei Abkürzungen mit Risiko: der Ast
     // ohne Geländer und der hohle Baumriese mit der Öffnung im Boden; im Teich wird getaucht.
-    await pickTrack(h7.page, 22);
-    await c7.page.waitForFunction(() => window.__kart.lobby().track === 22, null, { timeout: 5000 });
+    await pickTrack(h7.page, 21);
+    await c7.page.waitForFunction(() => window.__kart.lobby().track === 21, null, { timeout: 5000 });
     await clickReady(c7.page);
     await h7.page.waitForFunction(() => !document.getElementById('btn-start').disabled, null, { timeout: 8000 });
     await clickStart(h7.page);
-    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 22, null, { timeout: 30000 });
+    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 21, null, { timeout: 30000 });
     let canopySame = true;
     let swings = 0;
     let coneDrops = 0;
@@ -2613,12 +2613,12 @@ async function main() {
     // Dächerjagd: Die Straßenbahn fährt nach der Rennzeit (auf beiden Bildschirmen gleich), hält an der Haltestelle und ist
     // zwischendurch in der Remise. Zwei Abkürzungen: die Dachsprung-Kette ('risk', drei Lücken) und die Markthalle ('item');
     // Gleitflug vom Kirchturm, Tauchen im Kanal. Wer auf die Lücke der Dachsprung-Kette gesetzt wird, fällt in die Gasse.
-    await pickTrack(h7.page, 23);
-    await c7.page.waitForFunction(() => window.__kart.lobby().track === 23, null, { timeout: 5000 });
+    await pickTrack(h7.page, 22);
+    await c7.page.waitForFunction(() => window.__kart.lobby().track === 22, null, { timeout: 5000 });
     await clickReady(c7.page);
     await h7.page.waitForFunction(() => !document.getElementById('btn-start').disabled, null, { timeout: 8000 });
     await clickStart(h7.page);
-    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 23, null, { timeout: 30000 });
+    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 22, null, { timeout: 30000 });
     {
       let same = true;
       let halted = 0;
@@ -2661,7 +2661,7 @@ async function main() {
     // Startrampe: Alle 40 s ein Start – der Starttakt, das Tor des Flammengrabens und der Raupentransporter mit der Schranke
     // am Transporterdach folgen der Rennzeit, auf beiden Bildschirmen gleich. Beim Start schiebt der Abgasstoß, wer neben der
     // Flammenzone steht, zur Seite – und wer in ihr steht, wird geworfen; beides sieht auch Ben.
-    const RAMPE = 24;
+    const RAMPE = 23;
     await pickTrack(h7.page, RAMPE);
     await c7.page.waitForFunction((k) => window.__kart.lobby().track === k, RAMPE, { timeout: 5000 });
     await clickReady(c7.page);

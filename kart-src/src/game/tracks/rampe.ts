@@ -7,9 +7,9 @@
 //      Feuer heraus (mechanics.ts, PULSE_FLAME: Treffer), und der Abgasstoß schiebt rings herum alles zur Seite (winds).
 //   3. Serviceturm: Die Straße schraubt sich in einer Steilkurven-Wendel (gut 28° nach innen geneigt) außen um den
 //      stählernen Turm 44 m hinauf.
-//   4. Magnetring: Vom Turm führt das Schwebeband (mechanics.ts: Band) über eine Brücke zur Rakete und dreht sich in einem
-//      Ring um sie senkrecht an die Wand – man fährt an der Innenseite des Rings, die Rakete vor Augen (gerechnet flach,
-//      gezeigt gedreht: twistWarp). Danach Absprung und Gleitflug über den Platz, unter der eigenen Brücke hindurch.
+//   4. Ringbrücke: Vom Turm führt eine Brücke zur Rakete und geht in einen Ring über, der sie als Steilkurve links herum
+//      umrundet und dabei fällt – die Rakete immer vor Augen. Danach Absprung und Gleitflug über den Platz, unter der
+//      eigenen Brücke hindurch.
 //   5. Landung auf dem Dünenhügel, Kehre und durch den Kriechweg des Raupentransporters zurück zur Startgeraden.
 //
 // Zwei echte Abkürzungen, jede mit Preis:
@@ -37,8 +37,8 @@ function bogen(cx: number, cz: number, r: number, a0: number, a1: number, y0: nu
   return out;
 }
 
-/** Die Rakete (Mitte der Startrampe und des Magnetrings): Lage, Halbmesser des Bandrings (gerechnet), Achsabstand des Bands. */
-export const RAKETE = { x: 0, z: 0, r: 24, axis: 9 };
+/** Die Rakete (Mitte der Startrampe und der Ringbrücke): Lage und Halbmesser des Rings (Mitte der Fahrbahn). */
+export const RAKETE = { x: 0, z: 0, r: 24 };
 /** Serviceturm: Mitte und Halbmesser der Wendel. */
 export const TURM = { x: 106, z: -70, r: 24 };
 /** Startplatz: Höhe des Platzes und der Oberkante der Startrampe (Meter). */
@@ -72,8 +72,8 @@ export const RAMPE: TrackDef = {
   id: 'rampe',
   name: 'Startrampe',
   theme: 'rampe',
-  blurb: 'Raketenstartplatz an der Küste: durch den Flammengraben unter der Rakete, in der Steilkurven-Wendel um den Serviceturm, auf dem Magnetring an der Wand um die Rakete, Gleitflug über den Platz und durch den Kriechweg des Raupentransporters.',
-  twist: 'Alle 40 Sekunden ein Start – Countdown, Abgasstrahl, Abgasstoß. Drei Fahrarten: Steilkurve, Schwebeband an der Wand, Gleitflug. Abkürzungen durch den Flammengraben (nur zwischen den Starts) und über die Plattform des fahrenden Raupentransporters.',
+  blurb: 'Raketenstartplatz an der Küste: durch den Flammengraben unter der Rakete, in der Steilkurven-Wendel um den Serviceturm, auf der Ringbrücke in Steilkurve um die Rakete, Gleitflug über den Platz und durch den Kriechweg des Raupentransporters.',
+  twist: 'Alle 40 Sekunden ein Start – Countdown, Abgasstrahl, Abgasstoß. Steilkurven an Turm und Ring, Gleitflug vom Ring. Abkürzungen durch den Flammengraben (nur zwischen den Starts) und über die Plattform des fahrenden Raupentransporters.',
   grade: 3,
   surface: 'asphalt',
   points: [
@@ -91,9 +91,9 @@ export const RAMPE: TrackDef = {
     [122, -34, 3.5],
     // 9–28: die Wendel um den Serviceturm, links herum hinauf
     ...WENDEL,
-    // 29: die Brücke zur Rakete (Schwebeband)
+    // 29: die Brücke zur Rakete
     [40, -55, 47.5],
-    // 30–37: der Magnetring um die Rakete
+    // 30–37: die Ringbrücke um die Rakete
     ...RING,
     // 38–41: Gleitflug nach Westnordwesten, Landung auf dem Dünenhügel
     [-30, -40, 31],
@@ -123,18 +123,19 @@ export const RAMPE: TrackDef = {
   bank: 1.2,
   fallDepth: 6,
   landmarkAt: R0 + 3,
-  // Die Wendel hängt frei am Turm, Brücke und Magnetring frei in der Luft – und das Stück Anlauf bis zur Kante des
+  // Die Wendel hängt frei am Turm, Brücke und Ring frei in der Luft – und das Stück Anlauf bis zur Kante des
   // Gleitflugs (sonst zöge es das Gelände zu sich hinauf).
   decks: [[W0 + 0.6, R1 + 0.8]],
   widths: [
-    // Schwebeband wie in der Neonhochbahn
+    // Brücke und Ring: etwas schmaler als die Straße
     [W1 + 0.3, R1 + 0.6, 5.6, 0.9],
   ],
   banks: [
     // Wendel um den Serviceturm: links herum, gut 28° nach innen geneigt
     [W0 + 0.4, W1 - 0.3, 0.55],
-    // Brücke und Ring: das Band liegt eben (die Verdrehung macht das Bild)
-    [W1, R1 + 0.6, 0],
+    // Brücke eben, der Ring links herum gut 24° nach innen geneigt
+    [W1, R0 - 0.2, 0],
+    [R0 + 0.3, R1 - 0.3, 0.45],
     // flach an Gabelungen und Einmündungen, und auf der Sohle des Kriechwegs
     [1.3, 2.4, 0],
     [7.3, 8.5, 0],
@@ -142,21 +143,7 @@ export const RAMPE: TrackDef = {
     [46.6, 49.4, 0],
     [52.6, 53.9, 0],
   ],
-  bands: [
-    {
-      from: W1 + 0.3,
-      to: R1 + 0.6,
-      radius: RAKETE.axis,
-      twists: [
-        [W1 + 1.2, 0],
-        [R0 + 0.4, 90],
-        [R1 - 1.4, 90],
-        [R1 + 0.4, 0],
-      ],
-    },
-  ],
   surfaces: [
-    [W1 + 0.3, R1 + 0.6, 'band'],
     // Startplatz: Beton
     [6.9, 7.6, 'concrete'],
   ],

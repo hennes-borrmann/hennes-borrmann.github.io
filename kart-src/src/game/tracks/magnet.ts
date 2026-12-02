@@ -1,4 +1,5 @@
-// 18 · Magnetwerk – eine stillgelegte Fabrik für Elektromagnete, nachts in Betrieb genommen.
+// Magnetwerk (aus dem Spiel genommen: steht am Ende von TRACK_DEFS hinter RELEASED_TRACKS, nur mit ?alle=1 zu wählen) –
+// eine stillgelegte Fabrik für Elektromagnete, nachts in Betrieb genommen.
 //
 // Herzstück ist die Magnettrommel (mechanics.ts: Drum): eine riesige, liegende Röhre, an deren Innenwand die Bahn sich
 // einmal ganz herumschraubt – die rechte Wand hinauf, über die Decke, die linke Wand hinunter. Magnete halten die

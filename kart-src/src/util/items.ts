@@ -137,7 +137,7 @@ export const ITEMS: Record<number, ItemInfo> = {
   },
   [ITEM_SUPER]: {
     name: 'Super-Autopilot',
-    hint: 'Fährt 1 Minute für dich',
+    hint: 'Fährt 30 Sekunden für dich',
     // Lenkrad mit Krone darüber.
     icon:
       '<circle cx="12" cy="14.600" r="7.400" fill="none" stroke="currentColor" stroke-width="2.400"/>' +
