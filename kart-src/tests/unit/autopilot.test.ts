@@ -280,10 +280,10 @@ describe('Autopilot', () => {
     console.log(
       `Planer gegen Profi, je 13 s:\n${rows.join('\n')}\nim Schnitt ${(gain / n).toFixed(1)} m weiter · Mini-Turbos ${sum.turbos} (Profi ${sum.proTurbos}) · Wand-Ticks ${sum.walls} (Profi ${sum.proWalls}) · mit Kiste ${sum.boxes} (Profi ${sum.proBoxes}) von ${n}`,
     );
-    expect(gain / n).toBeGreaterThan(35);
+    expect(gain / n).toBeGreaterThan(50);
     // Er reiht Mini-Turbos aneinander (Drift kurz lösen, gleich wieder ansetzen – in Kurven zur selben Seite, auf breiter
     // Strecke im Zickzack) – viel öfter als der Profi.
-    expect(sum.turbos).toBeGreaterThan(sum.proTurbos * 5);
+    expect(sum.turbos).toBeGreaterThan(sum.proTurbos * 8);
     // Item-Kisten sammelt er unterwegs ein (ohne Item in der Hand) – öfter als der Profi.
     expect(sum.boxes).toBeGreaterThan(sum.proBoxes);
     // Und nicht auf Kosten der Bande.
@@ -527,7 +527,7 @@ describe('Autopilot', () => {
       const plan = run(true);
       rows.push(`${TRACK.def.name}: Planer ${plan.meters.toFixed(0)} m, Profi ${pro.meters.toFixed(0)} m`);
       expect(plan.falls, TRACK.def.name).toBe(0);
-      expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters + 200);
+      expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters + 230);
     }
     console.log(`Super-Autopilot, 63 s: ${rows.join(' · ')}`);
   });
