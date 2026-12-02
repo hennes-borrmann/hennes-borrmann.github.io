@@ -1,4 +1,4 @@
-// 25 · Flipperhalle – auf dem Spielfeld eines haushohen Flipperautomaten, nachts in einer Spielhalle.
+// 26 · Flipperhalle – auf dem Spielfeld eines haushohen Flipperautomaten, nachts in einer Spielhalle.
 //
 // Das Spielfeld liegt wie bei jedem Flipper schräg: Es steigt vom Fuß (den Flipperarmen, im Süden) zum Kopf (der
 // Umlaufbahn, im Norden) um gut 10 % an (feldY). Die Fahrbahnen sind Bahnen auf dem Spielfeld, eingefasst von verchromten
