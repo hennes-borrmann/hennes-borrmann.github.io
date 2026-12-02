@@ -131,7 +131,9 @@ import {
   type KartState,
   type StepEnv,
   BTN_ITEM,
+  ROCKET_TICKS,
 } from './sim';
+import { boardLift } from './brett';
 import {
   EDGE_GAP,
   EDGE_GLIDE,
@@ -917,7 +919,9 @@ export class HostGame implements GameView {
     k.state.x = t.px[seg] + rightX(t, seg) * lat;
     k.state.z = t.pz[seg] + rightZ(t, seg) * lat;
     // up: so viele Meter über der Fahrbahn loslassen (das Kart fällt oder sinkt dann von dort)
-    k.state.y = t.py[seg] + lat * t.bank[seg] + up;
+    // (Auf einem Kippbrett oder Ponton zählt die Fahrbahn, wie sie gerade liegt.)
+    const g = t.boards.length > 0 ? groundNow(t, seg, 0, lat, this.tick - this.goTick) : NO_GROUND;
+    k.state.y = (g === NO_GROUND ? t.py[seg] + lat * t.bank[seg] : g) + up;
     k.state.heading = Math.atan2(t.tx[seg], t.tz[seg]);
     k.state.vx = k.state.vy = k.state.vz = 0;
     k.progress = addProgress(t, k.progress, before, seg);
@@ -1510,6 +1514,8 @@ export class HostGame implements GameView {
     s.aimX = t.px[seg] + rightX(t, seg) * lat;
     s.aimZ = t.pz[seg] + rightZ(t, seg) * lat;
     s.aimY = centerHeight(t, seg, 0) + lat * t.bank[seg] + 0.6;
+    // (Auf einem Kippbrett: so, wie die Platte bei der Landung liegt.)
+    if (t.boards.length > 0) s.aimY += boardLift(t, seg, 0, lat, this.tick - this.goTick + Math.max(0, ROCKET_TICKS + 1 - s.rocket));
   }
 
   /**
@@ -1784,6 +1790,12 @@ export class HostGame implements GameView {
       } else if (th.kind === THING_OIL) {
         radius = OIL_RADIUS;
         reach = 0.6;
+        // (Auf einem Kippbrett hebt und senkt sich der Fleck mit der Platte.)
+        if (t.boards.length > 0 && th.seg < t.total && t.boardOf[th.seg] >= 0) {
+          projectOnTrack(t, th.x, th.z, th.seg);
+          const g = groundNow(t, proj.seg, proj.along, proj.lat, this.tick - this.goTick);
+          if (g !== NO_GROUND) th.y = g;
+        }
       } else if (th.kind === THING_TOP) {
         // Brummkreisel: der Strecke folgen, seitlich auf das Ziel zuhalten
         const target = th.target >= 0 ? this.karts.get(th.target) : undefined;
