@@ -52,8 +52,7 @@ function bogen(cx: number, cz: number, r: number, a0: number, a1: number, step =
 
 /** Umlaufbahn: oben um das Spielfeld (Mitte und Halbmesser der Fahrbahnmitte). */
 export const ORBIT = { x: 0, z: -40, r: 108 };
-/** Die beiden Flipperarme am Fuß (Drehpunkt) und der Ausguss dazwischen. */
-export const FLIPPER_L = { x: -40, z: 190 };
+/** Drehpunkt des rechten Flipperarms (er schießt die Kugel ab; der linke liegt am Schlagfeld der Flipperrampe) und der Ausguss. */
 export const FLIPPER_R = { x: 30, z: 206 };
 export const AUSGUSS = { x: 4, z: 226 };
 /** Takt der Flipperarme (Sekunden) – beide schlagen zugleich. */
