@@ -2371,7 +2371,7 @@ async function main() {
     await clickReady(c7.page);
     await h7.page.waitForFunction(() => !document.getElementById('btn-start').disabled, null, { timeout: 8000 });
     await clickStart(h7.page);
-    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 24, null, { timeout: 30000 });
+    await c7.page.waitForFunction((k) => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === k, MAGNET, { timeout: 30000 });
     const plateState = (d) => d.plates.map((p) => (p.off ? 1 : 0)).join('');
     const [dH0, dC0] = await Promise.all([kart(h7.page, 'drum(1, 580)'), kart(c7.page, 'drum(1, 580)')]);
     const [dH1, dC1] = await Promise.all([kart(h7.page, 'drum(4, 480)'), kart(c7.page, 'drum(4, 480)')]);
@@ -2782,12 +2782,13 @@ async function main() {
         same && south > 20 && north > 20 && turning > 10 && warned > 6 && ballSpan[0] === 0 && ballSpan[1] === 1 && info.period === 20 && info.shortcuts.join() === 'risk,',
         `Takt ${info.period} s · Süden tief ${south}, Norden tief ${north}, dreht ${turning}, Ansage ${warned} Stichproben · Kugel im Ostgang ${ballSpan[0]}–${ballSpan[1]}${same ? '' : ', Bildschirme verschieden'}`,
       );
-      // Hangabtrieb: Die Rennzeit springt in die Lage „Süden tief“ (die erste Drehung kommt erst 2,5 s nach dem Start); Anna
-      // steht still im Nordgang (der quer zur Achse liegt) –
-      // sie rutscht nach rechts (Süden), auf beiden Bildschirmen. Danach in die Lage „Norden tief“: sie rutscht nach links.
-      const slide = async (sec) => {
-        await kart(h7.page, `clock(${sec})`);
-        return h7.page.evaluate(async () => {
+      // Hangabtrieb: Die Rennzeit springt mitten in eine Ruhelage – „Süden tief“ liegt von 16 bis 22,5 s, „Norden tief“ von 6
+      // bis 12,5 s –, Anna steht still im Nordgang (der quer zur Achse liegt): Sie rutscht nach rechts (Süden) bzw. nach
+      // links (Norden), auf beiden Bildschirmen. Uhr stellen, Aufsetzen und Messen geschehen in einem Zug im Browser, und
+      // die Ruhelage lässt über 5 s Luft: Ohne Grafikkarte und unter Last vergehen zwischen zwei Aufrufen leicht Sekunden
+      // Rennzeit – sonst misst die Prüfung womöglich ein Brett, das schon kippt. Mitgemessen: Rennzeit und Neigung.
+      const slide = (sec) =>
+        h7.page.evaluate(async (sec) => {
           const k = window.__kart;
           // (mitten im Nordgang, zwischen den beiden Querkugeln)
           const m = 575;
@@ -2795,28 +2796,43 @@ async function main() {
           const r = k.spot(m, 1, 0);
           const rx = r[0] - a[0];
           const rz = r[2] - a[2];
-          for (let n = 0; n < 20; n++) {
+          k.clock(sec);
+          for (let n = 0; n < 4; n++) {
             k.place(0, m, 0, -1);
             await new Promise((res) => setTimeout(res, 16));
           }
           const s0 = k.authoritative(0);
+          const b0 = k.kippbrett();
           await new Promise((res) => setTimeout(res, 900));
           const s1 = k.authoritative(0);
-          return { side: (s1.x - s0.x) * rx + (s1.z - s0.z) * rz, x0: s0.x, z0: s0.z, rx, rz };
-        });
-      };
-      const toSouth = await slide(0.3);
+          const b1 = k.kippbrett();
+          return {
+            side: (s1.x - s0.x) * rx + (s1.z - s0.z) * rz,
+            x0: s0.x,
+            z0: s0.z,
+            rx,
+            rz,
+            from: b0.time / 60,
+            to: b1.time / 60,
+            // (die schwächere Neigung des Messfensters – 0, wenn das Brett dazwischen die Seite gewechselt hat)
+            degrees: Math.sign(b0.degrees) === Math.sign(b1.degrees) ? Math.sign(b0.degrees) * Math.min(Math.abs(b0.degrees), Math.abs(b1.degrees)) : 0,
+          };
+        }, sec);
+      // (Die Rennzeit lässt sich erst stellen, wenn das Rennen läuft – nicht im Countdown.)
+      await h7.page.waitForFunction(() => window.__kart.race().time > 30, null, { timeout: 30000 });
+      const toSouth = await slide(17);
       let benSouth = 0;
       for (const until = Date.now() + 1200; Date.now() < until; ) {
         const e = (await kart(c7.page, 'entities()')).find((q) => q.slot === 0);
         if (e) benSouth = Math.max(benSouth, (e.x - toSouth.x0) * toSouth.rx + (e.z - toSouth.z0) * toSouth.rz);
         await sleep(60);
       }
-      const toNorth = await slide(9);
+      const toNorth = await slide(7);
+      const span = (q) => `${q.from.toFixed(1)}–${q.to.toFixed(1)} s, ${q.degrees.toFixed(1)}°`;
       check(
         'Hangabtrieb: Auf dem gekippten Brett rutscht Anna zur tiefen Seite (Süden bzw. Norden) – auch auf Bens Bildschirm',
-        toSouth.side > 0.8 && toNorth.side < -0.8 && benSouth > 0.5,
-        `${toSouth.side.toFixed(2)} m nach Süden, ${(-toNorth.side).toFixed(2)} m nach Norden, bei Ben ${benSouth.toFixed(2)} m`,
+        toSouth.degrees > 5.9 && toNorth.degrees < -5.9 && toSouth.side > 0.8 && toNorth.side < -0.8 && benSouth > 0.5,
+        `${toSouth.side.toFixed(2)} m nach Süden (${span(toSouth)}), ${(-toNorth.side).toFixed(2)} m nach Norden (${span(toNorth)}), bei Ben ${benSouth.toFixed(2)} m`,
       );
     }
     await toLobby(h7.page);

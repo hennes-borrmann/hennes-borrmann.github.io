@@ -16,7 +16,7 @@
 // Keine eigenen Shader, keine Lichtquelle, keine Texturen. Zeichenaufrufe: Brett (Platte und Gänge, Toon) + Farbe
 // (unbeleuchtet) + Banden (Toon), Übergänge (Toon), Kugeln (Instanzen, Toon) mit Kontur und ihre Schatten, Zahnräder und
 // Zeiger (je eine Instanzgruppe), zwei Drehknöpfe mit Kontur, Lampen (unbeleuchtet), Gestell und Trichter (Toon) mit
-// Kontur = 16; rund 25 000 Dreiecke (die Hälfte davon Banden und Boden der Gänge).
+// Kontur = 16; rund 29 000 Dreiecke (gut die Hälfte davon Banden und Boden der Gänge).
 
 import * as THREE from 'three';
 import { ballPose, boardLiftXZ, boardMatrix, boardSlope, boardTurning, boardWarning, newBallPose, type Board } from '../../game/brett';
