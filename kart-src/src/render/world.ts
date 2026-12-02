@@ -34,6 +34,7 @@ import { PLATZ } from '../game/tracks/rampe';
 import { inLake, landCut, landHeight } from './life/talsperreLand';
 import { pondTest } from './life/baumLand';
 import { landCut as daecherCut, landHeight as daecherLand } from './life/daecherLand';
+import { seifeCut } from './mechanics/seife';
 import { buildScenery } from './scenery';
 import { THEMES, type Theme } from './themes';
 import { INK, addSmoothNormals, outlineMaterial, rgb, toonMaterial } from './toon';
@@ -273,7 +274,8 @@ export class World {
     // (Dächerjagd: der Hang der Altstadt, Kanal und Hafenbecken – life/daecherLand.ts.)
     const daecher = t.def.theme === 'daecher';
     this.land = dam ? (x, z) => landHeight(x, z, t.sea) : daecher ? daecherLand(t) : null;
-    this.landCut = dam ? (x, z) => landCut(x, z) : daecher ? daecherCut(t, this.terrainCell) : null;
+    // (Seifenwerk: Strudelbecken in der Wanne und Laugenbecken unter dem Blasenaufzug – mechanics/seife.ts.)
+    this.landCut = dam ? (x, z) => landCut(x, z) : daecher ? daecherCut(t, this.terrainCell) : t.def.theme === 'seife' ? seifeCut(t) : null;
     // (Baumkronenpfad: der Waldteich, durch den die Strecke taucht – life/baumLand.ts.)
     this.lake = dam ? (x, z) => inLake(x, z, 6) : t.def.theme === 'baum' ? pondTest(t) : null;
 
@@ -510,17 +512,24 @@ export class World {
           if (t.def.theme === 'rampe') return { a: rgb(0x343a46), b: rgb(0x3b4250), c: rgb(0x5ff3ff), band: 2, plain: false, lines: true, line: rgb(0x5ff3ff), kerbs: false, shoulder: rgb(0xd8591f), detail: 'none', barrier: 'rail', wallA: rgb(0x3a404c), wallB: rgb(0xff8a2a) };
           return { a: rgb(0x1b2150), b: rgb(0x20275c), c: rgb(0x5ff3ff), band: 2, plain: false, lines: true, line: rgb(0x5ff3ff), kerbs: false, shoulder: rgb(0x2a7fd6), detail: 'none', barrier: 'rail', wallA: rgb(0x1f2240), wallB: rgb(0x5ff3ff) };
         case 'concrete':
+          // (Seifenwerk: blasser, lila getönter Werksboden, weiße Randlinien, Mauer weiß mit rosa Feldern.)
+          if (t.def.theme === 'seife') return { a: col(0xcfc8d8), b: col(0xc7c0d1), c: col(0x9a92a8), band: 3, plain: false, lines: true, line: col(0xffffff), kerbs: false, shoulder: col(0xb8b0c6), detail: 'plates', barrier: 'stone', wallA: col(0xf6f2f8), wallB: col(0xf27fb0) };
           // Beton (Talsperre): heller, warmgrauer Beton mit Fugen, Brüstung aus Betonquadern, weiße Randlinien
           return { a: col(0xc4bfb4), b: col(0xbab5aa), c: col(0x8e897f), band: 3, plain: false, lines: true, line: col(0xf4f0e6), kerbs: false, shoulder: col(0xa8a397), detail: 'plates', barrier: 'stone', wallA: col(0xd2cdc1), wallB: col(0xa9a397) };
         case 'bark':
           // Rinde (Baumkronenpfad: der Ast ohne Geländer): dunkle, längs gefurchte Borke mit helleren Graten, keine Markierung
           return { a: col(0x6e4a30), b: col(0x664429), c: col(0x8f6a48), band: 2, plain: false, lines: false, kerbs: false, shoulder: col(0x5a3a24), detail: 'ruts', barrier: 'rope', wallA: wood[1], wallB: col(0xf2e6c8) };
         case 'tiles':
+          // (Seifenwerk: die Wanne – nasse Kacheln, hellblau und weiß im Schachbrett, Fliesenmauer.)
+          if (t.def.theme === 'seife') return { a: col(0xd4ecf8), b: col(0xffffff), c: col(0x9cc8e0), band: 1, plain: false, lines: false, kerbs: false, shoulder: col(0xa8d0e4), detail: 'cobble', barrier: 'stone', wallA: col(0xdff0f8), wallB: col(0x7cc8ec) };
           // Dachziegel (Dächerjagd): rote Biberschwänze in Reihen, ohne Markierung; als Brüstung ein niedriges Schneefanggitter
           return { a: col(0xcc5e3c), b: col(0xbe5236), c: col(0x7e3020), band: 1, plain: false, lines: false, kerbs: false, shoulder: col(0xa8462e), detail: 'tiles', barrier: 'rail', wallA: col(0x3e3436), wallB: col(0x6a5a58) };
         case 'straw':
           // Stroh und Sägespäne (Dächerjagd: die Markthalle): goldgelb, unruhig, Stände aus Brettern als Begrenzung
           return { a: col(0xe2c070), b: col(0xd6b060), c: col(0xb08a40), band: 2, plain: false, lines: false, kerbs: false, shoulder: col(0xc8a458), detail: 'ruts', barrier: 'fence', wallA: wood[0], wallB: wood[1] };
+        case 'soap':
+          // Seifenbahn: glatte, lila-weiße Seife mit hellen Schlieren und rosa Randlinien, weiße Mauer mit Fliederfeldern
+          return { a: col(0xeadcf6), b: col(0xe2d2f0), c: col(0xffffff), band: 3, plain: false, lines: true, line: col(0xff8fc4), kerbs: false, shoulder: col(0xd6c6ea), detail: 'cracks', barrier: 'stone', wallA: col(0xfaf4fc), wallB: col(0xc8a8ff) };
         case 'marble':
           // Tempelplatten: heller Sandstein mit Fugen, Brüstung aus Quadern
           return { a: col(0xe6d6ac), b: col(0xd9c798), c: col(0xa9966a), band: 2, plain: false, lines: false, kerbs: false, shoulder: col(0xbcaa80), detail: 'plates', barrier: 'stone', wallA: col(0xdccb9e), wallB: col(0xc4b286) };
@@ -1470,6 +1479,9 @@ export class World {
         const lim = y + Math.max(0, r - 1) * 0.12;
         if (lim < h) h = lim;
       }
+    } else if (this.landCut) {
+      // (Seifenwerk: ohne eigene Landform – nur Becken, die tiefer liegen als ihre Umgebung.)
+      h = Math.min(h, this.landCut(x, z));
     }
     return h;
   }

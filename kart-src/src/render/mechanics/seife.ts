@@ -326,7 +326,8 @@ export function buildSeife(track: Track, detail: boolean, world: World): Mechani
     const b = t.blasen[0];
     const box = laugenbecken(t, b);
     const T: Xform = (u, y, v) => [box.cx + box.ax * u - box.az * v, y, box.cz + box.az * u + box.ax * v];
-    const top = 2.2;
+    // (Oben knapp unter der Fahrbahn an der Düse: Die Stirnwand steht unter ihrem Ende.)
+    const top = Math.min(t.py[b.seg] - 0.4, 1.6);
     const floor = LAUGE_Y - 2.4;
     // Wände (Fliesen, oben eine Kante) rings herum
     const hl = box.hl;
