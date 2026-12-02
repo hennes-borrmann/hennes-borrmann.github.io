@@ -58,7 +58,7 @@ export const MINUTENRAD = { x: -30, z: -55, y: 30 };
 const KEHRE1 = bogen(GANGRAD.x, GANGRAD.z, 20, 90, -90, GANGRAD.y, GANGRAD.y, 30);
 const KEHRE2 = bogen(HEMMUNGSRAD.x, HEMMUNGSRAD.z, 22.5, 90, 270, HEMMUNGSRAD.y, HEMMUNGSRAD.y, 30);
 const ZEIGERWERK = bogen(MINUTENRAD.x, MINUTENRAD.z, 15, 270, 360, MINUTENRAD.y, MINUTENRAD.y, 45);
-const ECKE = bogen(70, -80, 10, 180, 0, 30, 30, 45);
+const ECKE = bogen(70, -80, 12, 180, 0, 30, 30, 45);
 const STUBE = bogen(-72, -70, 20, 0, -90, 30, 30, 45);
 
 // Stützpunkte, an denen die Teile beginnen.
@@ -120,11 +120,11 @@ export const UHRTURM: TrackDef = {
     // 38–42: Kehre um den Eckpfeiler hinaus
     ...ECKE,
     // 43–48: vor dem Zifferblatt nach Westen, außen über die Galerie
-    [55, -91, 30],
-    [35, -110, 30],
-    [12, -127, 30],
-    [-12, -127, 30],
-    [-35, -110, 30],
+    [50, -93, 30],
+    [37, -116, 30],
+    [14, -138, 30],
+    [-14, -138, 30],
+    [-37, -116, 30],
     [-55, -91, 30],
     // 49–51: Glockenstube, links herum nach Süden
     ...STUBE,
@@ -146,12 +146,8 @@ export const UHRTURM: TrackDef = {
   // Im Turm stehen die Fahrbahnen frei auf Balken (die Kehren über den Zahnrädern, die Rampen, die Galerie).
   decks: [[4.6, 52.2]],
   banks: FLACH,
-  surfaces: [
-    [56.6, 4.5, 'cobble'],
-    [K1 + 0.2, K1 + 5.8, 'metal'],
-    [K2 + 0.2, K2 + 5.8, 'metal'],
-    [Z0 + 0.1, Z0 + 1.9, 'metal'],
-  ],
+  // (Die Zahnräder tragen oben einen Belag aus Eichenbohlen wie die Stege – auf blankem Messing hielte in den Kehren keiner.)
+  surfaces: [[56.6, 4.5, 'cobble']],
   // Das große Pendel: schwingt quer über die Pendelhalle (tick … tack).
   hazards: [{ at: 5.6, amp: PENDEL.amp, period: PENDEL.period, phase: 0 }],
   // Gewichtsschacht: eine Lücke von 52 m, darüber drei Uhrfedern als Inseln (je 15 m, 2,5 m Luft dazwischen).
@@ -164,7 +160,6 @@ export const UHRTURM: TrackDef = {
     // zurück und hoch.
     { at: G0 + 0.3, length: 26, wall: 1, tilt: 25, skin: 'uhrfeder' },
   ],
-  widths: [[G0 + 0.1, G0 + 1.9, 6, 0.4]],
   // Glockenschlag: zur vollen Stunde (45 s nach „Los“, dann jede Minute) stößt der Schlag quer durch die Glockenstube.
   winds: [{ from: G0 - 0.4, to: G0 + 2.2, push: 5, period: 60, phase: 15, gust: 1 }],
   pads: [
@@ -178,7 +173,7 @@ export const UHRTURM: TrackDef = {
     // Kehre 1: das große Gangrad – dreht mit (links herum), gleichmäßig.
     { x: GANGRAD.x, z: GANGRAD.z, y: GANGRAD.y, r: 27.4, hub: 12.6, kind: 'gang', spin: -18 },
     // Kehre 2: das Hemmungsrad – tickt ruckweise gegen die Fahrtrichtung (links herum, die Kehre ist rechts herum).
-    { x: HEMMUNGSRAD.x, z: HEMMUNGSRAD.z, y: HEMMUNGSRAD.y, r: 29.9, hub: 15.1, kind: 'hemmung', spin: -5, period: 0.5, on: 0.25 },
+    { x: HEMMUNGSRAD.x, z: HEMMUNGSRAD.z, y: HEMMUNGSRAD.y, r: 29.9, hub: 15.1, kind: 'hemmung', spin: -3.5, period: 0.5, on: 0.25 },
     // Die Unruh: schwingt hin und her; die Hauptstrecke fährt über ihren Ostrand.
     { x: UNRUH.x, z: UNRUH.z, y: UNRUH.y, r: 20, hub: 3, kind: 'unruh', spin: 32, period: 5 },
     // Das Minutenrad: dreht mit dem Minutenzeiger (im Uhrzeigersinn, also mit der Kurve).
@@ -188,20 +183,20 @@ export const UHRTURM: TrackDef = {
     // a) Federhaus: neben der Unruh über drei Uhrfedern.
     {
       from: 26.6,
-      to: 30.4,
+      to: 31.7,
       points: [
-        [-30, 60, 20],
-        [-27, 45, 20],
-        [-27, 15, 20],
-        [-31, -3, 21],
-        [-39, -16, 23],
+        [-31, 60, 20],
+        [-28, 42, 20],
+        [-28, 14, 20],
+        [-33, -12, 21.5],
+        [-41, -30, 26],
       ],
       roadHalf: 5,
       shoulder: 0.8,
       trampolines: [
-        { at: 1.93, length: 7, power: 0.9, rise: 2.4, skin: 'uhrfeder' },
-        { at: 2.47, length: 7, power: 0.9, rise: 2.4, skin: 'uhrfeder' },
-        { at: 2.97, length: 7, power: 0.9, rise: 2.4, skin: 'uhrfeder' },
+        { at: 1.8, length: 7, power: 0.9, rise: 2.4, skin: 'uhrfeder' },
+        { at: 2.25, length: 7, power: 0.9, rise: 2.4, skin: 'uhrfeder' },
+        { at: 2.7, length: 7, power: 0.9, rise: 2.4, skin: 'uhrfeder' },
       ],
     },
     // b) Zeigerbrücke: quer über den Minutenzeiger – nur zur Viertelstunde.
@@ -210,18 +205,17 @@ export const UHRTURM: TrackDef = {
       to: 48.7,
       shortcut: 'window',
       points: [
-        [40, -90, 30],
-        [28, -90, 30],
-        [0, -90, 30],
-        [-28, -90, 30],
-        [-40, -90, 30],
+        [28, -88.5, 30],
+        [0, -88.5, 30],
+        [-28, -88.5, 30],
+        [-40, -88.5, 30],
       ],
       roadHalf: 4.5,
       shoulder: 0.5,
       surface: 'metal',
-      hands: [{ from: 2, to: 4 }],
+      hands: [{ from: 1, to: 3 }],
       // Offen von einer Sekunde vor dem Einrasten (Viertel nach bzw. vor) bis 4 s vor dem nächsten Sprung.
-      gates: [{ every: 30, closes: 6, opens: 29 }],
+      gates: [{ every: 30, closes: 5, opens: 29 }],
     },
   ],
 };
