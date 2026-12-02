@@ -913,10 +913,11 @@ function trampBest(t: Track, first: number, sf: number, mask: number): number {
   if (have !== undefined) return have;
   const top = Math.floor((V_MAX * sf) / TRAMP_V_STEP) * TRAMP_V_STEP;
   const n = Math.max(0, Math.floor((top - TRAMP_V_MIN) / TRAMP_V_STEP) + 1);
-  const ok: boolean[] = [];
-  for (let i = 0; i < n; i++) ok.push(trampPreview(t, first, top - i * TRAMP_V_STEP, mask, sf));
+  // Von oben nach unten, jede Vorschau erst, wenn sie gebraucht wird (meist trägt schon das Höchsttempo).
+  const ok: (boolean | undefined)[] = [];
+  const safe = (i: number): boolean => (ok[i] ??= trampPreview(t, first, top - i * TRAMP_V_STEP, mask, sf));
   let best = 0;
-  for (let i = 0; i < n && best === 0; i++) if (ok[i] && (i === 0 || ok[i - 1]) && (i === n - 1 || ok[i + 1])) best = top - i * TRAMP_V_STEP;
+  for (let i = 0; i < n && best === 0; i++) if (safe(i) && (i === 0 || safe(i - 1)) && (i === n - 1 || safe(i + 1))) best = top - i * TRAMP_V_STEP;
   map.set(key, best);
   return best;
 }
