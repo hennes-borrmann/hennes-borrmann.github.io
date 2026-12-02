@@ -1,4 +1,4 @@
-// Autopilot (Item): Zehn Sekunden (Super-Autopilot: eine Minute) fährt der Computer für den Fahrer. Er plant laufend
+// Autopilot (Item): Zehn Sekunden (Super-Autopilot: 30 Sekunden) fährt der Computer für den Fahrer. Er plant laufend
 // (planner.ts) mit der Spielphysik die Eingaben, mit denen das Kart am weitesten vorn ist – zehn Sekunden voraus, samt
 // pendelnder Hindernisse und der anderen Karts; als Rückgrat dient der Profi mit den Autopilot-Regeln (ai.ts:
 // newAutoBrain – überholt mit Abstand, driftet auf breiten Geraden). Schneller als das Kart fahren kann, wird es nicht;
@@ -8,6 +8,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { AI_PRO, botCmd, newAutoBrain, newBrain, type BotBrain } from '../../src/game/ai';
 import { AutoPilot } from '../../src/game/planner';
+import { TRACK_DEFS } from '../../src/game/tracks';
 import {
   AUTO_CALC_TICKS,
   AUTO_PLAN_TICKS,
@@ -496,14 +497,14 @@ describe('Autopilot', () => {
     expect(s[3]).toBeLessThan(0.14);
   });
 
-  it('Super-Autopilot: 3 s Weg berechnen + 60 s Plan; rollend geplant, ohne Sturz (auch im Gleitflug der Talsperre), weiter als der Profi', { timeout: 300000 }, () => {
-    expect(SUPER_TICKS).toBe(180 + 3600);
+  it('Super-Autopilot: 3 s Weg berechnen + 30 s Plan; rollend geplant, ohne Sturz (auch im Gleitflug der Talsperre), weiter als der Profi', { timeout: 300000 }, () => {
+    expect(SUPER_TICKS).toBe(180 + 1800);
     const s0 = gridState(0);
     s0.item = ITEM_SUPER;
     stepKart(s0, { steer: 0, buttons: BTN_GAS | BTN_ITEM }, ENV);
     expect([s0.item, s0.auto, s0.autoLen]).toEqual([ITEM_NONE, SUPER_TICKS, SUPER_TICKS]);
     const rows: string[] = [];
-    for (const ti of [0, 11, 20]) {
+    for (const ti of [0, 11, TRACK_DEFS.findIndex((d) => d.id === 'talsperre')]) {
       setTrack(ti);
       const [from] = starts(1);
       const run = (plan: boolean): { meters: number; falls: number; plans: number } => {
@@ -527,9 +528,9 @@ describe('Autopilot', () => {
       const plan = run(true);
       rows.push(`${TRACK.def.name}: Planer ${plan.meters.toFixed(0)} m, Profi ${pro.meters.toFixed(0)} m`);
       expect(plan.falls, TRACK.def.name).toBe(0);
-      expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters + 230);
+      expect(plan.meters, TRACK.def.name).toBeGreaterThan(pro.meters + 80);
     }
-    console.log(`Super-Autopilot, 63 s: ${rows.join(' · ')}`);
+    console.log(`Super-Autopilot, 33 s: ${rows.join(' · ')}`);
   });
 
   it('Super-Autopilot: nur auf dem letzten Platz, genau 1 %, zu gleichen Teilen von den drei häufigsten Items', () => {

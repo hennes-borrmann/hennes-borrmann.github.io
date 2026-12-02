@@ -2,12 +2,13 @@
 // Deckenplatten, die im Takt abschalten (Bruchstellen mit wiederkehrendem Plan).
 
 import { afterAll, describe, expect, it } from 'vitest';
+import { TRACK_DEFS } from '../../src/game/tracks';
 import { AI_EASY, AI_HARD, AI_MEDIUM, botCmd, newBrain } from '../../src/game/ai';
 import { planActive } from '../../src/game/mechanics';
 import { EV_FALL, FLAG_AIR, gridState, stepKart, type KartState } from '../../src/game/sim';
 import { EDGE_BAND, EDGE_DRUM, TRACK, TRACK_COUNT, addProgress, drumPoint, getTrack, proj, progDelta, projectOnTrack, rightX, rightZ, setTrack, trackHeading } from '../../src/game/track';
 
-const MAGNET = 17;
+const MAGNET = TRACK_DEFS.findIndex((d) => d.id === 'magnet');
 
 afterAll(() => {
   setTrack(0);

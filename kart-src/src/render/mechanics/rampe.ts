@@ -2,9 +2,8 @@
 //
 // Feststehend: der Startsockel mit dem Starttisch, der Flammengraben (Stützmauern; den Tunnel unter dem Sockel zeichnet
 // world.ts), der Kriechweg-Graben (Wände, Kiesbett) und die Rampen der Hauptstraße hinab, das Betonvorfeld rings um alle
-// Einschnitte (life/rampeLand.ts), der Serviceturm mit den Kragarmen unter der Wendel, die Pylone der Brücke, der
-// Magnetring (Fachwerk, an dem das Band hängt – die Halter zeichnet mechanics/band.ts), der Versorgungsmast neben der
-// Rakete, die Markierung der Flammenzone und des Abgasstoßes, Tafeln mit dem Countdown.
+// Einschnitte (life/rampeLand.ts), der Serviceturm mit den Kragarmen unter der Wendel, die Pylone unter Brücke und
+// Ringbrücke, der Versorgungsmast neben der Rakete, die Markierung der Flammenzone und des Abgasstoßes, Tafeln mit dem Countdown.
 //
 // Im Takt der Rennzeit (STARTTAKT, alles aus pulseCycle des Abgasstrahls – auf jedem Bildschirm gleich):
 //   – die Rakete: steht auf dem Starttisch, hebt beim Start ab (Abgasstrahl unter den Düsen, Rauchsäule), ist bald im
@@ -21,7 +20,7 @@
 
 import * as THREE from 'three';
 import { CRAWLER_DECK, CRAWLER_HALF, CRAWLER_HALF_WIDTH, CRAWLER_LEG_HALF, CRAWLER_LEG_HALF_WIDTH, CRAWLER_LEG_U, CRAWLER_LEG_W, CRAWLER_SLAB, PULSE_FLAME, gustStrength, planActive, planSince, planUntil, pulseCycle, type Gate, type Pulse } from '../../game/mechanics';
-import { EDGE_BAND, EDGE_GLIDE, EDGE_TUNNEL, EDGE_TWIST, crawlerPose, rightX, rightZ, type Track } from '../../game/track';
+import { EDGE_DECK, EDGE_GLIDE, EDGE_TUNNEL, crawlerPose, rightX, rightZ, type Track } from '../../game/track';
 import { PLATZ, RAKETE, STARTTAKT, TURM } from '../../game/tracks/rampe';
 import { MeshBuilder, shade, type RGB, type V3 } from '../build';
 import type { FxSink } from '../fxApi';
@@ -284,8 +283,9 @@ export function buildRampe(t: Track, detail: boolean, world: World): MechanicVie
     }
     fest.quad([RAKETE.x - 3.5, TISCH + 0.02, RAKETE.z + 3.5], [RAKETE.x + 3.5, TISCH + 0.02, RAKETE.z + 3.5], [RAKETE.x + 3.5, TISCH + 0.02, RAKETE.z - 3.5], [RAKETE.x - 3.5, TISCH + 0.02, RAKETE.z - 3.5], SCHWARZ);
     // Versorgungsmast neben der Rakete (schlankes Fachwerk) mit drei Armen zur Rakete hin
-    const mx = RAKETE.x - 12;
-    const mz = RAKETE.z - 10;
+    // (so nah an der Rakete, dass er innen frei neben der Ringbrücke steht)
+    const mx = RAKETE.x - 9.5;
+    const mz = RAKETE.z - 8;
     const mh = 54;
     const mw = 1.6;
     for (const [sx, sz] of [
@@ -506,7 +506,7 @@ export function buildRampe(t: Track, detail: boolean, world: World): MechanicVie
     // Kragarme: alle 10 m unter der Wendel ein Arm vom Turm zur Außenkante und eine Strebe schräg darunter
     for (let i = 0; i < t.n; i += 10) {
       const r = Math.hypot(t.px[i] - TURM.x, t.pz[i] - TURM.z);
-      if (Math.abs(r - TURM.r) > 1.5 || (t.edge[i] & EDGE_BAND) !== 0 || t.py[i] < foot + 4) continue;
+      if (Math.abs(r - TURM.r) > 1.5 || t.py[i] < foot + 4) continue;
       const dx = (t.px[i] - TURM.x) / r;
       const dz = (t.pz[i] - TURM.z) / r;
       const outer = P(i, t.wh[i] * Math.sign(dx * rightX(t, i) + dz * rightZ(t, i)), -1.15);
@@ -520,24 +520,27 @@ export function buildRampe(t: Track, detail: boolean, world: World): MechanicVie
     }
   }
 
-  // --- Brücke: Pylone, wo das Band noch kaum gedreht ist; Magnetring: Fachwerk außen, Pylone hinab ----
+  // --- Brücke und Ringbrücke: Pylone hinab, wo der Boden frei ist --------------------------
   {
-    // Fahrbahnen am Boden und die Flugbahn: da steht kein Pylon.
+    // Brücke und Ring: vom Ende der Wendel (weit genug vom Turm) bis zur Kante des Gleitflugs.
+    const hoch = (i: number): boolean =>
+      (t.edge[i] & (EDGE_DECK | EDGE_GLIDE)) === EDGE_DECK && t.py[i] > 20 && Math.hypot(t.px[i] - TURM.x, t.pz[i] - TURM.z) > TURM.r + 12;
+    // Fahrbahnen darunter und die Flugbahn: da steht kein Pylon. (Der Flammengraben läuft im Tunnel unter dem Sockel –
+    // auf dem Sockel darf ein Pylon stehen.)
     const low: number[] = [];
-    for (let i = 0; i < t.total; i += 2) if ((t.edge[i] & (EDGE_BAND | EDGE_TWIST)) === 0) low.push(i);
+    for (let i = 0; i < t.total; i += 2) if (!hoch(i) && (t.edge[i] & EDGE_TUNNEL) === 0) low.push(i);
+    const aufSockel = (x: number, z: number): boolean => Math.max(Math.abs(x - RAKETE.x), Math.abs(z - RAKETE.z)) < SOCKEL - 1.5;
     const free = (x: number, z: number, top: number): boolean => {
       for (const i of low) {
         if (t.py[i] > top - 2) continue;
         const d = Math.hypot(x - t.px[i], z - t.pz[i]);
         if (d < t.wh[i] + ((t.edge[i] & EDGE_GLIDE) !== 0 ? 9 : 2.5)) return false;
       }
-      return land.near(x, z) > 2;
+      return aufSockel(x, z) || land.near(x, z) > 2;
     };
     let last = -99;
     for (let i = 0; i < t.n; i++) {
-      if ((t.edge[i] & EDGE_BAND) === 0 || t.roll[i] > 0.4) continue;
-      if (Math.hypot(t.px[i] - TURM.x, t.pz[i] - TURM.z) < TURM.r + 12) continue;
-      if (i - last < 26) continue;
+      if (!hoch(i) || i - last < 22) continue;
       const under = P(i, 0, -1.15);
       const legs: V3[] = [];
       let ok = true;
@@ -555,55 +558,6 @@ export function buildRampe(t: Track, detail: boolean, world: World): MechanicVie
       beam(fest, P(i, -3.6, -1.6), P(i, 3.6, -1.6), 1.1, ORANGE);
       const mid: V3 = [under[0], (under[1] + legs[1][1]) / 2, under[2]];
       beam(fest, [(legs[1][0] + mid[0]) / 2, mid[1], (legs[1][2] + mid[2]) / 2], [(legs[3][0] + mid[0]) / 2, mid[1], (legs[3][2] + mid[2]) / 2], 0.7, STAHL);
-    }
-    // Magnetring: Fachwerkwand außen am Band (von der Rakete gesehen hinter ihm), so weit das Band an der Wand liegt.
-    const RR = RAKETE.r + RAKETE.axis + 2.6;
-    const ring: { a: number; y: number }[] = [];
-    for (let i = 0; i < t.n; i++) {
-      if ((t.edge[i] & EDGE_TWIST) === 0 || t.roll[i] < 0.5) continue;
-      const a = Math.atan2(t.pz[i] - RAKETE.z, t.px[i] - RAKETE.x);
-      ring.push({ a, y: t.py[i] + RAKETE.axis });
-    }
-    if (ring.length > 1) {
-      // nach Winkel, in Fahrtrichtung (links herum: fallender Winkel in atan2 von z/x … die Reihenfolge der Abschnitte)
-      const STEP = 4;
-      for (let n = 0; n + STEP < ring.length; n += STEP) {
-        const p = ring[n];
-        const q = ring[Math.min(ring.length - 1, n + STEP)];
-        const A = (r: number, y: number, s: { a: number }): V3 => [RAKETE.x + Math.cos(s.a) * r, y, RAKETE.z + Math.sin(s.a) * r];
-        for (const dy of [-7.5, 0, 7.5]) beam(fest, A(RR, p.y + dy, p), A(RR, q.y + dy, q), dy === 0 ? 0.6 : 0.9, dy === 0 ? WEISS : STAHL);
-        beam(fest, A(RR, p.y - 7.5, p), A(RR, q.y + 7.5, q), 0.4, STAHL_D);
-        if (n % (STEP * 2) === 0) beam(fest, A(RR, p.y - 7.5, p), A(RR, p.y + 7.5, p), 0.8, STAHL);
-      }
-      // Außen verkleidet: weiße Platten mit orangem Band (von außen sieht man nicht die Rückseite des Bands, sondern den Ring)
-      for (let n = 0; n + 1 < ring.length; n += 2) {
-        const p = ring[n];
-        const q = ring[Math.min(ring.length - 1, n + 2)];
-        const A = (y: number, s: { a: number }): V3 => [RAKETE.x + Math.cos(s.a) * (RR + 0.4), y, RAKETE.z + Math.sin(s.a) * (RR + 0.4)];
-        const bands: [number, number, RGB][] = [
-          [-8.2, -2.2, WEISS],
-          [-2.2, 0.6, ORANGE],
-          [0.6, 8.2, WEISS],
-        ];
-        for (const [y0, y1, col] of bands) fest.quad(A(p.y + y0, p), A(q.y + y0, q), A(q.y + y1, q), A(p.y + y1, p), n % 8 < 4 ? col : shade(col, 0.95));
-        // Ober- und Unterkante (Deckel zur Rückseite des Bands hin)
-        const B = (y: number, s: { a: number }, r: number): V3 => [RAKETE.x + Math.cos(s.a) * r, y, RAKETE.z + Math.sin(s.a) * r];
-        fest.quad(B(p.y + 8.2, p, RR + 0.4), B(q.y + 8.2, q, RR + 0.4), B(q.y + 8.2, q, RR - 2.4), B(p.y + 8.2, p, RR - 2.4), STAHL);
-        fest.quad(B(p.y - 8.2, p, RR - 2.4), B(q.y - 8.2, q, RR - 2.4), B(q.y - 8.2, q, RR + 0.4), B(p.y - 8.2, p, RR + 0.4), STAHL_D);
-      }
-      // Pylone hinab: alle 40°, wo der Boden frei ist
-      let lastA = -99;
-      for (const s of ring) {
-        if (Math.abs(s.a - lastA) < (40 * Math.PI) / 180) continue;
-        const fx = RAKETE.x + Math.cos(s.a) * (RR + 3);
-        const fz = RAKETE.z + Math.sin(s.a) * (RR + 3);
-        if (!free(fx, fz, s.y - 8)) continue;
-        lastA = s.a;
-        const topP: V3 = [RAKETE.x + Math.cos(s.a) * RR, s.y - 7.5, RAKETE.z + Math.sin(s.a) * RR];
-        const foot: V3 = [fx, ground(fx, fz) - 0.5, fz];
-        beam(fest, foot, topP, 1.8, WEISS);
-        fest.box(fx, foot[1] + 0.7, fz, 3.2, 1.8, 3.2, BETON_D);
-      }
     }
   }
 

@@ -17,13 +17,14 @@
 
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { TRACK_DEFS } from '../../src/game/tracks';
 import { planActive, planUntil } from '../../src/game/mechanics';
 import { drumPoint, rightX, rightZ, setTrack, type Track } from '../../src/game/track';
 import type { FxSink } from '../../src/render/fxApi';
 import { buildDrum } from '../../src/render/mechanics/drum';
 import type { MechanicView } from '../../src/render/mechanics';
 
-const MAGNET = 17;
+const MAGNET = TRACK_DEFS.findIndex((d) => d.id === 'magnet');
 const fx: FxSink = { spark() {}, puff() {} };
 const cam = new THREE.Vector3();
 

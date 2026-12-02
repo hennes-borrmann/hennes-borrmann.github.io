@@ -360,7 +360,7 @@ const SHOTS = {
     ],
   },
   // Startrampe: von Südosten über die Straße auf den Startsockel, gut zwei Sekunden nach dem Start – die Rakete steigt
-  // über dem Magnetring auf, rechts der Abgasstrahl aus dem Flammengraben vor der Wendel am Serviceturm.
+  // über der Ringbrücke auf, rechts der Abgasstrahl aus dem Flammengraben vor der Wendel am Serviceturm.
   rampe: {
     from: { xyz: [150, 18, 64] },
     to: { xyz: [15, 42, -10] },
