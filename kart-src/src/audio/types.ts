@@ -1,6 +1,6 @@
 // Öffentliche Typen des Audio-Moduls.
 
-export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'results';
+export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'flipper' | 'results';
 
 export type SfxName =
   | 'ui-click'
@@ -135,6 +135,11 @@ export type SfxName =
   | 'crawler' // Startrampe: der Raupentransporter fährt (ortsfest, etwa alle 0,42 s, solange man in der Nähe ist): Dieselbrummen und das Rasseln der Kettenglieder (verschmilzt zu einem Bett)
   | 'boing' // Trampolin: ein Kart federt (auch fremde): dumpfer Tuchschlag, ein federnd hochschnellender Ton mit Wackeln, das Klirren der Federn (~0,5 s); Tonhöhe nach Stärke (pitch)
   | 'boing-perfect' // Trampolin, perfekt getimt: derselbe Federschlag, heller, dazu ein aufsteigender Glitzer-Dreiklang und ein Schubrauschen (~0,7 s)
+  | 'flipper' // Flipperhalle: ein Flipperarm schlägt (ortsfest am Arm): hartes Klacken der Spule, dumpfer Schlag, metallisches Nachklingen (~0,3 s)
+  | 'bumper' // Flipperhalle: ein Pilzbumper stößt ein Kart ab (ortsfest am Pilz): elektrischer Knall mit Brummen, heller Glockenton mit Quinte (~0,4 s)
+  | 'ball' // Flipperhalle: die Stahlkugel rollt in der Nähe (ortsfest an ihr, etwa alle 0,35 s): tiefes Rollen mit metallischem Klirren (verschmilzt zu einem Bett)
+  | 'ballwarn' // Flipperhalle: die Kugel kommt gleich über die Fahrbahn vor dem eigenen Kart: zweimal ein heller Zweiklang wie eine Spielhallenglocke (~0,45 s)
+  | 'multiball' // Flipperhalle: Multiball beginnt (überall zu hören): Sirene nach oben, dann ein schneller Dur-Lauf über zwei Oktaven mit Glitzern (~1,3 s)
   | 'wind' // Fahrtwind im Gleitflug, nur eigenes Kart (wird etwa alle 0,42 s aufgerufen und verschmilzt zu einem Rauschen)
   | 'win'
   | 'lose'; // Ergebnis: Platz 1 bzw. hinten

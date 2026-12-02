@@ -26,6 +26,7 @@ import { KRISTALL_STUECK } from './stuecke/kristall';
 import { BAUM_STUECK } from './stuecke/baum';
 import { DAECHER_STUECK } from './stuecke/daecher';
 import { RAMPE_STUECK } from './stuecke/rampe';
+import { FLIPPER_STUECK } from './stuecke/flipper';
 import { RUMMEL_STUECK } from './stuecke/rummel';
 import { ZIMMER_STUECK } from './stuecke/zimmer';
 import { WUESTE_STUECK } from './stuecke/wueste';
@@ -465,6 +466,8 @@ export const SONGS: Record<MusicId, SongDef> = {
   daecher: DAECHER_STUECK,
   // Startrampe: eigenes Stück (stuecke/rampe.ts)
   rampe: RAMPE_STUECK,
+  // Flipperhalle: eigenes Stück (stuecke/flipper.ts)
+  flipper: FLIPPER_STUECK,
   results: RESULTS,
 };
 
