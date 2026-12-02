@@ -233,6 +233,10 @@ export interface PlanBudget {
 const STUCK_TICKS = 90;
 const RESCUE_TICKS = 240;
 
+/** Notausgang (siehe escape): so viele Schritte je Steuerung, davon so viele mit ihr (danach der Profi). */
+const ESCAPE_STEPS = 15;
+const ESCAPE_HOLD = 3;
+
 /** Laufende Nummer der Pläne (über alle Planer hinweg – so passt ein alter Vorschlag nie zu einem neuen Plan). */
 let epochs = 0;
 
@@ -551,11 +555,20 @@ export class AutoPlanner {
       // Rechenphase endet sie sofort, und von hier aus wird mit allen Steuerungen gesucht; sonst gilt der beste Verlauf
       // ohne Sturz, auch wenn er noch nicht weit reicht.)
       let calcOff = false;
+      let escape: Node | null = null;
       if (leaf && !lost && leaf.falls > this.fixed[j].falls) {
         if (this.calc > j + 1) {
           this.calc = j + 1;
           calcOff = true;
-        } else leaf = this.safest(j) ?? leaf;
+          escape = this.escape(j);
+        } else {
+          const safe = this.safest(j);
+          if (safe) leaf = safe;
+          else {
+            escape = this.escape(j);
+            calcOff = true;
+          }
+        }
       }
       if (leaf && leaf.depth > j && !lost && !calcOff) {
         let n: Node = leaf;
@@ -568,7 +581,7 @@ export class AutoPlanner {
         // vorn suchen. Hat sie sich verrannt, den nächsten Schritt des Verlaufs, in dem der Sturz am spätesten käme – das
         // lässt der neuen Suche die meiste Zeit für einen Ausweg.
         if (lost) this.stats.restarts++;
-        const late = lost ? this.latestFall(j) : null;
+        const late = lost ? this.latestFall(j) : escape;
         const n = late ?? this.expand(this.fixed[j], lost ? PROFI : this.warmAct(this.fixed[j]));
         this.fixed[j + 1] = n;
         this.out?.push({ type: 'commit', depth: j + 1, act: n.act });
@@ -921,6 +934,33 @@ export class AutoPlanner {
     let n: Node = best;
     while (n.depth > j + 1) n = n.parent!;
     return n;
+  }
+
+  /**
+   * Notausgang (der Profi bzw. jeder Verlauf der Suche stürzt, und die Suche ist zu kurz, um abzuweichen): jede Steuerung
+   * ESCAPE_HOLD Schritte lang probieren, danach fährt der Profi weiter – der erste Schritt der Steuerung, mit der es nicht
+   * oder am spätesten stürzt (bei Gleichstand die mit dem besten Stand am Ende).
+   */
+  private escape(j: number): Node {
+    const base = this.fixed[j];
+    let best: Node | null = null;
+    let bestAt = -2;
+    let bestScore = -Infinity;
+    for (let a = 0; a <= PROFI; a++) {
+      const first = this.expand(base, a);
+      let n = first;
+      let at = first.falls > base.falls ? -1 : Infinity;
+      for (let d = 1; d < ESCAPE_STEPS && at === Infinity; d++) {
+        n = this.expand(n, d < ESCAPE_HOLD ? a : PROFI);
+        if (n.falls > base.falls) at = d;
+      }
+      if (at > bestAt || (at === bestAt && n.score > bestScore)) {
+        best = first;
+        bestAt = at;
+        bestScore = n.score;
+      }
+    }
+    return best!;
   }
 
   /** Der beste Verlauf ohne weiteren Sturz ab Stufe j (null, wenn jeder stürzt). */
