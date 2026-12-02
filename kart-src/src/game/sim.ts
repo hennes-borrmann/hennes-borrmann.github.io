@@ -1775,7 +1775,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   if (s.hook > HOOK_LATCH) return ev | stepHook(s, cmd, env, itemBtn);
 
   // --- Seifenblase (Seifenwerk): eingeschlossen schwebt das Kart seinen festen Weg entlang ---
-  if (s.blase > 0) return ev | stepBlase(s, cmd, env, spinning, itemBtn);
+  if (s.blase > 0) return ev | stepBlase(s, cmd, env, spinning);
 
   // --- Schiene (Achterbahn-Rummel): das Kart sitzt auf einer Schiene und rollt wie ein Achterbahnwagen ---
   // Bergab schießt es los, bergauf verliert es Schwung, den Lifthügel zieht die Kette hinauf. Lenken wechselt die
@@ -2637,7 +2637,7 @@ export function popBlase(s: KartState): void {
  * gibt den Schub der Ringe. Getroffen (oder an einer Stelle, die nicht auf ihrem Weg liegt – etwa nach einem Platztausch)
  * platzt sie sofort.
  */
-function stepBlase(s: KartState, cmd: Cmd, env: StepEnv, spinning: boolean, itemBtn: boolean): number {
+function stepBlase(s: KartState, cmd: Cmd, env: StepEnv, spinning: boolean): number {
   const t = TRACK;
   const b = t.blasen[s.blaseK & BLASE_INDEX];
   if (spinning || !b) {
@@ -2685,7 +2685,9 @@ function stepBlase(s: KartState, cmd: Cmd, env: StepEnv, spinning: boolean, item
   s.driftCharge = 0;
   s.draft = 0;
   s.springChain = 0;
-  s.flags = FLAG_AIR | (itemBtn ? FLAG_ITEM_HELD : 0);
+  // In der Blase gehen keine Items. Wer die Taste hält, löst bei der Landung aus (erst dort zählt der Druck als neu) –
+  // so geht auch ein Druck kurz vor der Landung nicht verloren.
+  s.flags = FLAG_AIR;
   // Landung: Die Blase platzt, das Kart setzt mit ihrem Tempo auf (mit den Ringen schneller).
   if (m >= b.meters) {
     s.blase = 0;
