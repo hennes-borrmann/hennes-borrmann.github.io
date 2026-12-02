@@ -349,6 +349,15 @@ const LEVEL: Record<SfxName, number> = {
   ratchet: 2.2,
   tilt: 2.6,
   marble: 2.4,
+  // Orgelwerk: Die Tasten so leise wie das Piepen des Countdowns (sie klingen dicht hintereinander, von jedem Kart), das
+  // Luftholen der Pfeifen wie die Ansage des Kippbretts, ihr Akkord und die Pauke so kräftig wie das Federn eines
+  // Trampolins, der Registerzug wie ein Holzschlag.
+  organkey: 1.5,
+  inhale: 2,
+  pipes: 2.4,
+  timpani: 2.6,
+  'timpani-perfect': 3,
+  drawstop: 2.4,
   rumble: 1.2,
   charge: 2,
   // Kristallmine: die Sprengung so kräftig wie der Meteorit (sie kommt ortsfest und muss aus 30 m über Motor und Musik
@@ -2183,6 +2192,83 @@ export class SfxPlayer {
             .notes('triangle', [[91, 0.3, 0.24]], 0.05)
             .noise(900, 5200, 0.42, 0.14, { q: 1.3, at: 0.12, attack: 0.04 });
         }
+        break;
+      }
+      // --- Orgelwerk ---
+      case 'organkey': {
+        // Eine Taste der Tastenbrücke klingt (je Kart, je Taste ein Ton; Tonhöhe pitch, 1 = a' = 440 Hz): ein kurzer
+        // Orgelton aus drei Pfeifenreihen – Grundton (Dreieck), Oktave und Quinte darüber (Sinus, leiser, ganz leicht
+        // verstimmt: die Reihen schweben) –, der mit dem typischen „Spucken“ der Pfeife anspricht (kurzes Rauschband um die
+        // doppelte Tonhöhe) und kurz steht; dazu das hölzerne Klacken der Taste auf ihrem Anschlag (~0,4 s).
+        const f = 440 * this.pitch;
+        v.tone('triangle', f, f, 0.4, 0.2, { attack: 0.018, sustain: 0.6 })
+          .tone('sine', f * 2.004, f * 2.004, 0.38, 0.07, { attack: 0.014, sustain: 0.55 })
+          .tone('sine', f * 2.997, f * 2.997, 0.34, 0.035, { attack: 0.012, sustain: 0.5 })
+          .noise(f * 2, f * 2.3, 0.06, 0.07, { q: 3, attack: 0.004 })
+          .tone('triangle', 190, 120, 0.05, 0.12, { attack: 0.001 });
+        break;
+      }
+      case 'inhale': {
+        // Die Pfeifen im Windschacht holen Luft (ortsfest, zwei Schläge bevor sie blasen, ~0,8 s): ein langes Einatmen –
+        // Rauschen, das von dunkel nach hell anschwillt und dann abreißt –, darunter das Ansaugen der Bälge (braunes Rauschen
+        // um 120 Hz) und ein leises Ächzen des Leders (Sägezahn um 90 Hz mit Stocken).
+        v.noise(300, 1800, 0.8, 0.22, { q: 1.1, attack: 0.65 })
+          .noise(140, 110, 0.8, 0.25, { type: 'lowpass', brown: true, attack: 0.5 })
+          .tone('sawtooth', 85, 95, 0.75, 0.04, { attack: 0.5, tremHz: 16 });
+        break;
+      }
+      case 'pipes': {
+        // Die Pfeifen im Windschacht blasen (ortsfest, auf der Eins jeder Viertaktgruppe, ~2,4 s): ein tiefer Orgelakkord in
+        // a-Moll (A–e–a–c' im Dreieck, darunter das tiefe A als Sinus), jede Pfeife spricht mit ihrem kurzen Spucken an und
+        // steht dann lange; darüber faucht der Wind, der aus den Pfeifen strömt (Rauschen um 900 Hz, das anschwillt und mit
+        // dem Akkord abklingt).
+        for (const [m, vol] of [
+          [45, 0.16],
+          [52, 0.1],
+          [57, 0.1],
+          [60, 0.07],
+        ]) {
+          const f = mtof(m);
+          v.tone('triangle', f, f, 2.4, vol, { attack: 0.06, sustain: 0.7 }).noise(f * 3, f * 3.2, 0.08, 0.05, { q: 4, attack: 0.005 });
+        }
+        v.tone('sine', 55, 55, 2.4, 0.2, { attack: 0.1, sustain: 0.7 }).noise(700, 1100, 2.2, 0.12, { q: 0.9, attack: 0.3 });
+        break;
+      }
+      case 'timpani':
+      case 'timpani-perfect': {
+        // Ein Kart federt auf einer Pauke (Trampolin mit Kalbfell): der Schlag ins Fell – ein tiefer, gestimmter Ton aus den
+        // unharmonischen Teiltönen des Kessels (1 : 1,5 : 2 : 2,44, die höheren kürzer), der etwas nach unten zieht und lange
+        // nachklingt, dazu der dumpfe Anschlag (braunes Rauschen) –, darauf der Wirbel: derselbe Ton, schnell flatternd
+        // (Tremolo 22 Hz), der abschwillt. Tonhöhe: pitch (stärkeres Federn höher). Perfekt getimt: der Wirbel schwillt an,
+        // zum Schluss ein zweiter Schlag und ein Schubrauschen nach oben.
+        const f = 98 * this.pitch;
+        const hi = name === 'timpani-perfect';
+        const hit = (at: number, vol: number): void => {
+          v.tone('sine', f * 1.04, f, 0.9, vol, { at, attack: 0.003 })
+            .tone('sine', f * 1.5, f * 1.49, 0.6, vol * 0.45, { at, attack: 0.003 })
+            .tone('sine', f * 2, f * 1.99, 0.4, vol * 0.25, { at, attack: 0.002 })
+            .tone('sine', f * 2.44, f * 2.43, 0.25, vol * 0.12, { at, attack: 0.002 });
+        };
+        hit(0, 0.42);
+        v.noise(500, 150, 0.12, 0.25, { type: 'lowpass', brown: true, attack: 0.002 })
+          .tone('sine', f, f * 0.99, 0.6, hi ? 0.2 : 0.14, { at: 0.12, attack: hi ? 0.5 : 0.02, tremHz: 22 })
+          .noise(380, 220, 0.6, hi ? 0.12 : 0.08, { type: 'lowpass', brown: true, at: 0.12, attack: hi ? 0.5 : 0.02 });
+        if (hi) {
+          hit(0.66, 0.34);
+          v.noise(900, 5200, 0.42, 0.14, { q: 1.3, at: 0.62, attack: 0.04 });
+        }
+        break;
+      }
+      case 'drawstop': {
+        // Der Registerzug (ortsfest am Registerpult an der Mündung zum Windschacht): Der große Registerknopf wird gezogen –
+        // die Schleife schleift durch die Windlade (Rauschband 650 → 420 Hz), dann schlägt der Zug hölzern an („Klonk“:
+        // Dreieck 240 → 150 Hz mit dumpfem Bauch), und der Wind strömt ein (Rauschen, das anschwillt). Hineingeschoben
+        // (pitch < 1): tiefer, ohne Wind (~0,9 s bzw. 0,3 s).
+        const p = this.pitch;
+        v.noise(650 * p, 420 * p, 0.14, 0.12, { q: 2, attack: 0.02 })
+          .tone('triangle', 240 * p, 150 * p, 0.09, 0.3, { at: 0.12, attack: 0.002 })
+          .noise(420 * p, 160, 0.12, 0.25, { type: 'lowpass', brown: true, at: 0.12, attack: 0.002 });
+        if (p >= 1) v.noise(500, 2400, 0.7, 0.1, { q: 0.8, at: 0.16, attack: 0.25 });
         break;
       }
       // --- Kippbrett ---

@@ -138,6 +138,12 @@ export type SfxName =
   | 'ratchet' // Kippbrett: Ansage vor dem Kippen (ortsfest in der Mitte des Bretts, im ganzen Park): eine Sperrklinke rattert immer dichter über ein Zahnrad, darunter ächzt das Brett (~2 s)
   | 'tilt' // Kippbrett: das Brett kippt (ortsfest, 3,5 s): langes tiefes Knarzen, nachgebende Bohlen, Rumpeln, mahlende Zahnstangen, am Ende ein dumpfer Stoß
   | 'marble' // Kippbrett: eine Stahlkugel rollt los (ortsfest an ihr, ~2,4 s): schweres Rollen über Holz, Klopfen der Fugen, leiser metallischer Nachklang
+  | 'organkey' // Orgelwerk: ein Kart rollt auf eine Taste der Tastenbrücke (auch fremde): kurzer Orgelton aus drei Pfeifenreihen mit „Spucken“ und Tastenklack (~0,4 s); Tonhöhe pitch (1 = a')
+  | 'inhale' // Orgelwerk: die Pfeifen im Windschacht holen Luft (ortsfest, zwei Schläge bevor sie blasen): anschwellendes Einatmen, Ansaugen der Bälge (~0,8 s)
+  | 'pipes' // Orgelwerk: die Pfeifen im Windschacht blasen (ortsfest, auf der Eins jeder Viertaktgruppe): tiefer Orgelakkord in a-Moll mit fauchendem Wind (~2,4 s)
+  | 'timpani' // Orgelwerk: ein Kart federt auf einer Pauke (auch fremde): gestimmter Kesselton mit dumpfem Anschlag, dann ein abschwellender Wirbel (~1 s); Tonhöhe nach Stärke (pitch)
+  | 'timpani-perfect' // Orgelwerk, perfekt getimt: der Wirbel schwillt an, zweiter Schlag und Schubrauschen (~1,1 s)
+  | 'drawstop' // Orgelwerk: der Registerzug an der Mündung zum Windschacht wird gezogen (pitch 1: Schleifen, hölzernes Klonk, Wind strömt ein) bzw. hineingeschoben (pitch < 1: tiefer, ohne Wind)
   | 'wind' // Fahrtwind im Gleitflug, nur eigenes Kart (wird etwa alle 0,42 s aufgerufen und verschmilzt zu einem Rauschen)
   | 'win'
   | 'lose'; // Ergebnis: Platz 1 bzw. hinten

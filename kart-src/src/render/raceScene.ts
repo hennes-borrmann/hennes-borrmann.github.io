@@ -89,7 +89,10 @@ import {
   VEH_STADTBAHN,
   BAND_HOVER,
   SPRING_PERFECT,
+  pipeBlowing,
+  pipeBreath,
 } from '../game/mechanics';
+import { tasteAt, tastenKlang, tastenTon, tastenfeld } from '../game/orgel';
 import { clearStep, isCareful, markStep, readCrash, skipList } from './gfxGuard';
 import { buildMechanics, type MechanicView } from './mechanics';
 import { SURFACES } from '../game/surface';
@@ -327,7 +330,18 @@ export interface SceneEvent {
     /** Kippbrett (ortsfest): die Zahnräder rattern vor einer Drehung / das Brett kippt (Knarzen, Rumpeln) / eine Stahlkugel rollt los. */
     | 'ratchet'
     | 'tilt'
-    | 'marble';
+    | 'marble'
+    /**
+     * Orgelwerk: ein Kart rollt auf eine Taste der Tastenbrücke (Tonhöhe der Taste, siehe pitch) / federt auf einer Pauke
+     * (wie beim Trampolin) / die Pfeifen im Windschacht holen Luft bzw. blasen (ortsfest) / der Registerzug an der Mündung
+     * wird gezogen bzw. hineingeschoben (ortsfest, pitch < 1).
+     */
+    | 'organkey'
+    | 'timpani'
+    | 'timpani-perfect'
+    | 'inhale'
+    | 'pipes'
+    | 'drawstop';
   slot: number;
   local: boolean;
   /** -1 links … 1 rechts, aus Sicht der Kamera */
@@ -417,6 +431,8 @@ interface KartView {
   boostWas: number;
   /** Trampolin: KartState.spring im vorigen Bild (wird es kleiner oder springt es von 0 an, hat das Kart gefedert). */
   springWas: number;
+  /** Orgelwerk: die Taste der Tastenbrücke unter dem Kart im vorigen Bild (−1 = keine). */
+  taste: number;
   /** Magnetwerk: in der Magnettrommel im letzten Bild; Zeit bis zum nächsten Brummen des eigenen Karts. */
   drum: boolean;
   /** Schwebeband: wie weit das Kart gerade schwebt (0 … 1, weich nachgeführt). */
@@ -1291,6 +1307,7 @@ export class RaceScene {
       slopeWas: 0,
       boostWas: 0,
       springWas: 0,
+      taste: -1,
       drum: false,
       hoverK: 0,
       humWait: 0,
@@ -1347,7 +1364,20 @@ export class RaceScene {
   }
 
   /** Ereignis an einem Ort der Welt (kein Kart): Lautstärke und Richtung aus Sicht der Kamera. */
-  private emitAt(kind: SceneEvent['kind'], x: number, y: number, z: number, reach = 90): void {
+  /** Optik-Schlüssel des Trampolins bei Abschnitt seg (bis vier Abschnitte daneben – gemeldet wird erst nach dem Federn), '' = keins. */
+  private trampSkin(seg: number): string {
+    const t = this.track;
+    for (let d = 0; d <= 4; d++) {
+      for (const s of d === 0 ? [seg] : [seg - d, seg + d]) {
+        if (s < 0 || s >= t.total) continue;
+        const k = t.trampA[s] >= 0 ? t.trampA[s] : t.trampB[s];
+        if (k >= 0) return t.trampolines[k].skin;
+      }
+    }
+    return '';
+  }
+
+  private emitAt(kind: SceneEvent['kind'], x: number, y: number, z: number, reach = 90, pitch?: number): void {
     if (!this.onEvent) return;
     this.v1.set(x, y, z).sub(this.camera.position);
     const dist = this.v1.length();
@@ -1355,7 +1385,7 @@ export class RaceScene {
     if (gain <= 0.02) return;
     this.v2.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
     const pan = dist > 0.5 ? Math.max(-1, Math.min(1, this.v1.dot(this.v2) / dist)) : 0;
-    this.onEvent({ kind, slot: -1, local: false, pan, gain });
+    this.onEvent({ kind, slot: -1, local: false, pan, gain, pitch });
   }
 
   /**
@@ -1399,6 +1429,12 @@ export class RaceScene {
             this.pop('KIPPT!', me, 'warm', 3.2);
           }
         }
+      }
+      // Orgelwerk: Zwei Schläge bevor die Pfeifen im Windschacht blasen, holen sie hörbar Luft; dann ihr Akkord.
+      for (const w of t.pipes) {
+        const mid = w.first + (w.count >> 1);
+        if (pipeBreath(w, time) > 0 && pipeBreath(w, before) === 0) this.emitAt('inhale', t.px[mid], t.py[mid], t.pz[mid], 160);
+        if (pipeBlowing(w, time) && !pipeBlowing(w, before)) this.emitAt('pipes', t.px[mid], t.py[mid], t.pz[mid], 220);
       }
       t.balls.forEach((ball, k) => {
         ballPose(t, ball, time, this.ballP);
@@ -1444,6 +1480,13 @@ export class RaceScene {
           const k = t.branchOf[g.first];
           if (t.crawler && k === t.crawler.branch) this.emitAt('clamp', t.px[at], t.py[at] + 1, t.pz[at], 70);
           else this.emitAt(shut ? 'magnetoff' : 'magneton', t.px[at], t.py[at] + 2, t.pz[at], 140);
+          continue;
+        }
+        // Orgelwerk: Der Registerzug am Pult gegenüber der Mündung wird gezogen (Klonk, der Wind strömt ein) bzw.
+        // hineingeschoben (dumpfer) – die Pfeifen im Windschacht melden sich selbst, unten.
+        if (t.def.theme === 'orgel') {
+          const at = g.first + (g.count >> 1);
+          this.emitAt('drawstop', t.px[at], t.py[at] + 1, t.pz[at], 130, shut ? 0.8 : 1);
           continue;
         }
         // Kristallmine: Der Sprengort wird freigesprengt (Knall) bzw. das Hangende bricht nach (Poltern) – am Geröll.
@@ -2647,7 +2690,10 @@ export class RaceScene {
         const perfect = (e.springKind & SPRING_PERFECT) !== 0;
         const pitch = Math.max(0.75, Math.min(1.45, 0.72 + Math.max(0, e.vy) / 22));
         const gain = local ? 1 : Math.max(0, 1 - k.audio.distance / 70);
-        if (gain > 0.02) this.onEvent?.({ kind: perfect ? 'boing-perfect' : 'boing', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch });
+        // (Eine Pauke – Optik 'pauke' – klingt wie eine Pauke: Kesselton und Wirbel.)
+        const pauke = this.trampSkin(e.seg) === 'pauke';
+        const kind = pauke ? (perfect ? 'timpani-perfect' : 'timpani') : perfect ? 'boing-perfect' : 'boing';
+        if (gain > 0.02) this.onEvent?.({ kind, slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch });
         k.visual.squash(perfect ? -1 : -0.6);
         if (perfect) {
           // (Das Wort nur am eigenen Kart – bei vier Karts auf einer Kette wäre es sonst ein Gewitter; die Sterne sieht man überall.)
@@ -2658,6 +2704,20 @@ export class RaceScene {
         } else if (local && e.springChain === 1) this.pop('BOING!', e, 'cool', 2.8);
       }
       k.springWas = sp;
+    }
+    // Orgelwerk: Rollt ein Kart auf eine neue Taste der Tastenbrücke, klingt ihr Ton (je Kart, je Taste; tastenKlang).
+    const tasten = tastenfeld(this.track);
+    if (tasten) {
+      let key = -1;
+      if (!air && e.respawn === 0 && e.seg < this.track.total) {
+        projectOnTrack(this.track, e.x, e.z, e.seg);
+        key = tasteAt(tasten, this.track, proj.seg, proj.lat);
+      }
+      if (key >= 0 && key !== k.taste && !k.fresh) {
+        const gain = local ? 1 : Math.max(0, 1 - k.audio.distance / 60);
+        if (gain > 0.02) this.onEvent?.({ kind: 'organkey', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch: tastenKlang(tastenTon(tasten, key)) });
+      }
+      k.taste = key;
     }
     if (!k.fresh) {
       if (dive !== k.dive && e.respawn === 0 && k.respawn === 0) {

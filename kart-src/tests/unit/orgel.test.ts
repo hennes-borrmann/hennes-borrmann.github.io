@@ -17,7 +17,7 @@ import { ORGEL_STUECK } from '../../src/audio/stuecke/orgel';
 import { AI_EASY, AI_HARD, AI_LEVEL_NAMES, AI_MEDIUM, AI_PRO, AI_VERY_EASY, botCmd, botSpeed, newBrain, racingLine, trampPlan } from '../../src/game/ai';
 import { PIPE_ABOVE, SPRING_PERFECT, pipeBlowing, pipeBreath, pipeCycle, planActive } from '../../src/game/mechanics';
 import { MOD_MOON } from '../../src/game/mods';
-import { tasteAt, tastenTon, tastenfeld, THEMA } from '../../src/game/orgel';
+import { tasteAt, tastenKlang, tastenTon, tastenfeld, THEMA } from '../../src/game/orgel';
 import { BTN_DRIFT, BTN_GAS, EV_FALL, EV_WALL, FLAG_AIR, TURBO_TICKS, gridState, springEvent, stepKart, type Cmd, type KartState } from '../../src/game/sim';
 import { EDGE_DECK, EDGE_GAP, TRACK, addProgress, getTrack, pipeAt, progDelta, proj, projectOnTrack, rightX, rightZ, setTrack, trackHeading } from '../../src/game/track';
 import { TRACK_DEFS } from '../../src/game/tracks';
@@ -438,6 +438,17 @@ describe('Orgelwerk', () => {
     for (let r = 0; r < f.rows; r++) {
       for (let l = 1; l < f.lanes; l++) expect(tastenTon(f, r * f.lanes + l)).toBeGreaterThan(tastenTon(f, r * f.lanes + l - 1));
       expect(tastenTon(f, r * f.lanes + f.linie[r])).toBe(THEMA[r]);
+      // Klang: eine Oktave tiefer, auf der Ideallinie genau so (das Thema bleibt erkennbar), außen in eine bequeme Lage
+      // gefaltet – immer dieselbe Tonklasse und im Bereich, den SfxPlayer zulässt (¼ … 4).
+      expect(tastenKlang(THEMA[r])).toBeCloseTo(2 ** ((THEMA[r] - 12 - 69) / 12), 9);
+      for (let l = 0; l < f.lanes; l++) {
+        const ton = tastenTon(f, r * f.lanes + l);
+        const p = tastenKlang(ton);
+        expect(p).toBeGreaterThan(0.3);
+        expect(p).toBeLessThan(2);
+        const halb = Math.round(12 * Math.log2(p)) + 69;
+        expect((((halb - ton) % 12) + 12) % 12).toBe(0);
+      }
     }
     // In der Mitte jeder Reihe liegt die Ideallinie auf der Taste des Themas.
     const line = racingLine(t);

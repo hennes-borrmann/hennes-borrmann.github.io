@@ -103,6 +103,17 @@ export function tasteAt(f: Tastenfeld, t: Track, seg: number, lat: number): numb
   return row * f.lanes + laneOf(t, seg, lat, f.lanes);
 }
 
+/**
+ * Tonhöhe, mit der eine Taste klingt (raceScene → Geräusch 'organkey'), als Faktor zu a' = 440 Hz: eine Oktave unter ihrem
+ * Ton – so begleitet sie das Thema im Orgelstück, statt es zu verdoppeln –, die äußeren Tasten in die Lage e … g'' gefaltet.
+ */
+export function tastenKlang(ton: number): number {
+  let m = ton - 12;
+  while (m > 79) m -= 12;
+  while (m < 52) m += 12;
+  return 2 ** ((m - 69) / 12);
+}
+
 /** Ton (MIDI) der Taste key (Reihe · lanes + Taste): Akkordtöne von links nach rechts, auf der Ideallinie das Thema. */
 export function tastenTon(f: Tastenfeld, key: number): number {
   const row = Math.floor(key / f.lanes);

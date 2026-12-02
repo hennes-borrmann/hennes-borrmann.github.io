@@ -141,6 +141,14 @@ const HEARD_FROM_OTHERS = new Set<SceneEvent['kind']>([
   'ratchet',
   'tilt',
   'marble',
+  // Orgelwerk: fremde Karts hört man Tasten spielen und auf Pauken federn; Luftholen und Blasen der Pfeifen und der
+  // Registerzug sind ortsfest
+  'organkey',
+  'timpani',
+  'timpani-perfect',
+  'inhale',
+  'pipes',
+  'drawstop',
 ]);
 
 export class Sound {
