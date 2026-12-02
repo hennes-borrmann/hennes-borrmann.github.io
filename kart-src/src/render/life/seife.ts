@@ -30,9 +30,8 @@ const DACH = [0xf27fb0, 0xb48ce8, 0x7cc8ec, 0xff9f8a].map(rgb);
 const FENSTER = rgb(0x9fd4f0);
 const ZIEGEL = rgb(0xe8a0a8);
 const ZIEGEL_D = rgb(0xc87884);
-const LAVENDEL = rgb(0x9a7ad8);
-const LAVENDEL_H = rgb(0xb89ae8);
-const BLATT = rgb(0x7fae6a);
+const LAVENDEL = rgb(0xa58ade);
+const LAVENDEL_H = rgb(0xc6aef4);
 const ROHRE = [0xff8fc4, 0x8fe0c0, 0xffd36a].map(rgb);
 const BAND = rgb(0x4a4058);
 const SEIFEN = [0xff8fc4, 0x8fd8ff, 0xc8f08a, 0xffd36a, 0xc8a8ff, 0xffb08a];
@@ -202,7 +201,7 @@ export function buildSeifeLife(world: World): Life {
         for (let x = cx - w / 2; x < cx + w / 2; x += L) {
           const xm = x + L / 2 + rnd() * 0.6;
           if (!frei(xm, z, L / 2)) continue;
-          bau.box(xm, ground(xm, z) + 0.5, z, L - 0.6, 1.0, 1.3, BLATT, 0, r % 3 === 0 ? LAVENDEL_H : LAVENDEL);
+          bau.box(xm, ground(xm, z) + 0.5, z, L - 0.6, 1.0, 1.6, LAVENDEL, 0, r % 3 === 0 ? shade(LAVENDEL_H, 1.05) : LAVENDEL_H);
         }
       }
     }
