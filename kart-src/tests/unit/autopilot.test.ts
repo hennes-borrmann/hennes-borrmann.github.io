@@ -491,9 +491,10 @@ describe('Autopilot', () => {
     };
     const s = [1, 2, 3, 4].map(share);
     console.log(`Autopilot je Platz: ${s.map((x) => (x * 100).toFixed(1) + ' %').join(' · ')}`);
-    expect(s[0]).toBeGreaterThan(0.015);
+    // (Vorn gut 5 %, hinten gut 13 % – je zwei Prozentpunkte mehr als zuvor.)
+    expect(s[0]).toBeGreaterThan(0.04);
     for (let i = 1; i < 4; i++) expect(s[i]).toBeGreaterThan(s[i - 1]);
-    expect(s[3]).toBeLessThan(0.14);
+    expect(s[3]).toBeLessThan(0.16);
   });
 
   it('Super-Autopilot: 3 s Weg berechnen + 60 s Plan; rollend geplant, ohne Sturz (auch im Gleitflug der Talsperre), weiter als der Profi', { timeout: 300000 }, () => {
@@ -532,7 +533,7 @@ describe('Autopilot', () => {
     console.log(`Super-Autopilot, 63 s: ${rows.join(' · ')}`);
   });
 
-  it('Super-Autopilot: nur auf dem letzten Platz, genau 1 %, zu gleichen Teilen von den drei häufigsten Items', () => {
+  it('Super-Autopilot: auf dem letzten Platz genau 3 %, ab drei Fahrern auf dem vorletzten 1 %, sonst nie', () => {
     setTrack(0);
     const host = new HostGame(0);
     host.setRoster([0, 1, 2, 3], false);
@@ -549,15 +550,15 @@ describe('Autopilot', () => {
     for (const count of [1, 2, 3, 4]) {
       for (let place = 1; place <= count; place++) {
         const o = odds(place, count);
-        if (place === count) expect(o[ITEM_SUPER]).toBeCloseTo(0.01, 3);
+        if (place === count) expect(o[ITEM_SUPER]).toBeCloseTo(0.03, 3);
+        else if (count >= 3 && place === count - 1) expect(o[ITEM_SUPER]).toBeCloseTo(0.01, 3);
         else expect(o[ITEM_SUPER]).toBe(0);
       }
     }
-    expect(odds(4, 4, 200)[ITEM_SUPER]).toBeCloseTo(0.01, 3);
-    // Platz 4: Brummkreisel, Autopilot und Bohrer geben je ein Drittel Prozentpunkt ab.
+    expect(odds(4, 4, 200)[ITEM_SUPER]).toBeCloseTo(0.03, 3);
+    // Den Anteil geben die drei dort häufigsten Items ab – der Autopilot selbst nicht (hinten gut 13 %).
     const last = odds(4, 4);
-    expect(last[ITEM_TOP]).toBeCloseTo(0.122 - 0.0033, 2);
-    expect(last[ITEM_AUTO]).toBeCloseTo(0.115 - 0.0033, 2);
+    expect(last[ITEM_AUTO]).toBeGreaterThan(0.13);
   });
 
   it('Test-Name: wer ihn trägt, bekommt aus jeder Kiste den Super-Autopiloten', () => {
