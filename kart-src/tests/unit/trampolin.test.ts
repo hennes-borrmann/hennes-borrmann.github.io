@@ -11,9 +11,11 @@
 //     der Autopilot nimmt die Kette ohne Sturz und mit Timing;
 //   – Netz: der Snapshot trägt die neuen Felder; alles ist deterministisch.
 
+import * as THREE from 'three';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AI_EASY, AI_HARD, AI_LEVEL_NAMES, AI_MEDIUM, AI_PRO, AI_VERY_EASY, botCmd, botSpeed, newBrain, trampPlan } from '../../src/game/ai';
 import { AutoPilot } from '../../src/game/planner';
+import { WERKSHOF } from '../../src/game/tracks/werkshof';
 import {
   SPRING_HOP,
   SPRING_PERFECT,
@@ -529,6 +531,46 @@ describe('Trampolin: KI und Autopilot', () => {
     console.log(`Kette über die Lücke (je vier Fahrer):\n  ${lines.join('\n  ')}`);
   });
 
+  it('Kette in einer S-Kurve mit Versatz (Gegengerade des Werkshofs): alle Stufen kommen ohne Sturz hinüber', () => {
+    // Werkshof ohne Pressen, Laderampe und Boost-Felder dort, dafür eine Lücke mit vier versetzten Inseln.
+    useTrack(
+      buildTrack({
+        ...WERKSHOF,
+        presses: [],
+        pads: [],
+        ramps: [{ at: 22.0, length: 1, height: 0, gap: 74 }],
+        trampolines: [
+          { at: 22.06, length: 15, halfWidth: 3.5, lat: -1.5, rise: 2 },
+          { at: 22.51, length: 15, halfWidth: 3.5, lat: 1.5, rise: 2 },
+          { at: 22.96, length: 15, halfWidth: 3.5, lat: -1.5, rise: 2 },
+          { at: 23.41, length: 15, halfWidth: 3.5, lat: 1.5, rise: 2 },
+        ],
+      }),
+    );
+    const t = TRACK;
+    const first = t.trampolines[0];
+    const lines: string[] = [];
+    for (const level of [AI_VERY_EASY, AI_EASY, AI_MEDIUM, AI_HARD, AI_PRO]) {
+      let falls = 0;
+      let bounces = 0;
+      for (const slot of [0, 1, 2, 3]) {
+        const brain = newBrain(slot, level);
+        brain.routeLock = true;
+        const s = gridState(slot);
+        placeAt(s, first.seg - 110, 0, 20);
+        for (let tick = 0; tick < 60 * 12; tick++) {
+          const c = botCmd(s, brain, [], true, { tick, time: tick, place: 1, smoke: false });
+          if (stepKart(s, c, { canDrive: true, speedFactor: botSpeed(brain, brain.skill), time: tick }) & EV_FALL) falls++;
+          if (springEvent(s) !== 0) bounces++;
+        }
+        expect(s.seg, `${AI_LEVEL_NAMES[level]}, Platz ${slot}`).toBeGreaterThan(first.seg + 80);
+      }
+      lines.push(`${AI_LEVEL_NAMES[level]}: Stürze ${falls}, Federn ${bounces}`);
+      expect(falls, AI_LEVEL_NAMES[level]).toBe(0);
+    }
+    console.log(`Kette in der S-Kurve (je vier Fahrer):\n  ${lines.join('\n  ')}`);
+  });
+
   it('Timing nach Stärke: der Profi fast immer, die mittlere KI manchmal, die leichte selten', () => {
     // Trampoline über die ganze Fahrbahn auf beiden Geraden (alle 15 m) – nicht angesteuert, also ein Geschenk für jeden.
     const list: NonNullable<PathFeatures['trampolines']> = [];
@@ -584,14 +626,57 @@ describe('Trampolin: KI und Autopilot', () => {
         if (k !== 0) {
           bounces++;
           if (k & SPRING_PERFECT) perfect++;
+          if (process.env.TRAMPOLIN_ERKUNDUNG) console.log(`  Federn ${k} bei ${(s.seg * t.step).toFixed(0)} m, Tick ${tick}, Tempo ${Math.hypot(s.vx, s.vz).toFixed(1)}`);
         }
       }
       projectOnTrack(t, s.x, s.z, s.seg);
       console.log(`Autopilot (Platz ${slot}): Stürze ${falls}, Federn ${bounces}, davon perfekt ${perfect}, Ende bei ${(proj.seg * t.step).toFixed(0)} m`);
       expect(falls).toBe(0);
       expect(bounces).toBeGreaterThanOrEqual(4);
-      expect(perfect).toBeGreaterThanOrEqual(bounces - 1);
+      expect(perfect).toBe(bounces);
       expect(proj.seg * t.step).toBeGreaterThan(400);
     }
+  });
+});
+
+describe('Trampolin: Optik', () => {
+  it('Standard-Optik und eigene Optik je Strecke (Optik-Schlüssel); das Tuch dellt beim Federn ein und schwingt aus', async () => {
+    const { buildTrampolines, buildDefaultTrampoline, dentAt, registerTrampolineSkin } = await import('../../src/render/mechanics/trampolines');
+    let built = 0;
+    registerTrampolineSkin('pruef-pauke', (spec) => {
+      built++;
+      return buildDefaultTrampoline(spec, { cloth: 0xe8dcc0, side: 0x7a1f14 });
+    });
+    const t = pruefstrecke({ trampolines: [{ at: at(230), length: 8 }, { at: at(300), length: 8, lat: 3, halfWidth: 2, skin: 'pruef-pauke' }, { at: at(360), length: 12, wall: 1, tilt: 30 }] });
+    useTrack(t);
+    for (const detail of [true, false]) {
+      const view = buildTrampolines(t, detail, null);
+      expect(view.group.children.length).toBe(3);
+      // Ein Kart federt auf dem ersten: kurz danach ist das Tuch dort eingedellt, später wieder glatt.
+      const k = t.trampolines[0];
+      const seg = k.seg + 4;
+      const e = { ...newState(), slot: 0, bot: false, lap: 1, place: 1, finished: false, seg, x: t.px[seg], z: t.pz[seg], y: t.py[seg] + 0.3, vy: 9, spring: 2, springKind: SPRING_HOP };
+      const cam = new THREE.Vector3(t.px[seg], t.py[seg] + 5, t.pz[seg] - 10);
+      const lowest = (): number => {
+        const cloth = (view.group.children[0] as THREE.Group).children.find((c) => c.name === 'Sprungtuch') as THREE.Mesh;
+        const pos = cloth.geometry.getAttribute('position');
+        let low = Infinity;
+        for (let i = 0; i < pos.count; i++) low = Math.min(low, pos.getY(i));
+        return low;
+      };
+      view.update(600, 10, 1 / 60, cam, {} as never);
+      const flat = lowest();
+      view.observe!([e], 1 / 60, {} as never);
+      view.update(603, 10, 1 / 60, cam, {} as never);
+      expect(lowest()).toBeLessThan(flat - 0.2);
+      view.update(600 + 60 * 3, 10, 1 / 60, cam, {} as never);
+      expect(lowest()).toBeCloseTo(flat, 5);
+      view.dispose();
+    }
+    expect(built).toBe(2);
+    // Die Delle: tief hinein, dann schwingt das Tuch heraus und klingt aus.
+    expect(dentAt(0.5, 0)).toBeCloseTo(0.5, 5);
+    expect(dentAt(0.5, 0.3)).toBeLessThan(0);
+    expect(Math.abs(dentAt(0.5, 1.5))).toBeLessThan(0.02);
   });
 });

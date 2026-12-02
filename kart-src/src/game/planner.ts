@@ -50,11 +50,12 @@ import {
   newState,
   turboStage,
   stepKart,
+  springEvent,
   type Cmd,
   type KartState,
   type StepEnv,
 } from './sim';
-import { GLIDE_SINK, TAP_WINDOW } from './mechanics';
+import { GLIDE_SINK, SPRING_PERFECT, TAP_WINDOW } from './mechanics';
 import { SURFACES } from './surface';
 import { EDGE_GLIDE, TRACK, addProgress, curvSeen, hazardLat, proj, projectOnTrack, rightX, rightZ, segDelta, walk, type Track } from './track';
 import { THING_OIL, THING_TIRE, THING_TOP } from '../net/protocol';
@@ -129,6 +130,11 @@ const W_BOX = 15;
 /** Gewicht des Werts von Drift-Ladung und Schub (siehe turboValue). */
 const W_TURBO = 0.7;
 const W_WALL = 25;
+/**
+ * Trampolin: je perfekt getimtem Federn so viel (m) gutgeschrieben. Meist zahlt es sich ohnehin aus (Schub); wo nicht – in
+ * einer Kette erneuert erst das letzte Federn den Schub –, entscheidet es den Gleichstand: Der Autopilot timt dann trotzdem.
+ */
+const W_SPRING = 1;
 const W_SPIN = 40;
 const W_FALL = 600;
 const W_NEAR = 15;
@@ -827,6 +833,7 @@ export class AutoPlanner {
         falls++;
       }
       if (ev & HIT_EV) cost += W_SPIN;
+      if (springEvent(s) & SPRING_PERFECT) cost -= W_SPRING;
       if (!got && this.boxHere(s)) {
         got = true;
         cost -= W_BOX;

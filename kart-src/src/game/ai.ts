@@ -669,10 +669,12 @@ function straightForDrift(s: KartState, vf: number, here: number, others: KartSt
 }
 
 // --- Trampoline ---------------------------------------------------------------------------------------------------------
-// Eine Kette rechnet die KI vorher durch (trampPreview: dieselben Formeln wie sim.ts, die Strecke entlang auf der Spur der
-// Trampoline, die sie ansteuert) und wählt das Anlauftempo, mit dem jede Landung auf einem Tuch oder auf festem Boden
-// endet: der Profi und der Autopilot so, dass es mit Timing bei jedem Federn passt; alle anderen so, dass es mit und ohne
-// Timing passt – sie timen nach Laune (TRAMP_DARE). Gibt es kein solches Tempo, fahren sie die Kette ohne Timing.
+// Eine Kette (die angesteuerten Trampoline, aim – Inseln immer) rechnet die KI vorher durch (previewFrom: dieselben Formeln
+// wie sim.ts, in der Ebene) und wählt das Anlauftempo, mit dem jede Landung auf einem Tuch oder auf festem Boden endet.
+// Bei welchem Federn sie timt, würfelt sie vorab nach Stärke aus (TRAMP_DARE; der Autopilot immer); kostet das zu viel
+// Anlauf oder passt es gar nicht, fährt sie ohne Timing. Im Flug rechnet sie vor jedem Federn vom jetzigen Stand aus nach
+// und korrigiert. Am Boden fährt sie eine Anfahrtslinie (trampApproach), in der Luft stellt sie die Nase auf das nächste
+// Trampolin – beim Federn dreht die Flugrichtung dorthin (TRAMP_TURN).
 
 /** Plan je Kette (siehe trampPlan). */
 export interface TrampPlan {
@@ -685,8 +687,9 @@ const TRAMP_RUNUP = 40;
 /** Geprüfte Anlauftempi (m/s): von V_MAX abwärts in diesen Schritten bis TRAMP_V_MIN. */
 const TRAMP_V_STEP = 0.5;
 const TRAMP_V_MIN = 12;
-/** Vorschau: so weit voraus (Abschnitte) höchstens. */
+/** Vorschau: so weit voraus (Abschnitte) höchstens; eine Kette endet, wo so weit (m) kein angesteuertes Trampolin mehr folgt. */
 const TRAMP_PATH = 420;
+const TRAMP_CHAIN_GAP = 40;
 /**
  * Höher als eine Stufe: dort prallt man ab (sim.ts: STEP_MAX = 0,9 m). Die Vorschau rechnet mit weniger – sie soll nicht
  * auf Messers Schneide planen, und die KI trifft weder Tempo noch Spur aufs Zehntel.
@@ -709,8 +712,10 @@ function aimed(t: Track, seg: number): number {
  * Trampolins dahinter – hinter dem letzten ein Stück geradeaus auf dessen Spur. Ergebnis in AIM_AT (x, z).
  */
 const AIM_AT = { x: 0, z: 0 };
+/** Letzter Wegpunkt der Kette, die previewFrom gerade rechnet. */
+let PREVIEW_LAST = 0;
 function aimAfter(t: Track, i: number, k: number): void {
-  for (let j = i; j < TRAMP_PATH; j++) {
+  for (let j = i; j <= PREVIEW_LAST; j++) {
     const a = aimed(t, PREVIEW_SEG[j]);
     if (a >= 0 && a !== k) {
       const g = PREVIEW_SEG[Math.min(TRAMP_PATH - 1, j + (t.trampolines[a].count >> 1))];
@@ -765,7 +770,8 @@ const VIA = { x: 0, z: 0, lat: 0 };
 function trampSecond(t: Track, path: Int32Array, n: number, first: number): number {
   const k1 = aimed(t, path[first]);
   if (k1 < 0) return -1;
-  for (let i = first + t.trampolines[k1].count; i < n; i++) {
+  const end = Math.min(n, first + t.trampolines[k1].count + Math.round(TRAMP_CHAIN_GAP / t.step));
+  for (let i = first + t.trampolines[k1].count; i < end; i++) {
     const a = aimed(t, path[i]);
     if (a < 0 || a === k1) continue;
     const p2 = t.trampolines[a];
@@ -789,15 +795,18 @@ function trampSecond(t: Track, path: Int32Array, n: number, first: number): numb
 function previewFrom(t: Track, x: number, z: number, seg: number, route: number, y: number, vy: number, vx: number, vz: number, air: boolean, mask: number, sf: number, ga: number): boolean {
   let last = -1;
   let first = -1;
+  const apart = Math.round(TRAMP_CHAIN_GAP / t.step);
   for (let i = 0, g = seg; i < TRAMP_PATH; i++) {
     PREVIEW_SEG[i] = g;
-    if (aimed(t, g) >= 0) {
+    // (Nur die erste Kette: Was später kommt, plant die KI, wenn sie dort ist.)
+    if (aimed(t, g) >= 0 && (last < 0 || i - last <= apart)) {
       last = i;
       if (first < 0) first = i;
     }
     g = walk(t, g, 1, route);
   }
   if (last < 0) return true;
+  PREVIEW_LAST = last;
   let want = Number.NaN;
   for (let i = TRAMP_PATH - 1; i >= 0; i--) {
     const a = aimed(t, PREVIEW_SEG[i]);
