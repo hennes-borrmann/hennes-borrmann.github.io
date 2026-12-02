@@ -127,7 +127,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     deck: 0x7a4c2c,
     deckDark: 0x3a2214,
     pillar: 0x4a2c1a,
-    ground: [0x5a3420, 0x52301e, 0x4a2c1c, 0x6a4026],
+    ground: [0x3e2618, 0x3a2416, 0x332014, 0x4a2c1c],
     liquidY: null,
     liquid: [0x1a0e0a, 0x2a1610, 0x4a2a1a],
     liquidGlow: false,

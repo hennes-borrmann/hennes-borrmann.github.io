@@ -45,7 +45,7 @@ const ELFENBEIN = rgb(0xf4ead2);
 const ELFENBEIN_D = rgb(0xcfc2a2);
 const EBENHOLZ = rgb(0x2a201c);
 const EBENHOLZ_D = rgb(0x17110e);
-const LICHT = rgb(0xffd890);
+const LICHT = rgb(0xffb64a);
 const EICHE = rgb(0x8a5a34);
 const EICHE_D = rgb(0x5e3a20);
 const NUSS = rgb(0x4a2c1a);
@@ -294,7 +294,7 @@ function buildKeys(t: Track, f: Tastenfeld, detail: boolean): Keys {
       for (let c = 0; c + 1 < cuts.length; c++) {
         const a = cuts[c];
         const b = cuts[c + 1];
-        mb.quad(pt(a, lat(a, 1), KEY_UP), pt(a, lat(a, -1), KEY_UP), pt(b, lat(b, -1), KEY_UP), pt(b, lat(b, 1), KEY_UP), cTop);
+        face(mb, pt(a, lat(a, 1), KEY_UP), pt(a, lat(a, -1), KEY_UP), pt(b, lat(b, -1), KEY_UP), pt(b, lat(b, 1), KEY_UP), [0, 1, 0], cTop);
       }
       topEnd[key] = mb.triangles * 3;
       for (let c = 0; c + 1 < cuts.length; c++) {
@@ -541,7 +541,11 @@ export function buildOrgel(track: Track, detail: boolean, _world: World): Mechan
           const q = at(t, s, l, dy);
           return [q[0] - shaftCenter[0], q[1] - shaftCenter[1], q[2] - shaftCenter[2]];
         };
-        face(pmb, T0(a, la, -9.5), T0(b, la, -9.5), T0(b, la, -0.4), T0(a, la, -0.4), [-rightX(t, a) * side, 0, -rightZ(t, a) * side], i % 2 ? NUSS : EICHE_D);
+        // (Eine Bohle mit Dicke, von innen wie von außen zu sehen: Unter dem Steg hängt der Schacht frei in der Halle.)
+        for (const o of [-1, 1]) {
+          const l = la + (o > 0 ? side * 0.35 : 0);
+          face(pmb, T0(a, l, -9.5), T0(b, l, -9.5), T0(b, l, -0.4), T0(a, l, -0.4), [rightX(t, a) * side * o, 0, rightZ(t, a) * side * o], i % 2 ? NUSS : EICHE_D);
+        }
       }
     }
     const pgeo = keep(pmb.build());
@@ -703,7 +707,7 @@ export function buildOrgel(track: Track, detail: boolean, _world: World): Mechan
         dirty = true;
         const drop = KEY_DROP * next;
         for (let i = keys.start[key]; i < keys.end[key]; i++) pa[i * 3 + 1] = keys.base[i * 3 + 1] - drop;
-        const lit = mixRgb(keys.top[key], LICHT, 0.45 * next);
+        const lit = mixRgb(keys.top[key], LICHT, 0.75 * next);
         for (let i = keys.start[key]; i < keys.topEnd[key]; i++) {
           ca[i * 3] = lit[0];
           ca[i * 3 + 1] = lit[1];
