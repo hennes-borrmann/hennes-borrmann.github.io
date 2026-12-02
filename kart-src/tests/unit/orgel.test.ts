@@ -196,7 +196,7 @@ describe('Orgelwerk', () => {
     // Auch bei geringer Schwerkraft (Mondscheinfahrt) trägt er.
     expect(cross(22, 0, 10 * P, MOD_MOON).fell).toBe(false);
     // Bläst er nicht: Man fällt in den Schacht.
-    expect(cross(26, 0, 10 * P + w.on + 30).fell).toBe(true);
+    expect(cross(26, 0, 10 * P + w.on + 5).fell).toBe(true);
     // Wer im letzten Augenblick durch die offene Mündung fährt, kommt mit 12 m/s noch hinüber: Der Wind bläst lange genug.
     const gate = t.gates.find((g) => t.branchOf[g.first] === 0)!;
     const s = gridState(0);

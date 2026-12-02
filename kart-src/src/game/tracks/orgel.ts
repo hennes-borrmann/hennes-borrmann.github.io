@@ -1,6 +1,6 @@
 // 26 · Orgelwerk – im Inneren einer haushohen Orgel, an einem Konzertabend.
 //
-// Die ganze Strecke spielt im Takt (TAKT: 120 Schläge je Minute, ein Takt = vier Schläge = 2 s). Alles, was sich hier
+// Die ganze Strecke spielt im Takt (TAKT: 144 Schläge je Minute, ein Takt = vier Schläge = 1⅔ s). Alles, was sich hier
 // bewegt, folgt allein der Rennzeit – auf jedem Bildschirm gleich, unabhängig vom Ton: Registerzug und Pfeifen im
 // Windschacht, das Ein- und Ausatmen der Pfeifen. Die Klänge der Mechanik spielen als Effekte im Augenblick des Ereignisses.
 // Die Runde in sieben Teilen:
@@ -21,15 +21,16 @@
 //
 // Eine echte Abkürzung mit Preis:
 //   a) Windschacht ('window'): Der Registerzug an der Mündung fährt im Takt heraus und hinein – gezogen ist der Weg offen
-//      (zwei Schläge von sechzehn), und dann blasen die Pfeifen im Schacht lange genug, dass jeder hinüberkommt, der durch
-//      die offene Mündung gefahren ist. Ohne Wind fiele man in den Schacht.
+//      (vier Schläge von sechzehn: der erste Takt jeder Viertaktgruppe des Orgelstücks), und dann blasen die Pfeifen im
+//      Schacht lange genug, dass jeder hinüberkommt, der durch die offene Mündung gefahren ist. Ohne Wind fiele man in den
+//      Schacht.
 // Der Weg außen um den Orchestergraben (b) ist keine Abkürzung: etwa so schnell wie die Paukenkette ohne Timing – mit
 // perfektem Timing ist die Kette etwas schneller.
 
 import type { TrackDef } from '../track';
 
 /** Der Takt der Strecke: Schläge je Minute, Ticks je Schlag und je Takt (vier Schläge). Alles folgt der Rennzeit. */
-export const TAKT = { bpm: 120, beat: 30, bar: 120 };
+export const TAKT = { bpm: 144, beat: 25, bar: 100 };
 
 /** Sekunden aus Schlägen. */
 const schlag = (n: number): number => (n * TAKT.beat) / 60;
@@ -39,7 +40,7 @@ const schlag = (n: number): number => (n * TAKT.beat) / 60;
  * den Schlägen 0 … open, der Wind bläst im Schacht von Schlag 0 bis blow, und die Pfeifen holen breath Schläge vorher
  * hörbar Luft.
  */
-export const REGISTER = { beats: 16, open: 4, blow: 9, breath: 2 };
+export const REGISTER = { beats: 16, open: 4, blow: 10, breath: 2 };
 
 /**
  * Tastenbrücke: von from bis to (Stützpunkt-Einheiten der Hauptstrecke) Tastenreihen von row Metern, je lanes Tasten
@@ -187,7 +188,7 @@ export const ORGEL: TrackDef = {
       gates: [{ every: schlag(REGISTER.beats), closes: schlag(REGISTER.open), opens: schlag(REGISTER.beats) }],
       // Der Schacht: hinter der Kante 14 m ohne Boden; drüben liegt die Galerie 3,5 m höher.
       ramps: [{ at: 2, length: 1, height: 0, gap: 14 }],
-      // Die Pfeifen im Schacht: blasen vom Ziehen des Registers an neun Schläge lang, tragen bis 4,3 m über die Kante.
+      // Die Pfeifen im Schacht: blasen vom Ziehen des Registers an zehn Schläge lang, tragen bis 4,3 m über die Kante.
       pipes: [{ from: 1.65, to: 3.2, top: 5.9, carry: 16, period: schlag(REGISTER.beats), on: schlag(REGISTER.blow), warn: schlag(REGISTER.breath) }],
     },
     // b) Außen um den Orchestergraben herum – fester Boden statt der Paukenkette.
