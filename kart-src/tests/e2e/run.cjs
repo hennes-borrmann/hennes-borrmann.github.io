@@ -20,6 +20,12 @@ const SIGNAL = process.env.SIGNAL || '127.0.0.1:9000';
 const SHOTS = process.env.SHOT_DIR || null;
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 
+// Strecken laut src/game/tracks.ts (ohne TypeScript zu übersetzen): ihre Reihenfolge und wie viele in der Lobby stehen.
+const TRACKS_SRC = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'src', 'game', 'tracks.ts'), 'utf8');
+const TRACK_ORDER = ((TRACKS_SRC.match(/TRACK_DEFS[^=]*=\s*\[([^\]]*)\]/) || [])[1] || '').split(',').map((x) => x.trim()).filter(Boolean);
+const RELEASED = Number((TRACKS_SRC.match(/RELEASED_TRACKS\s*=\s*(\d+)/) || [])[1]);
+const trackIndex = (name) => TRACK_ORDER.indexOf(name);
+
 const results = [];
 function check(name, ok, detail = '') {
   results.push({ name, ok });
@@ -853,8 +859,8 @@ async function main() {
     await h6.page.click('#btn-step-next');
     check('„Zur Lobby“ führt zurück auf die Bühne', (await h6.page.getAttribute('.view-lobby', 'data-step')) === '3');
     await lobbyStep(h6.page, 2);
-    check('Vierundzwanzig Strecken stehen zur Wahl', (await h6.page.locator('.track-card').count()) === 24);
-    check('Jede Strecke als Kachel mit Bild', (await h6.page.locator('.track-card img.track-img').count()) === 24);
+    check(`${RELEASED} Strecken stehen zur Wahl`, (await h6.page.locator('.track-card').count()) === RELEASED);
+    check('Jede Strecke als Kachel mit Bild', (await h6.page.locator('.track-card img.track-img').count()) === RELEASED);
     check('Mitspieler kann Strecke und KI-Stärke nicht ändern', (await c6.page.locator('.track-card').first().isDisabled()) && (await c6.page.locator('#ai-level button').first().isDisabled()));
     await pickTrack(h6.page, 1);
     await lobbyStep(h6.page, 3);
@@ -1738,7 +1744,7 @@ async function main() {
 
     // Eiszapfen-Pass: Anna steht in einem Lawinenstrich, bis die Lawine kommt – sie wird auf beiden Bildschirmen talwärts geschoben.
     const cards = await h7.page.locator('.track-card').count();
-    check('Mit dem Test-Schalter stehen fünfundzwanzig Strecken zur Wahl', cards === 25, `${cards} Karten`);
+    check(`Mit dem Test-Schalter stehen alle ${TRACK_ORDER.length} Strecken zur Wahl`, cards === TRACK_ORDER.length, `${cards} Karten`);
     await pickTrack(h7.page, 6);
     await c7.page.waitForFunction(() => window.__kart.lobby().track === 6, null, { timeout: 5000 });
     await clickReady(c7.page);
@@ -2359,12 +2365,13 @@ async function main() {
 
     // Magnetwerk (aus dem Spiel genommen, nur mit &alle=1 – am Ende der Liste): In der Magnettrommel schraubt sich die Bahn über Wand und Decke; die Deckenplatten schalten nach Fahrplan
     // ab – auf beiden Bildschirmen gleich, links und rechts nie zugleich; an der Wand halten die Magnete ein Kart fest.
-    await pickTrack(h7.page, 24);
-    await c7.page.waitForFunction(() => window.__kart.lobby().track === 24, null, { timeout: 5000 });
+    const MAGNET = trackIndex('MAGNET');
+    await pickTrack(h7.page, MAGNET);
+    await c7.page.waitForFunction((k) => window.__kart.lobby().track === k, MAGNET, { timeout: 5000 });
     await clickReady(c7.page);
     await h7.page.waitForFunction(() => !document.getElementById('btn-start').disabled, null, { timeout: 8000 });
     await clickStart(h7.page);
-    await c7.page.waitForFunction(() => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === 24, null, { timeout: 30000 });
+    await c7.page.waitForFunction((k) => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === k, MAGNET, { timeout: 30000 });
     const plateState = (d) => d.plates.map((p) => (p.off ? 1 : 0)).join('');
     const [dH0, dC0] = await Promise.all([kart(h7.page, 'drum(1, 580)'), kart(c7.page, 'drum(1, 580)')]);
     const [dH1, dC1] = await Promise.all([kart(h7.page, 'drum(4, 480)'), kart(c7.page, 'drum(4, 480)')]);
@@ -2739,6 +2746,94 @@ async function main() {
         else await sleep(30);
       }
       check('Abgasstrahl: Anna steht in der Flammenzone, als die Rakete abhebt – sie wird geworfen, auch auf Bens Bildschirm', burnt.spin > 0 && seenBurn, `Dreher ${burnt.spin} Ticks, bei Ben ${seenBurn ? 'gesehen' : 'nicht gesehen'}`);
+    }
+    await toLobby(h7.page);
+    await c7.page.waitForSelector('#app[data-view="lobby"]', { timeout: 15000 });
+
+    // Kippbrett: Das Brett kippt im festen Takt (6° nach Süden, 6° nach Norden) – Neigung, Ansage und die Kugeln folgen der
+    // Rennzeit, auf beiden Bildschirmen gleich. Wer quer zur Achse auf dem gekippten Brett steht, rutscht zur tiefen Seite.
+    const KIPP = trackIndex('KIPPBRETT');
+    await pickTrack(h7.page, KIPP);
+    await c7.page.waitForFunction((k) => window.__kart.lobby().track === k, KIPP, { timeout: 5000 });
+    await clickReady(c7.page);
+    await h7.page.waitForFunction(() => !document.getElementById('btn-start').disabled, null, { timeout: 8000 });
+    await clickStart(h7.page);
+    await c7.page.waitForFunction((k) => window.__kart.race() && window.__kart.race().phase === 1 && window.__kart.track().index === k, KIPP, { timeout: 30000 });
+    {
+      let same = true;
+      let south = 0;
+      let north = 0;
+      let turning = 0;
+      let warned = 0;
+      const ballSpan = [Infinity, -Infinity];
+      for (let sec = 0.5; sec < 41; sec += 0.5) {
+        const [a, b] = await Promise.all([kart(h7.page, `kippbrett(${sec})`), kart(c7.page, `kippbrett(${sec})`)]);
+        if (JSON.stringify(a) !== JSON.stringify(b)) same = false;
+        if (a.degrees > 5.9) south++;
+        if (a.degrees < -5.9) north++;
+        if (a.turning > 0) turning++;
+        if (a.warning > 0) warned++;
+        ballSpan[0] = Math.min(ballSpan[0], a.balls[2].u);
+        ballSpan[1] = Math.max(ballSpan[1], a.balls[2].u);
+      }
+      const info = await kart(h7.page, 'kippbrett()');
+      check(
+        'Kippbrett: Neigung, Ansage und Kugeln folgen der Rennzeit – auf beiden Bildschirmen gleich',
+        same && south > 20 && north > 20 && turning > 10 && warned > 6 && ballSpan[0] === 0 && ballSpan[1] === 1 && info.period === 20 && info.shortcuts.join() === 'risk,',
+        `Takt ${info.period} s · Süden tief ${south}, Norden tief ${north}, dreht ${turning}, Ansage ${warned} Stichproben · Kugel im Ostgang ${ballSpan[0]}–${ballSpan[1]}${same ? '' : ', Bildschirme verschieden'}`,
+      );
+      // Hangabtrieb: Die Rennzeit springt mitten in eine Ruhelage – „Süden tief“ liegt von 16 bis 22,5 s, „Norden tief“ von 6
+      // bis 12,5 s –, Anna steht still im Nordgang (der quer zur Achse liegt): Sie rutscht nach rechts (Süden) bzw. nach
+      // links (Norden), auf beiden Bildschirmen. Uhr stellen, Aufsetzen und Messen geschehen in einem Zug im Browser, und
+      // die Ruhelage lässt über 5 s Luft: Ohne Grafikkarte und unter Last vergehen zwischen zwei Aufrufen leicht Sekunden
+      // Rennzeit – sonst misst die Prüfung womöglich ein Brett, das schon kippt. Mitgemessen: Rennzeit und Neigung.
+      const slide = (sec) =>
+        h7.page.evaluate(async (sec) => {
+          const k = window.__kart;
+          // (mitten im Nordgang, zwischen den beiden Querkugeln)
+          const m = 575;
+          const a = k.spot(m, 0, 0);
+          const r = k.spot(m, 1, 0);
+          const rx = r[0] - a[0];
+          const rz = r[2] - a[2];
+          k.clock(sec);
+          for (let n = 0; n < 4; n++) {
+            k.place(0, m, 0, -1);
+            await new Promise((res) => setTimeout(res, 16));
+          }
+          const s0 = k.authoritative(0);
+          const b0 = k.kippbrett();
+          await new Promise((res) => setTimeout(res, 900));
+          const s1 = k.authoritative(0);
+          const b1 = k.kippbrett();
+          return {
+            side: (s1.x - s0.x) * rx + (s1.z - s0.z) * rz,
+            x0: s0.x,
+            z0: s0.z,
+            rx,
+            rz,
+            from: b0.time / 60,
+            to: b1.time / 60,
+            // (die schwächere Neigung des Messfensters – 0, wenn das Brett dazwischen die Seite gewechselt hat)
+            degrees: Math.sign(b0.degrees) === Math.sign(b1.degrees) ? Math.sign(b0.degrees) * Math.min(Math.abs(b0.degrees), Math.abs(b1.degrees)) : 0,
+          };
+        }, sec);
+      // (Die Rennzeit lässt sich erst stellen, wenn das Rennen läuft – nicht im Countdown.)
+      await h7.page.waitForFunction(() => window.__kart.race().time > 30, null, { timeout: 30000 });
+      const toSouth = await slide(17);
+      let benSouth = 0;
+      for (const until = Date.now() + 1200; Date.now() < until; ) {
+        const e = (await kart(c7.page, 'entities()')).find((q) => q.slot === 0);
+        if (e) benSouth = Math.max(benSouth, (e.x - toSouth.x0) * toSouth.rx + (e.z - toSouth.z0) * toSouth.rz);
+        await sleep(60);
+      }
+      const toNorth = await slide(7);
+      const span = (q) => `${q.from.toFixed(1)}–${q.to.toFixed(1)} s, ${q.degrees.toFixed(1)}°`;
+      check(
+        'Hangabtrieb: Auf dem gekippten Brett rutscht Anna zur tiefen Seite (Süden bzw. Norden) – auch auf Bens Bildschirm',
+        toSouth.degrees > 5.9 && toNorth.degrees < -5.9 && toSouth.side > 0.8 && toNorth.side < -0.8 && benSouth > 0.5,
+        `${toSouth.side.toFixed(2)} m nach Süden (${span(toSouth)}), ${(-toNorth.side).toFixed(2)} m nach Norden (${span(toNorth)}), bei Ben ${benSouth.toFixed(2)} m`,
+      );
     }
     await toLobby(h7.page);
     await h7.ctx.close();

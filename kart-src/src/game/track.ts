@@ -83,9 +83,10 @@ import {
   metroFront,
 } from './mechanics';
 import { SURFACE_INDEX, type SurfaceId } from './surface';
+import { boardHole, boardLift, buildBoards, type Board, type BoardBall, type BoardDef } from './brett';
 import { TRACK_DEFS } from './tracks';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -282,6 +283,12 @@ export interface PathFeatures {
    * Ein Tor mit only ('small' | 'big') lässt an seiner Abzweigung nur Karts dieser Größe durch.
    */
   sizers?: { at: number; lat0: number; lat1: number; grow?: boolean }[];
+  /**
+   * Kippbrett (brett.ts): [von, bis, Brett] – dieses Stück liegt auf dem Brett Nummer Brett (TrackDef.boards) und kippt mit
+   * ihm. An den Enden eines Stücks liegt je ein Übergang (BOARD_LINK); grenzt das Stück an ein anderes auf demselben Brett
+   * (an Gabelung und Einmündung), gibt es dort keinen.
+   */
+  tilts?: [number, number, number][];
 }
 
 /** Eine Abzweigung: verlässt die Hauptstrecke bei from und mündet bei to wieder ein. */
@@ -383,6 +390,8 @@ export interface TrackDef extends PathFeatures {
    * Plattform den Graben überbrückt, wenn man dort ankommt.
    */
   crawler?: { branch: number; to: [number, number]; floor: number; travel: number; dwell: [number, number]; phase: number };
+  /** Kippbretter (Strecke Kippbrett, brett.ts): Platten, die im festen Takt um eine waagerechte Achse kippen – samt Löchern und Stahlkugeln. */
+  boards?: BoardDef[];
 }
 
 export interface BoostPad {
@@ -423,6 +432,7 @@ export const EDGE_GLIDE = 256;
 /**
  * Schwimmendes Stück (Ponton samt Übergängen): die Höhe ändert sich mit der Zeit (heaveAt).
  * Die stehende Welt zeichnet hier keine Fahrbahn – das übernimmt die Darstellung der Pontons.
+ * (Ebenso auf einem Kippbrett, brett.ts: boardLift – dort zeichnet die Darstellung des Bretts.)
  */
 export const EDGE_FLOAT = 512;
 /**
@@ -610,6 +620,17 @@ export interface Track {
   /** Zeitalter der Strecke (mechanics.ts) – null: sie hat keine. */
   era: Era | null;
   laps: number;
+  /**
+   * Kippbretter (brett.ts) und je Abschnitt: auf welchem (−1 = keinem) und mit welchem Gewicht (1 auf dem Brett, im
+   * Übergang an den Enden weniger); dazu die Löcher in Reichweite je Abschnitt (boardHoleIdx[boardHoleAt[i] … boardHoleAt[i+1]))
+   * und die Stahlkugeln.
+   */
+  boards: Board[];
+  boardOf: Int8Array;
+  boardW: Float32Array;
+  boardHoleAt: Int32Array;
+  boardHoleIdx: Int32Array;
+  balls: BoardBall[];
 }
 
 /** Prallpoller am Rand eines Schwebebands. */
@@ -1301,6 +1322,12 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     gates: [],
     era: def.eras ? { period: Math.round(def.eras.period * 60), split: Math.round(def.eras.split * 60), names: def.eras.names, notes: def.eras.notes } : null,
     laps: def.laps,
+    boards: [],
+    boardOf: new Int8Array(total).fill(-1),
+    boardW: new Float32Array(total),
+    boardHoleAt: new Int32Array(total + 1),
+    boardHoleIdx: new Int32Array(0),
+    balls: [],
   };
   for (const p of paths) {
     for (const pad of p.f.pads ?? []) {
@@ -1630,6 +1657,13 @@ export function buildTrack(def: TrackDef, index = 0): Track {
       track.gates.push({ first, count, plan: { period, spans }, warn: GATE_WARN, noteOpen: g.noteOpen ?? '', noteShut: g.noteShut ?? '', only });
       if (only !== 0 && !p.closed && branchOf[first] >= 0) track.branchOnly[branchOf[first]] = only;
     }
+    // Kippbrett: Diese Stücke zeichnet die Darstellung des Bretts (EDGE_FLOAT), und sie stehen frei (EDGE_DECK).
+    for (const [from, to, k] of p.f.tilts ?? []) {
+      spanU(p, from, to, (seg) => {
+        track.boardOf[seg] = k;
+        edge[seg] |= EDGE_FLOAT | EDGE_DECK;
+      });
+    }
     for (const [from, to] of p.f.dives ?? []) spanU(p, from, to, (seg) => (track.deep[seg] = 1));
     for (const [from, to] of p.f.tidal ?? []) spanU(p, from, to, (seg) => (track.tidal[seg] = 1));
     for (const th of p.f.thermals ?? []) {
@@ -1686,6 +1720,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
   if (def.tram) buildTram(track, def.tram, main.meters);
   if (def.crawler) buildCrawler(track, def.crawler);
   track.swaying = track.pontoons.some((p) => p.sway !== 0);
+  if (def.boards) buildBoards(track, def.boards, scale);
   return track;
 }
 
@@ -2618,6 +2653,11 @@ export function groundNow(t: Track, seg: number, along: number, lat: number, tim
   if (t.holes.length > 0 && holeAt(t, seg, lat, time)) return NO_GROUND;
   // (Ohne Flussstücke – so messen die Tests den bloßen Verlauf – trägt die Fläche überall.)
   if ((t.edge[seg] & EDGE_RIVER) !== 0 && t.rivers.length > 0 && raftLane(t, seg, along, lat, time) === null) return NO_GROUND;
+  // Kippbrett: Löcher in der Platte – und der Hub, um den das Brett gerade gekippt ist.
+  if (t.boards.length > 0) {
+    if (t.boardHoleAt[seg] !== t.boardHoleAt[seg + 1] && boardHole(t, seg, along, lat)) return NO_GROUND;
+    return g + boardLift(t, seg, along, lat, time) + (t.pontoons.length === 0 ? 0 : heaveAt(t, seg, along, time));
+  }
   return t.pontoons.length === 0 ? g : g + heaveAt(t, seg, along, time);
 }
 

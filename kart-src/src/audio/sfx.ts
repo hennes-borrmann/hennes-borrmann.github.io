@@ -344,6 +344,11 @@ const LEVEL: Record<SfxName, number> = {
   // perfekt etwas kräftiger, wie ein Schub.
   boing: 2.6,
   'boing-perfect': 3,
+  // Kippbrett: Das Rattern vor der Drehung so deutlich wie das Piepen des Countdowns (es ist die Ansage), das Kippen so
+  // mächtig wie das Grollen (es kommt von der Mitte des Bretts, oft aus 50–90 m), die rollende Kugel ein dumpfes Donnern.
+  ratchet: 2.2,
+  tilt: 2.6,
+  marble: 2.4,
   rumble: 1.2,
   charge: 2,
   // Kristallmine: die Sprengung so kräftig wie der Meteorit (sie kommt ortsfest und muss aus 30 m über Motor und Musik
@@ -552,6 +557,7 @@ export class SfxPlayer {
   private beepTick = 0;
   private liftTick = 0;
   private crawlTick = 0;
+  private tiltTick = 0;
   private meteorTick = 0;
   private gustTick = 0;
   private smashTick = 0;
@@ -2177,6 +2183,53 @@ export class SfxPlayer {
             .notes('triangle', [[91, 0.3, 0.24]], 0.05)
             .noise(900, 5200, 0.42, 0.14, { q: 1.3, at: 0.12, attack: 0.04 });
         }
+        break;
+      }
+      // --- Kippbrett ---
+      case 'ratchet': {
+        // Ansage: In zwei Sekunden kippt das Brett (ortsfest in seiner Mitte, im ganzen Park zu hören). Im Gestell rastet
+        // eine Sperrklinke über ein großes Zahnrad – zwölf trockene Holzklacks, erst langsam, dann immer dichter (ein
+        // Bandpass um 1,6–2,2 kHz mit kurzem Holzbauch um 380 Hz je Klack) –, darunter spannt sich das Brett: ein tiefes
+        // Ächzen (Sägezahn um 70 Hz hinter Bandpass, mit 18-Hz-Stocken), das in 1,6 s anschwillt.
+        let at = 0;
+        for (let i = 0; i < 12; i++) {
+          const f = 1600 + (i % 3) * 300;
+          v.noise(f, f * 0.85, 0.03, 0.2, { q: 2.5, at, attack: 0.001 }).tone('triangle', 380, 300, 0.05, 0.12, { at, attack: 0.001 });
+          at += 0.2 - i * 0.012;
+        }
+        v.tone('sawtooth', 68, 74, 1.7, 0.1, { attack: 1.1, tremHz: 18, sustain: 0.6 }).noise(240, 300, 1.6, 0.12, { q: 1.2, brown: true, attack: 1 });
+        break;
+      }
+      case 'tilt': {
+        // Das Brett kippt (ortsfest in seiner Mitte, 3,5 s): Eine haushohe Holzplatte dreht sich in ihren Lagern – ein langes,
+        // tiefes Knarzen (Sägezahn, der von 95 auf 62 Hz absinkt, mit 11–14 Hz Stocken: Holz reibt an Holz), darüber
+        // Bohlen, die nacheinander nachgeben (fünf kurze Knarzer um 200–330 Hz), darunter Rumpeln (braunes Rauschen um
+        // 80–150 Hz) und das Mahlen der Zahnstangen: kurze Rauschbänder um 900 Hz in festem Takt. Zum Ende schlägt das Brett
+        // in die neue Lage (dumpfer Sinus-Stoß 55 → 35 Hz). Zwei Fassungen reihum.
+        const k = this.tiltTick++ % 2;
+        const tr = k === 0 ? 11 : 14;
+        v.tone('sawtooth', 95 - k * 8, 62, 3.3, 0.14, { attack: 0.5, tremHz: tr, sustain: 0.7 })
+          .noise(150, 80, 3.4, 0.4, { q: 0.8, brown: true, attack: 0.6 })
+          .noise(420, 260, 3.2, 0.08, { q: 1.4, attack: 0.7 });
+        for (let i = 0; i < 5; i++) {
+          const f = 200 + ((i * 3 + k) % 5) * 32;
+          v.tone('sawtooth', f, f * 0.8, 0.32, 0.06, { at: 0.35 + i * 0.55, attack: 0.04, tremHz: 24 + i * 2 });
+        }
+        for (let i = 0; i < 14; i++) v.noise(900 + (i % 2) * 140, 760, 0.05, 0.07, { q: 3, at: 0.2 + i * 0.22, attack: 0.002 });
+        v.tone('sine', 55, 35, 0.5, 0.35, { at: 3.1, attack: 0.01 }).noise(200, 90, 0.4, 0.25, { type: 'lowpass', brown: true, at: 3.1, attack: 0.005 });
+        break;
+      }
+      case 'marble': {
+        // Eine Stahlkugel rollt los (ortsfest an ihr, ~2,4 s): schweres, dumpfes Rollen über Holz – braunes Rauschen um
+        // 110–180 Hz, das anschwillt und wieder abklingt –, darin das Klopfen der Fugen (kurze Stöße im Takt, immer schneller)
+        // und ein leiser, metallischer Nachklang der Kugel selbst (zwei Sinus um 1,9 und 3,1 kHz, schwebend).
+        v.noise(180, 110, 2.4, 0.45, { q: 0.9, brown: true, attack: 0.7 }).tone('sine', 52, 46, 2.2, 0.12, { attack: 0.6, sustain: 0.5 });
+        let at = 0.2;
+        for (let i = 0; i < 9; i++) {
+          v.noise(500, 300, 0.05, 0.16, { type: 'lowpass', brown: true, at, attack: 0.002 });
+          at += 0.32 - i * 0.025;
+        }
+        v.tone('sine', 1900, 1890, 1.6, 0.02, { attack: 0.3, vibHz: 5, vibDepth: 0.004 }).tone('sine', 3100, 3090, 1.2, 0.012, { attack: 0.3, at: 0.1 });
         break;
       }
       case 'cone': {
