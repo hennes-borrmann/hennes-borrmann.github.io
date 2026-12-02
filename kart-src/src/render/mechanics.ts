@@ -19,6 +19,7 @@ import { buildMoon } from './mechanics/moon';
 import { buildRift } from './mechanics/rift';
 import { buildRiver } from './mechanics/river';
 import { buildDrum } from './mechanics/drum';
+import { buildFlipper } from './mechanics/flipper';
 import { buildBand } from './mechanics/band';
 import { buildMetro } from './mechanics/metro';
 import { buildAtrium } from './mechanics/atrium';
@@ -81,6 +82,9 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.def.theme === 'daecher') out.push(buildAltstadt(track, detail, world));
   // Startrampe: Startsockel, Rakete, Flammengraben, Kriechweg mit Raupentransporter, Serviceturm, Magnetring, Countdown-Tafeln
   if (track.def.theme === 'rampe') out.push(buildRampe(track, detail, world));
+  // Flipperhalle: Flipperarme mit Lauflicht, Pilzbumper, Stahlkugeln mit Warnpfeilen, Spinner, Lampen im Spielfeld
+  // (die Sprungtücher im Flipper-Stil meldet dieselbe Datei an: registerTrampolineSkin)
+  if (track.def.theme === 'flipper') out.push(buildFlipper(track, detail, world));
   const presses = track.pulses.some((p) => p.kind === PULSE_PRESS);
   if (track.pulses.some((p) => p.kind === PULSE_VENT || p.kind === PULSE_BOMB) || track.floods.length > 0) out.push(buildLava(track, detail));
   // (Im Dschungel ist ein „Band“ die Querströmung der Furt: die zeichnet mechanics/river.ts.)

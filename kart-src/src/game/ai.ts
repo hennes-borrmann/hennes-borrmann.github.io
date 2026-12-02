@@ -424,6 +424,7 @@ export const PRO_ROUTE: Record<string, number> = {
   baum: 3,
   daecher: 3,
   rampe: 1,
+  flipper: 3,
 };
 
 // --- Ideallinie (Profi) ---------------------------------------------------------

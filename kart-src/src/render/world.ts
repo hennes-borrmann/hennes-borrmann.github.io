@@ -34,6 +34,7 @@ import { PLATZ } from '../game/tracks/rampe';
 import { inLake, landCut, landHeight } from './life/talsperreLand';
 import { pondTest } from './life/baumLand';
 import { landCut as daecherCut, landHeight as daecherLand } from './life/daecherLand';
+import { flipperLand } from './life/flipperLand';
 import { buildScenery } from './scenery';
 import { THEMES, type Theme } from './themes';
 import { INK, addSmoothNormals, outlineMaterial, rgb, toonMaterial } from './toon';
@@ -272,7 +273,9 @@ export class World {
     this.rampe = t.def.theme === 'rampe' ? rampeLand(t) : null;
     // (Dächerjagd: der Hang der Altstadt, Kanal und Hafenbecken – life/daecherLand.ts.)
     const daecher = t.def.theme === 'daecher';
-    this.land = dam ? (x, z) => landHeight(x, z, t.sea) : daecher ? daecherLand(t) : null;
+    // (Flipperhalle: das schräge Spielfeld im Gehäuse, draußen der Hallenboden – life/flipperLand.ts.)
+    const kasten = t.def.theme === 'flipper';
+    this.land = dam ? (x, z) => landHeight(x, z, t.sea) : daecher ? daecherLand(t) : kasten ? flipperLand : null;
     this.landCut = dam ? (x, z) => landCut(x, z) : daecher ? daecherCut(t, this.terrainCell) : null;
     // (Baumkronenpfad: der Waldteich, durch den die Strecke taucht – life/baumLand.ts.)
     this.lake = dam ? (x, z) => inLake(x, z, 6) : t.def.theme === 'baum' ? pondTest(t) : null;
@@ -293,7 +296,8 @@ export class World {
       if (daecher && t.deep[i]) continue;
       if ((t.edge[i] & EDGE_DECK) === 0) {
         // (In der Gebirgslandschaft liegen Tunnel im Berg: Sie ziehen das Gelände nicht zu sich herunter.)
-        if (!(dam && (t.edge[i] & EDGE_TUNNEL) !== 0)) this.nonDeck.push(i);
+        // (Ebenso der Unterbau des Flipperautomaten: Er liegt unter der Schürze.)
+        if (!((dam || kasten) && (t.edge[i] & EDGE_TUNNEL) !== 0)) this.nonDeck.push(i);
         else this.tunnelSegs.push(i);
         if (i % 8 === 0) this.idwSegs.push(i);
       } else {
@@ -466,6 +470,8 @@ export class World {
     const looks: SurfaceLook[] = SURFACES.map((sf): SurfaceLook => {
       switch (sf.id) {
         case 'wood':
+          // (Flipperhalle: der Boden im Unterbau des Automaten – helles Sperrholz, Bande aus Chrom statt Seil.)
+          if (t.def.theme === 'flipper') return { a: rgb(0xc89a62), b: rgb(0xbb8c55), c: rgb(0x7a5634), band: 1, plain: false, lines: true, line: rgb(0x4ff0ff), kerbs: false, shoulder: rgb(0x5a3e28), detail: 'planks', barrier: 'rail', wallA: rgb(0x3a2a5e), wallB: rgb(0x4ff0ff) };
           return { a: col(0xb98150), b: col(0xa56f3f), c: col(0x5e4226), band: 1, plain: false, lines: false, kerbs: false, shoulder: col(0x8f6a40), detail: 'planks', barrier: 'rope', wallA: wood[1], wallB: col(0xf2e6c8) };
         case 'sand':
           return { a: col(0xecd9a0), b: col(0xe4cd8c), c: col(0xd3ba78), band: 3, plain: false, lines: false, kerbs: false, shoulder: col(0xdcc486), detail: 'ruts', barrier: 'fence', wallA: wood[0], wallB: wood[1] };
@@ -481,6 +487,8 @@ export class World {
           if (t.def.theme === 'kristall') return { a: rgb(0x5a4c60), b: rgb(0x524558), c: rgb(0xa898b8), band: 3, plain: false, lines: true, line: rgb(0xffc23a), kerbs: false, shoulder: rgb(0x6a5868), detail: 'cracks', barrier: 'rock', wallA: rgb(0x86707e), wallB: rgb(0x6c5a6c) };
           return { a: col(0x57495a), b: col(0x4b3f50), c: crack, band: 3, plain: false, lines: false, kerbs: false, shoulder: col(0x3c3242), detail: 'cracks', barrier: 'rock', wallA: col(0x6b5565), wallB: col(0x54445a) };
         case 'metal':
+          // (Flipperhalle: die Drahtrampe – Chrom mit leuchtend rosa Rand.)
+          if (t.def.theme === 'flipper') return { a: rgb(0xb8c4d6), b: rgb(0xa6b3c8), c: rgb(0x5d6a80), band: 2, plain: false, lines: true, line: rgb(0xff4fd8), kerbs: false, shoulder: rgb(0x7d899e), detail: 'plates', barrier: 'rail', wallA: rgb(0xdfe6f2), wallB: rgb(0xff4fd8) };
           return { a: col(0x8792a0), b: col(0x77828f), c: col(0x4d5560), band: 3, plain: false, lines: true, line: col(0xffd23f), kerbs: false, shoulder: col(0x5c6570), detail: 'plates', barrier: 'rail', wallA: col(0x3a4049), wallB: col(0xc9d2dc) };
         case 'cobble':
           // (Dächerjagd: warmes, helles Kopfsteinpflaster der Altstadt mit Rinnstein, Mauern aus Sandstein.)
@@ -493,6 +501,8 @@ export class World {
         case 'panel':
           // (Neonhochbahn: Steg durch das Atrium und Bahnsteig – dunkles Glas mit leuchtenden Kanten statt heller Platten;
           // so hebt sich auch das helle Dach der U-Bahn davon ab.)
+          // (Flipperhalle: Plexiglasrampe – bläulich durchscheinend, Kanten und Mittellinie leuchten.)
+          if (t.def.theme === 'flipper') return { a: rgb(0x6fb6e6), b: rgb(0x80c4ef), c: rgb(0xe8f8ff), band: 3, plain: false, lines: true, line: rgb(0xfff27a), kerbs: false, shoulder: rgb(0x4f8fc4), detail: 'plates', barrier: 'rail', wallA: rgb(0xbfe8ff), wallB: rgb(0xff4fd8) };
           if (t.def.theme === 'neon') return { a: rgb(0x1d2347), b: rgb(0x232a55), c: rgb(0x5ff3ff), band: 3, plain: false, lines: true, line: rgb(0x5ff3ff), kerbs: false, shoulder: rgb(0x14172e), detail: 'plates', barrier: 'rail', wallA: rgb(0x1f2240), wallB: rgb(0xff3fae) };
           return { a: col(0xe6e9f2), b: col(0xd6dae6), c: col(0x8f96ab), band: 3, plain: false, lines: true, line: col(0xff8a2a), kerbs: false, shoulder: col(0xb9bfd0), detail: 'plates', barrier: 'rail', wallA: col(0x4b5268), wallB: col(0xff8a2a) };
         case 'snow':
@@ -978,15 +988,15 @@ export class World {
     const id = t.def.theme;
     // Werkshof und Stadt bekommen eine Halle bzw. Unterführung mit geraden
     // Wänden, die Naturstrecken eine Höhle im Fels.
-    const hall = id === 'werkshof' || id === 'nacht' || id === 'wolken' || id === 'hafen' || id === 'neon' || id === 'talsperre' || id === 'rampe';
+    const hall = id === 'werkshof' || id === 'nacht' || id === 'wolken' || id === 'hafen' || id === 'neon' || id === 'talsperre' || id === 'rampe' || id === 'flipper';
     const H = TUNNEL_H;
     const R = hall ? 0.9 : TUNNEL_ROCK;
     const cRock = rgb(th.ground[2]);
     // (Gipfelbahn: Tunnel im Gletschereis – hellblaues Eis, dunkleres Blau im Scheitel.)
     // (Talsperre: Stollen mit Betonschale, gelb-schwarzer Warnstreifen, dunkle Firste.)
-    const cWall = id === 'neon' ? rgb(0x262a4e) : id === 'nacht' ? rgb(0x2d3050) : id === 'wolken' ? rgb(0xe9eef6) : id === 'gipfel' ? rgb(0xbfe4f4) : id === 'talsperre' ? rgb(0xb9b2a5) : id === 'rampe' ? rgb(0xc4c0b6) : rgb(0xd9c7a8);
-    const cBand = id === 'neon' ? rgb(0xff3fae) : id === 'nacht' ? rgb(0xff5ad1) : id === 'wolken' ? rgb(0xe8483f) : id === 'gipfel' ? rgb(0x4fb6dc) : id === 'talsperre' ? rgb(0xf2b630) : id === 'rampe' ? rgb(0xff6a1f) : rgb(0x6fd0e6);
-    const cRoof = id === 'neon' ? rgb(0x1b1e3a) : id === 'nacht' ? rgb(0x23263f) : id === 'wolken' ? rgb(0x8fa3bd) : id === 'gipfel' ? rgb(0x7fb8d8) : id === 'talsperre' ? rgb(0x8c867b) : id === 'rampe' ? rgb(0x4a4a4f) : rgb(0xb5543c);
+    const cWall = id === 'neon' ? rgb(0x262a4e) : id === 'nacht' ? rgb(0x2d3050) : id === 'wolken' ? rgb(0xe9eef6) : id === 'gipfel' ? rgb(0xbfe4f4) : id === 'talsperre' ? rgb(0xb9b2a5) : id === 'rampe' ? rgb(0xc4c0b6) : id === 'flipper' ? rgb(0x3a2a5e) : rgb(0xd9c7a8);
+    const cBand = id === 'neon' ? rgb(0xff3fae) : id === 'nacht' ? rgb(0xff5ad1) : id === 'wolken' ? rgb(0xe8483f) : id === 'gipfel' ? rgb(0x4fb6dc) : id === 'talsperre' ? rgb(0xf2b630) : id === 'rampe' ? rgb(0xff6a1f) : id === 'flipper' ? rgb(0x4ff0ff) : rgb(0x6fd0e6);
+    const cRoof = id === 'neon' ? rgb(0x1b1e3a) : id === 'nacht' ? rgb(0x23263f) : id === 'wolken' ? rgb(0x8fa3bd) : id === 'gipfel' ? rgb(0x7fb8d8) : id === 'talsperre' ? rgb(0x8c867b) : id === 'rampe' ? rgb(0x4a4a4f) : id === 'flipper' ? rgb(0x241a40) : rgb(0xb5543c);
     const cGlow = rgb({ werkshof: 0xfff3b0, klippe: 0x7ef0ff, glut: 0xff8a2a, nacht: 0xff5ad1, wolken: 0xfff3b0, riff: 0x7effd8, eis: 0x9fe8ff, mond: 0xff8a2a, hafen: 0xffd23f, vulkan: 0xff8a2a, ruine: 0x58f0d8, gewitter: 0xbfe9ff, dschungel: 0xfff3b0 , spiegel: 0x9fe8ff, wueste: 0xffd23f, zimmer: 0xfff3b0, rummel: 0xffd23a, magnet: 0x7fd0ff, gipfel: 0x9fe8ff, neon: 0x5ff3ff, kristall: 0xc77dff, talsperre: 0xffe2a0, baum: 0xffd27a, daecher: 0xffd890, rampe: 0xffd27a, flipper: 0xff4fd8 }[id] ?? 0x7ef0ff);
     // Querschnitt von links unten über den Scheitel nach rechts unten:
     // innen [Anteil der halben Breite, Höhe], außen [Anteil der halben Breite, Anteil des Mantels, Höhe].
@@ -1363,7 +1373,8 @@ export class World {
     // wegbrechen können, liegt ein tiefer Graben: dort glüht die Lava.
     // Sturmhafen: die Lücke hinter der Schanze ist eine Ladeluke – das Gelände darunter liegt tief (über dem Meeresspiegel).
     // Gipfelbahn: unter der Skisprungschanze liegt die Klamm.
-    const gapPit = t.def.theme === 'hafen' ? 3.4 : t.def.theme === 'gipfel' ? 16 : 0;
+    // Flipperhalle: Senkloch und Kickerloch sind Löcher im Spielfeld.
+    const gapPit = t.def.theme === 'hafen' ? 3.4 : t.def.theme === 'gipfel' ? 16 : t.def.theme === 'flipper' ? 9 : 0;
     for (const i of this.deckSegs) {
       const cap = t.py[i] - (this.pitAt(i) ? PIT_D : (t.edge[i] & EDGE_RIVER) !== 0 ? RIVER_D : gapPit > 0 && (t.edge[i] & EDGE_GAP) !== 0 ? gapPit : DECK_D + 0.8);
       if (h <= cap) continue;
