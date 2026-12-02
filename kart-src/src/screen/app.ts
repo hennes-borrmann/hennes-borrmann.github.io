@@ -1938,6 +1938,7 @@ export class App {
       // Nur Host, nur für Tests: einem Kart direkt ein Item geben.
       giveItem: (slot: number, item: number) => this.hostGame?.giveItem(slot, item),
       autoStats: () => this.hostGame?.autoStats() ?? null,
+      progress: (slot: number) => (this.hostGame ? this.hostGame.progressOf(slot) * TRACK.step : 0),
       // Riesenkinderzimmer: Größe eines Karts setzen (Ticks; > 0 riesig, < 0 winzig) – nur beim Host.
       size: (slot: number, ticks: number) => this.hostGame?.debugSize(slot, ticks),
       debugHit: (slot: number) => this.hostGame?.debugHit(slot),

@@ -42,6 +42,8 @@ let broken = false;
 /** Die Hilfssuche für den eigenen Fahrer – oder null, wo es keine Web Worker gibt (Tests, sehr alte Browser). */
 export function plannerHelper(): PlanHelper | null {
   if (broken || typeof Worker === 'undefined' || typeof window === 'undefined') return null;
+  // (?nohelp=1: ohne Hilfssuche – zum Vergleichen.)
+  if (new URLSearchParams(location.search).has('nohelp')) return null;
   try {
     shared ??= new WorkerHelper();
     return shared;
