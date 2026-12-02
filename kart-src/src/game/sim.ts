@@ -126,6 +126,13 @@ import {
   trampOut,
   trampOwn,
   type Trampoline,
+  PIPE_CENTER,
+  PIPE_GRIP,
+  PIPE_PUSH,
+  PIPE_STEADY,
+  PIPE_RISE,
+  PIPE_SINK,
+  pipeBlowing,
 } from './mechanics';
 import {
   BOUNCE_BACK,
@@ -184,6 +191,7 @@ import {
   crawlerPose,
   trampAt,
   trampWallAt,
+  pipeAt,
 } from './track';
 import { SURFACES } from './surface';
 
@@ -2515,6 +2523,38 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
       s.vy = p.kind === PULSE_VENT ? VENT_LAUNCH : p.kind === PULSE_BLAST ? BLAST_LAUNCH : p.kind === PULSE_FLAME ? FLAME_LAUNCH : 4.5;
       s.y += AIR_EPS + 0.05;
       flags |= FLAG_AIR;
+    }
+  }
+
+  // --- Orgelwind: Blasen die Pfeifen, trägt ihr Wind (mechanics.ts „Orgelwind“) ---
+  // Er hebt bis zum Luftpolster und hält dort (die Schwerkraft ist aufgehoben); wer zu langsam ist, wird nach vorn geschoben.
+  if (t.pipes.length > 0 && env.canDrive && s.respawn === 0 && s.rocket === 0 && s.tow === 0) {
+    const w = pipeAt(t, s.seg, lat, s.y);
+    if (w >= 0 && pipeBlowing(t.pipes[w], env.time)) {
+      const p = t.pipes[w];
+      const want = Math.max(-PIPE_SINK, Math.min(p.lift, (p.top - s.y) * PIPE_RISE));
+      if ((flags & FLAG_AIR) === 0 && want > 1) {
+        // vom Boden lösen – dann hebt allein der Wind
+        s.y += AIR_EPS + 0.05;
+        flags |= FLAG_AIR;
+        ev |= EV_TAKEOFF;
+      }
+      if ((flags & FLAG_AIR) !== 0) {
+        s.vy += (GRAVITY * grav + (want - s.vy) * PIPE_GRIP) * DT;
+        // In der Säule führt der Wind zur Mitte des Felds – wer schräg hineinkommt, treibt nicht über den Rand hinaus.
+        const rx = rightX(t, s.seg);
+        const rz = rightZ(t, s.seg);
+        const side = s.vx * rx + s.vz * rz;
+        const d = (-(lat - p.lat) * PIPE_CENTER - side) * Math.min(1, PIPE_STEADY * DT);
+        s.vx += rx * d;
+        s.vz += rz * d;
+      }
+      const ahead = s.vx * t.tx[s.seg] + s.vz * t.tz[s.seg];
+      if (ahead < p.carry) {
+        const add = Math.min(p.carry - ahead, PIPE_PUSH * DT);
+        s.vx += t.tx[s.seg] * add;
+        s.vz += t.tz[s.seg] * add;
+      }
     }
   }
 

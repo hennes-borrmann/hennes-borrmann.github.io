@@ -71,6 +71,9 @@ import {
   type Band,
   type MetroPlan,
   type Trampoline,
+  type Pipe,
+  PIPE_ABOVE,
+  PIPE_BELOW,
   TRAMP_EDGE,
   TRAMP_LENGTH,
   TRAMP_RISE,
@@ -85,7 +88,7 @@ import {
 import { SURFACE_INDEX, type SurfaceId } from './surface';
 import { TRACK_DEFS } from './tracks';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'orgel';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -282,6 +285,15 @@ export interface PathFeatures {
    * Ein Tor mit only ('small' | 'big') lässt an seiner Abzweigung nur Karts dieser Größe durch.
    */
   sizers?: { at: number; lat0: number; lat1: number; grow?: boolean }[];
+  /**
+   * Orgelwind (Orgelwerk; mechanics.ts „Orgelwind“): Über from … to (Stützpunkt-Einheiten), seitlich lat ± halfWidth (ohne
+   * Angabe bzw. 0: ganze Breite samt Seitenstreifen) stehen Pfeifen, die im Takt blasen – die ersten on Sekunden jedes
+   * Zyklus von period Sekunden (phase in Sekunden wie bei den Geysiren: Stand im Zyklus = Rennzeit + phase). Solange sie
+   * blasen, hebt der Wind bis top Meter über die Fahrbahn am Anfang des Felds und hält dort (Luftpolster) – auch über einer
+   * Lücke; lift = höchstes Steigen in m/s (ohne Angabe 9), carry = bis zu diesem Tempo schiebt er nach vorn (m/s, ohne
+   * Angabe 0), warn = so lange holen die Pfeifen vorher hörbar Luft (Sekunden, ohne Angabe 1).
+   */
+  pipes?: { from: number; to: number; lat?: number; halfWidth?: number; top: number; lift?: number; carry?: number; period: number; phase?: number; on: number; warn?: number }[];
 }
 
 /** Eine Abzweigung: verlässt die Hauptstrecke bei from und mündet bei to wieder ein. */
@@ -545,6 +557,8 @@ export interface Track {
   trampolines: Trampoline[];
   trampA: Int16Array;
   trampB: Int16Array;
+  /** Orgelwind (Orgelwerk): Felder über Pfeifen, die im Takt blasen (mechanics.ts „Orgelwind“). */
+  pipes: Pipe[];
   /** Anteil der Schwerkraft (1 = Erde). */
   gravity: number;
   /** Dunkle Strecke: es ist finster, Blitze erhellen sie (mechanics.ts, stormLight). */
@@ -1253,6 +1267,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     trampolines: [],
     trampA: new Int16Array(total).fill(-1),
     trampB: new Int16Array(total).fill(-1),
+    pipes: [],
     gravity: def.gravity ?? 1,
     dark: def.dark !== undefined,
     flashes: (def.dark?.flashes ?? []).map((f) => ({ period: Math.round(f.period * 60), phase: Math.round(f.phase * 60), power: f.power })),
@@ -1453,6 +1468,24 @@ export function buildTrack(def: TrackDef, index = 0): Track {
           track.floatWB[seg] = w;
         }
       }
+    }
+    for (const w of p.f.pipes ?? []) {
+      const first = segAt(p, w.from);
+      const last = segAt(p, w.to);
+      track.pipes.push({
+        first,
+        count: Math.max(1, last - first + 1),
+        lat: w.lat ?? 0,
+        half: w.halfWidth ? w.halfWidth : wh[first],
+        base: py[first] + (w.lat ?? 0) * bank[first],
+        top: py[first] + (w.lat ?? 0) * bank[first] + w.top,
+        lift: w.lift ?? 9,
+        carry: w.carry ?? 0,
+        period: Math.round(w.period * 60),
+        phase: Math.round((w.phase ?? 0) * 60),
+        on: Math.round(w.on * 60),
+        warn: Math.round((w.warn ?? 1) * 60),
+      });
     }
     for (const z of p.f.sizers ?? []) track.sizers.push({ seg: segAt(p, z.at), lat0: Math.min(z.lat0, z.lat1), lat1: Math.max(z.lat0, z.lat1), grow: z.grow === true });
     for (const q of p.f.portals ?? []) {
@@ -2382,6 +2415,20 @@ export function trampTop(t: Track, k: number, seg: number, along: number, lat: n
  * eine Lücke ist bzw. das Kart über eine Kante ohne Bande hinaus ist.
  * (Ein Trampolin ist Boden – auch als Insel mitten in einer Lücke.)
  */
+/**
+ * Orgelwind: das Feld, in dem ein Kart an dieser Stelle (Abschnitt, seitlich, Höhe) ist – oder −1. Ob die Pfeifen gerade
+ * blasen, sagt pipeBlowing (mechanics.ts).
+ */
+export function pipeAt(t: Track, seg: number, lat: number, y: number): number {
+  for (let k = 0; k < t.pipes.length; k++) {
+    const p = t.pipes[k];
+    if (seg < p.first || seg >= p.first + p.count || Math.abs(lat - p.lat) > p.half) continue;
+    if (y > p.top + PIPE_ABOVE || y < p.base - PIPE_BELOW) continue;
+    return k;
+  }
+  return -1;
+}
+
 export function groundAt(t: Track, seg: number, along: number, lat: number): number {
   if (t.trampA[seg] >= 0) {
     const k = trampAt(t, seg, lat);

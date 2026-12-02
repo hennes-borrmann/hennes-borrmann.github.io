@@ -4,12 +4,12 @@ import { TRACK } from '../../src/game/track';
 
 /**
  * Führt fn auf der aktiven Strecke ohne Streckenmechanik aus (kein Verkehr, kein Raupentransporter,
- * keine Geysire, keine Lava, keine Bänder, keine Flut, kein Wind, kein Seegang, keine Bruchstellen, keine Tore, keine Portale) – für Messungen, die nur Verlauf und Fahrwerk
+ * keine Geysire, keine Lava, keine Bänder, keine Flut, kein Wind, kein Seegang, keine Bruchstellen, keine Tore, keine Portale, kein Orgelwind) – für Messungen, die nur Verlauf und Fahrwerk
  * vergleichen sollen und sonst vom Zufall des Verkehrs abhingen. except: was trotzdem bleibt.
  */
 export function withoutMechanics<T>(fn: () => T, except: ('vehicles' | 'gates')[] = []): T {
   const t = TRACK;
-  const keep = { crawler: t.crawler, vehicles: t.vehicles, pulses: t.pulses, floods: t.floods, belts: t.belts, tide: t.tide, winds: t.winds, pontoons: t.pontoons, holes: t.holes, gates: t.gates, rivers: t.rivers, portals: t.portals };
+  const keep = { crawler: t.crawler, vehicles: t.vehicles, pulses: t.pulses, floods: t.floods, belts: t.belts, tide: t.tide, winds: t.winds, pontoons: t.pontoons, holes: t.holes, gates: t.gates, rivers: t.rivers, portals: t.portals, pipes: t.pipes };
   t.vehicles = [];
   t.crawler = null;
   t.pulses = [];
@@ -22,12 +22,17 @@ export function withoutMechanics<T>(fn: () => T, except: ('vehicles' | 'gates')[
   t.gates = [];
   t.rivers = [];
   t.portals = [];
+  t.pipes = [];
   // (Die Abkürzung über das Zugdach der Neonhochbahn gibt es nur mit Zug – und mit dem Tor, das ihn abwartet.)
   if (except.includes('vehicles')) {
     t.vehicles = keep.vehicles;
     t.crawler = keep.crawler;
   }
-  if (except.includes('gates')) t.gates = keep.gates;
+  // (Orgelwerk: Das Tor des Registerzugs und der Wind im Schacht dahinter gehören zusammen.)
+  if (except.includes('gates')) {
+    t.gates = keep.gates;
+    t.pipes = keep.pipes;
+  }
   try {
     return fn();
   } finally {
@@ -43,5 +48,6 @@ export function withoutMechanics<T>(fn: () => T, except: ('vehicles' | 'gates')[
     t.gates = keep.gates;
     t.rivers = keep.rivers;
     t.portals = keep.portals;
+    t.pipes = keep.pipes;
   }
 }

@@ -95,6 +95,45 @@ export interface Theme {
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
+  // Orgelwerk: im Inneren einer haushohen Orgel an einem Konzertabend – warmes Kerzen- und Lampenlicht von oben, dunkles,
+  // poliertes Nussholz, Zinn und Messing der Pfeifen, rotes Leder der Blasebälge, Elfenbein und Ebenholz der Tasten. Der
+  // „Himmel“ ist das Gewölbe des Konzertsaals: oben fast schwarz, zum Horizont ein warmes Braunrot; kein Wetter.
+  orgel: {
+    sky: [0x0c0708, 0x2a1414, 0x5a2e22],
+    fog: 0x3a2018,
+    fogNear: 90,
+    fogFar: 520,
+    sunDir: [0.35, 0.85, 0.25],
+    sunColor: 0xffd9a0,
+    sunIntensity: 1.55,
+    hemiSky: 0xffc890,
+    hemiGround: 0x5a2a1c,
+    hemiIntensity: 1.35,
+    disc: 0xffe6b0,
+    discSize: 0,
+    clouds: 0x2a1614,
+    cloudShade: 0x160a0a,
+    noClouds: true,
+    stars: false,
+    road: 0x6a4228,
+    roadAlt: 0x744a2e,
+    line: 0xf4e6c4,
+    kerbA: 0xd8b04a,
+    kerbB: 0x2a1a14,
+    shoulder: 0x4a2c1c,
+    wallA: 0x5a2e1e,
+    wallB: 0xd8b04a,
+    wallCap: 0x2a1610,
+    deck: 0x7a4c2c,
+    deckDark: 0x3a2214,
+    pillar: 0x4a2c1a,
+    ground: [0x5a3420, 0x52301e, 0x4a2c1c, 0x6a4026],
+    liquidY: null,
+    liquid: [0x1a0e0a, 0x2a1610, 0x4a2a1a],
+    liquidGlow: false,
+    farY: 0,
+    rough: 0,
+  },
   // Startrampe: ein Raketenstartplatz an der Küste an einem klaren Nachmittag mit dramatischem Himmel – tiefes Blau oben,
   // ein warmer, heller Horizont über dem Meer, große Haufenwolken mit kräftigem Schatten. Weißer Beton, Stahlgrau und das
   // Signalorange der Startanlagen; Dünen aus hellem Sand mit Strandhafer.

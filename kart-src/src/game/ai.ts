@@ -98,6 +98,7 @@ import {
   walk,
   raftLane,
   crawlerPose,
+  routeSeg,
 } from './track';
 
 export const BOT_NAMES = ['Kolben-Kalle', 'Vera Vergaser', 'Bremsen-Bert', 'Zünd-Zoe'];
@@ -417,6 +418,7 @@ export const PRO_ROUTE: Record<string, number> = {
   baum: 3,
   daecher: 3,
   rampe: 1,
+  orgel: 0,
 };
 
 // --- Ideallinie (Profi) ---------------------------------------------------------
@@ -832,7 +834,9 @@ function previewFrom(t: Track, x: number, z: number, seg: number, route: number,
     x += vx * DT;
     z += vz * DT;
     projectOnTrack(t, x, z, seg);
-    seg = proj.seg;
+    // (Kurz hinter einer Gabelung liegen beide Wege ineinander: dort zählt der Abschnitt auf dem Weg der Kette – sonst
+    // verlöre die Vorschau einer Kette auf einer Abzweigung ihre Wegpunkte, Orgelwerk.)
+    seg = routeSeg(t, proj.seg, route);
     // Wegpunkt nachführen (die Abschnitte kommen der Reihe nach).
     for (let j = 0; j < 6 && i < TRAMP_PATH - 1 && PREVIEW_SEG[i] !== seg; j++) i++;
     if (PREVIEW_SEG[i] !== seg) for (let j = 0; j < 6 && i > 0 && PREVIEW_SEG[i] !== seg; j++) i--;
