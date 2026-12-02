@@ -1,7 +1,7 @@
 // Startrampe (Strecke 24) – Messlatte wie bei Gipfelbahn, Neonhochbahn und Kristallmine, dazu, was der Startplatz verspricht.
 //
-// Die Ziele für neue Strecken: mindestens drei Fahrarten je Runde (hier Straße, Steilkurven-Wendel um den Serviceturm,
-// Schwebeband an der Wand des Magnetrings, Gleitflug), mindestens 40 m Höhenunterschied, mindestens 300 m mit mehr als 10 %
+// Die Ziele für neue Strecken: mindestens drei Fahrarten je Runde (hier Straße, Steilkurven an der Wendel um den
+// Serviceturm und auf der Ringbrücke um die Rakete, Gleitflug), mindestens 40 m Höhenunterschied, mindestens 300 m mit mehr als 10 %
 // Steigung oder Gefälle, Steilkurven über 25°, über drei volle Umdrehungen Kurve, zwei echte Abkürzungen mit Preis, ein
 // bewegtes Hindernis, eine Stelle, an der die Strecke sich selbst kreuzt. Dazu:
 //   – der Starttakt: alle 40 s ein Start; Abgasstrahl, Abgasstoß und das Tor des Flammengrabens folgen ihm;
@@ -11,12 +11,12 @@
 //     nimmt es dann, stürzt nie und spart 1,5–4 s; ohne Transporter fällt man in den Graben;
 //   – der Raupentransporter auf der Hauptstraße: seine Böcke sind fahrende Wände, unter der Plattform kommt man hindurch,
 //     und die KI weicht ihnen aus;
-//   – am Magnetring fährt man wie flach, die Verdrehung ist weich.
+//   – keine Magnetfelder mehr: kein Schwebeband, keine Wandfahrt; die Ringbrücke ist eine Steilkurve um die Rakete.
 
 import { afterAll, describe, expect, it } from 'vitest';
 import { TRACK_DEFS } from '../../src/game/tracks';
 import { CRAWLER_HALF_WIDTH, CRAWLER_LEG_HALF, CRAWLER_LEG_U, PULSE_FLAME, crawlerAt, gustStrength, planActive, pulseCycle } from '../../src/game/mechanics';
-import { EDGE_BAND, EDGE_GAP, EDGE_GLIDE, EDGE_TWIST, TRACK, addProgress, crawlerPose, getTrack, progDelta, proj, projectOnTrack, rightX, rightZ, setTrack, trackHeading, twistWarp } from '../../src/game/track';
+import { EDGE_BAND, EDGE_GAP, EDGE_GLIDE, EDGE_TWIST, TRACK, addProgress, crawlerPose, getTrack, progDelta, proj, projectOnTrack, rightX, rightZ, setTrack, trackHeading } from '../../src/game/track';
 import { RAKETE, STARTTAKT } from '../../src/game/tracks/rampe';
 import { AI_HARD, botCmd, newBrain } from '../../src/game/ai';
 import { EV_FALL, EV_HIT, EV_WALL, FLAG_AIR, gridState, stepKart, type Cmd, type KartState } from '../../src/game/sim';
@@ -120,20 +120,18 @@ describe('Startrampe', () => {
     expect(steep).toBeGreaterThan(300);
     expect((Math.atan(bank) * 180) / Math.PI).toBeGreaterThan(25);
     expect(turn / (2 * Math.PI)).toBeGreaterThan(3);
-    // Fahrarten je Runde (auf der Hauptstrecke): Steilkurven-Wendel, Schwebeband an der Wand, Gleitflug – und Straße
+    // Fahrarten je Runde (auf der Hauptstrecke): Steilkurven (Wendel und Ringbrücke), Gleitflug – und Straße
     const main = (test: (s: number) => boolean): number => {
       let k = 0;
       for (let s = 0; s < t.n; s++) if (test(s)) k++;
       return k * t.step;
     };
-    const wendel = main((s) => Math.abs(t.bank[s]) > 0.42);
-    const band = main((s) => (t.edge[s] & EDGE_BAND) !== 0);
+    const steil = main((s) => Math.abs(t.bank[s]) > 0.4);
     const glide = main((s) => (t.edge[s] & EDGE_GLIDE) !== 0);
-    console.log(`Startrampe Fahrarten: Steilkurve ${wendel.toFixed(0)} m, Schwebeband ${band.toFixed(0)} m, Gleitflug ${glide.toFixed(0)} m`);
-    expect(wendel).toBeGreaterThan(250);
-    expect(band).toBeGreaterThan(150);
+    console.log(`Startrampe Fahrarten: Steilkurve ${steil.toFixed(0)} m, Gleitflug ${glide.toFixed(0)} m`);
+    expect(steil).toBeGreaterThan(350);
     expect(glide).toBeGreaterThan(120);
-    expect(main((s) => (t.edge[s] & (EDGE_BAND | EDGE_GLIDE)) === 0 && Math.abs(t.bank[s]) < 0.3)).toBeGreaterThan(600);
+    expect(main((s) => (t.edge[s] & EDGE_GLIDE) === 0 && Math.abs(t.bank[s]) < 0.3)).toBeGreaterThan(600);
     // bewegte bzw. getaktete Hindernisse: der Raupentransporter und der Abgasstrahl
     expect(t.crawler).not.toBeNull();
     expect(t.pulses.filter((p) => p.kind === PULSE_FLAME).length).toBeGreaterThanOrEqual(1);
@@ -358,47 +356,26 @@ describe('Startrampe', () => {
     expect(walls + hits).toBeLessThanOrEqual(Math.ceil(runs * 0.3));
   });
 
-  it('Magnetring: das Band dreht sich weich bis senkrecht an die Wand rings um die Rakete – und hält dort wie flach', () => {
+  it('Ringbrücke: keine Magnetfelder – eine Steilkurve rings um die Rakete, frei neben dem Versorgungsmast, ohne Sturz gefahren', () => {
     setTrack(RAMPE);
-    let wall = 0;
-    let maxStep = 0;
-    let first = -1;
+    // Nirgends Schwebeband, Verdrehung oder Magnetlinien.
+    expect(t.bands.length).toBe(0);
+    for (let s = 0; s < t.total; s++) expect(t.edge[s] & (EDGE_BAND | EDGE_TWIST)).toBe(0);
+    for (let s = 0; s < t.total; s++) expect(t.roll[s]).toBe(0);
+    // Der Ring: wo die Bahn um die Rakete läuft, liegt sie hoch, überhöht nach innen, die Innenkante gut 15 m von der Achse.
+    // (An den Enden geht die Überhöhung weich in die ebene Brücke bzw. die Kante des Gleitflugs über.)
+    let ring = 0;
+    let steil = 0;
     for (let s = 0; s < t.n; s++) {
-      if ((t.edge[s] & EDGE_TWIST) === 0) continue;
-      if (first < 0) first = s;
-      expect(t.edge[s] & EDGE_BAND).not.toBe(0);
-      if (t.roll[s] > (85 * Math.PI) / 180) wall += t.step;
-      maxStep = Math.max(maxStep, Math.abs(t.roll[t.next[s]] - t.roll[s]) / t.step);
+      const d = Math.hypot(t.px[s] - RAKETE.x, t.pz[s] - RAKETE.z);
+      if (d > RAKETE.r + 1.5 || t.py[s] < 30) continue;
+      ring += t.step;
+      if (t.bank[s] > 0.4) steil += t.step;
+      expect(t.bank[s]).toBeGreaterThanOrEqual(-0.05);
+      expect(d - t.wh[s]).toBeGreaterThan(15);
     }
-    console.log(`Startrampe Magnetring: ${wall.toFixed(0)} m an der Wand, höchstens ${((maxStep * 180) / Math.PI).toFixed(2)}° Drehung je Meter`);
-    expect(wall).toBeGreaterThan(60);
-    expect((maxStep * 180) / Math.PI).toBeLessThan(4.5);
-    // An der Wand steht die Fahrbahn senkrecht, rings um die Rakete im Abstand des Rings.
-    let seg = first;
-    while (t.roll[seg] < Math.PI / 2 - 1e-3) seg = t.next[seg];
-    const a = { x: 0, y: 0, z: 0 };
-    const c = { x: 0, y: 0, z: 0 };
-    twistWarp(t, seg, 0, -4, 0, a);
-    twistWarp(t, seg, 0, 4, 0, c);
-    expect(Math.hypot(c.x - a.x, c.z - a.z)).toBeLessThan(1e-6);
-    expect(c.y - a.y).toBeCloseTo(8, 6);
-    expect(Math.hypot(a.x - RAKETE.x, a.z - RAKETE.z)).toBeGreaterThan(RAKETE.r + RAKETE.axis - 1.5);
-    expect(Math.hypot(a.x - RAKETE.x, a.z - RAKETE.z)).toBeLessThan(RAKETE.r + RAKETE.axis + 1.5);
-    // Fahren an der Wand: mindestens so gut wie auf flachem Band.
-    const drive = (): KartState => {
-      const s = gridState(0);
-      placeAt(s, t.prev[t.prev[seg]], 1.5, 20);
-      for (let tick = 0; tick < 50; tick++) stepKart(s, { steer: tick < 25 ? -50 : 30, buttons: 1 }, { canDrive: true, speedFactor: 1, time: tick });
-      return s;
-    };
-    const onWall = drive();
-    const keep = t.roll;
-    t.roll = new Float32Array(t.total);
-    const flat = drive();
-    t.roll = keep;
-    // Halt und Tempo mindestens wie flach: nichts sackt ab, nichts rutscht. (Die Bahn ist nicht dieselbe: Den Teil der
-    // Kurve, den man an der Wand nicht sieht, fährt das Band mit – siehe wandfahrt.test.ts.)
-    expect(Math.hypot(onWall.vx, onWall.vz)).toBeGreaterThan(Math.hypot(flat.vx, flat.vz) - 0.5);
-    expect(onWall.flags & 8).toBe(0);
+    console.log(`Startrampe Ringbrücke: ${ring.toFixed(0)} m um die Rakete, davon ${steil.toFixed(0)} m Steilkurve über 22°`);
+    expect(steil).toBeGreaterThan(0.6 * ring);
+    expect(ring).toBeGreaterThan(90);
   });
 });
