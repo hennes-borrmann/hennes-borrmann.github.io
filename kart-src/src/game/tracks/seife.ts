@@ -25,8 +25,8 @@ import type { TrackDef } from '../track';
 
 /** Abfluss-Strudel: Mitte, Halbmesser der Fahrbahnmitte, Höhe der Fahrbahn. */
 export const WANNE = { x: -263, z: 74, r: 40, y: -4 };
-/** Großer Siedekessel (Gabelung 1): Mitte, Halbmesser, Höhe des Rands. */
-export const KESSEL = { x: 15, z: -165.8, r: 13, rim: 5.2 };
+/** Großer Siedekessel (Gabelung 1): Mitte, Halbmesser, Höhe des Rands (gut einen halben Meter unter dem Kesselsteg). */
+export const KESSEL = { x: 15, z: -165.8, r: 13, rim: 5.6 };
 /** Schaumberge: Takt (Sekunden). */
 const SCHAUM = 4;
 
@@ -224,16 +224,16 @@ export const SEIFE: TrackDef = {
       from: 26.6,
       to: 38.7,
       points: [
-        [23.3, -116.0, 2.44],
-        [18.4, -126.5, 2.87],
-        [10.7, -135.2, 3.31],
-        [1.8, -145.8, 3.6],
-        [-3.0, -158.9, 3.6],
-        [-3.0, -172.8, 3.6],
-        [1.8, -185.8, 3.6],
-        [10.7, -196.5, 3.31],
-        [18.4, -205.1, 2.87],
-        [23.3, -215.6, 2.44],
+        [23.3, -116.0, 3.36],
+        [18.4, -126.5, 4.73],
+        [10.7, -135.2, 6.09],
+        [1.8, -145.8, 7],
+        [-3.0, -158.9, 7],
+        [-3.0, -172.8, 7],
+        [1.8, -185.8, 7],
+        [10.7, -196.5, 6.09],
+        [18.4, -205.1, 4.73],
+        [23.3, -215.6, 3.36],
       ],
       roadHalf: 4.0,
       shoulder: 0.4,
