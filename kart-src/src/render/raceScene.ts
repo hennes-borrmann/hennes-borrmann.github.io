@@ -100,6 +100,9 @@ import { RAKETE } from '../game/tracks/rampe';
 import type { RaceView, RenderEntity } from '../game/view';
 import { RACE_COUNTDOWN, RACE_RESULTS, THING_DRILL, THING_SMOKE, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
 import { PLAYER_COLORS } from '../util/players';
+import { MOD_BOBBLE, MOD_BOMB, MOD_SWAP } from '../game/mods';
+import type { PlayerLook } from '../net/protocol';
+import { toonMaterial as bombToon, withOutline as bombOutline } from './toon';
 import { BlobShadows, Bolts, ComicPops, LightPools, Particles, SkidMarks, SpeedLines } from './effects';
 import type { FxSink } from './fxApi';
 import { HOOK_GRIP, HOOK_PULL, HOOK_SWING, KartVisual, hookSwingAngle, type KartDetail, type KartPose } from './kartModel';
@@ -115,6 +118,8 @@ export interface SceneDriver {
   slot: number;
   name: string;
   bot: boolean;
+  /** Freigefahrene Teile (Hut, Wimpel, Motiv); fehlt bei der KI. */
+  look?: PlayerLook | null;
 }
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high';
@@ -1043,6 +1048,8 @@ export class RaceScene {
       ['WUSCH!', 'cool'],
       ['WUSCH!', 'violet'],
       ['KRACH!', 'hot'],
+      ['BUMM!', 'hot'],
+      ['TAUSCH!', 'warm'],
       ['RUMMS!', 'white'],
       ['PLUMPS!', 'white'],
       ['BOING!', 'cool'],
@@ -1132,6 +1139,7 @@ export class RaceScene {
     this.drivers = drivers;
     for (const [slot, k] of this.karts) {
       const d = drivers.find((x) => x.slot === slot);
+      if (d) k.visual.setLook(d.look ?? null);
       if (!d) {
         this.scene.remove(k.visual.root);
         if (k.label) this.scene.remove(k.label);
@@ -1196,6 +1204,7 @@ export class RaceScene {
       this.karts.delete(slot);
     }
     const visual = new KartVisual(char, LEVELS[this.level].kart, slot);
+    visual.setLook(this.drivers.find((x) => x.slot === slot)?.look ?? null);
     visual.root.name = `Kart ${slot + 1}`;
     visual.root.rotation.order = 'YXZ';
     this.scene.add(visual.root);
@@ -1919,6 +1928,80 @@ export class RaceScene {
   private popAhead(word: string, e: RenderEntity, style: string, size: number): void {
     const p = this.fxAt(e.x + e.vx * 0.6, e.y + 2.6 + e.vy * 0.3, e.z + e.vz * 0.6);
     this.pops.show(word, p.x, p.y, p.z, style, size);
+  }
+
+  // --- Spezialrunde „Heiße Kartoffel“: die Bombe über dem Träger und der Knall ------------------------------------------
+
+  private bomb: THREE.Group | null = null;
+  private bombSpark: THREE.Mesh | null = null;
+  private bombBody: THREE.MeshToonMaterial | null = null;
+  private bombLast = { holder: 0xff, fuse: 0 };
+
+  private makeBomb(): THREE.Group {
+    const g = new THREE.Group();
+    g.name = 'Bombe';
+    this.bombBody = bombToon({ color: 0x2b2f36, emissive: 0xff2a1a, emissiveIntensity: 0 });
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.46, 18, 12), this.bombBody);
+    bombOutline(ball, 0.05);
+    g.add(ball);
+    const shine = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), bombToon({ color: 0xffffff }));
+    shine.position.set(-0.17, 0.2, 0.28);
+    shine.scale.set(1, 0.6, 0.5);
+    g.add(shine);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.14, 12), bombToon({ color: 0x5a6173 }));
+    cap.position.set(0, 0.46, 0);
+    bombOutline(cap, 0.03);
+    g.add(cap);
+    const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 6), bombToon({ color: 0xc9b48a }));
+    fuse.position.set(0.06, 0.64, 0);
+    fuse.rotation.z = -0.5;
+    bombOutline(fuse, 0.015);
+    g.add(fuse);
+    this.bombSpark = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
+    this.bombSpark.position.set(0.15, 0.78, 0);
+    g.add(this.bombSpark);
+    this.scene.add(g);
+    this.needsCompile = true;
+    return g;
+  }
+
+  private bombView(race: RaceView, entities: RenderEntity[], localSlot: number, dt: number): void {
+    const holder = race.mod === MOD_BOMB ? race.modA : 0xff;
+    const fuse = race.modB / 4;
+    // Geknallt: Der Träger ist weg, die Zündschnur war fast ab.
+    if (race.mod === MOD_BOMB && this.bombLast.holder !== 0xff && holder === 0xff && this.bombLast.fuse <= 0.75) {
+      const e = entities.find((x) => x.slot === this.bombLast.holder);
+      if (e) {
+        this.pop('BUMM!', e, 'hot', 5.4);
+        this.burst(e.x, e.y + 1.4, e.z, 26, 12, 0xff8a3d, true, 0.9, 0.8, 7);
+        this.burst(e.x, e.y + 1, e.z, 14, 6, 0x5a5560, false, 1.2, 1.1, 3);
+        const me = entities.find((x) => x.slot === localSlot);
+        const near = me ? Math.hypot(me.x - e.x, me.z - e.z) : 99;
+        if (e.slot === localSlot || near < 30) this.shake = Math.max(this.shake, e.slot === localSlot ? 0.9 : 0.4 * (1 - near / 30));
+      }
+    }
+    this.bombLast = { holder, fuse };
+    const e = holder !== 0xff ? entities.find((x) => x.slot === holder) : undefined;
+    const k = e ? this.karts.get(e.slot) : undefined;
+    if (!e || !k || e.respawn > 0) {
+      if (this.bomb) this.bomb.visible = false;
+      return;
+    }
+    if (!this.bomb) this.bomb = this.makeBomb();
+    const b = this.bomb;
+    b.visible = !(e.slot === localSlot && k.visual.firstPerson);
+    const p = k.visual.root.position;
+    // Wippt über dem Kopf; in den letzten drei Sekunden pocht sie rot und schneller.
+    const hurry = fuse < 3 ? 1 - fuse / 3 : 0;
+    const beat = Math.sin(this.time * (6 + 14 * hurry));
+    b.position.set(p.x, p.y + 2.05 * k.sizeK + Math.abs(beat) * 0.12, p.z);
+    b.rotation.y += dt * 1.5;
+    b.scale.setScalar(k.sizeK * (1 + 0.08 * hurry * beat));
+    if (this.bombBody) this.bombBody.emissiveIntensity = hurry * (0.5 + 0.5 * beat);
+    if (this.bombSpark) {
+      this.bombSpark.scale.setScalar(0.7 + 0.6 * Math.abs(Math.sin(this.time * 31)));
+      (this.bombSpark.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.time * 23) > 0 ? 0xffd23f : 0xff7a1a);
+    }
   }
 
   private burst(x0: number, y0: number, z0: number, count: number, speed: number, hex: number, glow: boolean, size = 0.5, life = 0.6, up = 3): void {
@@ -2871,6 +2954,25 @@ export class RaceScene {
       const k = this.kartView(e.slot, e.char);
       k.seen = true;
       k.visual.firstPerson = local && fpWanted && !e.finished;
+      k.visual.bobble = race.mod === MOD_BOBBLE;
+      // Spezialrunde „Bäumchen wechsel dich“: Der Platztausch ist ein Schnitt wie ein Portal – mit goldenen Wolken.
+      if (race.mod === MOD_SWAP && t.portals.length === 0) {
+        if (!k.fresh && e.respawn === 0 && k.respawn === 0 && e.rocket === 0 && k.rocket === 0 && Math.abs(e.x - k.lastX) + Math.abs(e.z - k.lastZ) > 10) {
+          this.burst(k.lastX, k.lastY + 0.8, k.lastZ, 14, 7, 0xffd23f, true, 0.6, 0.5, 2.5);
+          this.burst(e.x, e.y + 0.8, e.z, 18, 8, 0xffd23f, true, 0.6, 0.55, 2.5);
+          this.emit('portal', k, local);
+          k.fresh = true;
+          k.hasTrail = false;
+          if (local) {
+            this.camReady = false;
+            this.pop('TAUSCH!', e, 'warm', 3.8);
+          }
+        }
+        k.lastX = e.x;
+        k.lastY = e.y;
+        k.lastZ = e.z;
+        k.lastSeg = e.seg < t.total ? e.seg : 0;
+      }
       // Spiegelkabinett: Wer durch ein Portal fährt, steht im selben Augenblick woanders. Das ist kein Fahren, sondern
       // ein Schnitt – nichts wird dorthin geglättet, keine Bremsspur quer durch die Halle, die eigene Kamera springt mit.
       if (t.portals.length > 0) {
@@ -3110,8 +3212,9 @@ export class RaceScene {
         // Auf jede Entfernung etwa gleich groß; ganz nah stört das Schild nur.
         const ls = Math.max(0.5, Math.min(1.7, dist / 20));
         k.label.scale.set(3.6 * ls, 0.9 * ls, 1);
-        // (Mit Autopilot steht das Lenkrad an seiner Stelle: das Schild rückt darüber.)
-        k.label.position.set(e.x, e.y + 2.5 + ls * 0.4 + k.autoK * 0.75, e.z);
+        // (Mit Autopilot steht das Lenkrad an seiner Stelle, mit der Bombe die Bombe: das Schild rückt darüber.)
+        const bombed = race.mod === MOD_BOMB && race.modA === e.slot ? 1.1 : 0;
+        k.label.position.set(e.x, e.y + 2.5 + ls * 0.4 + k.autoK * 0.75 + bombed, e.z);
         if (twistK && this.twistTurn(e.x, e.z, e.seg)) this.twistApply(k.label.position);
         k.label.visible = dist < 90 && dist > 8;
       }
@@ -3124,6 +3227,7 @@ export class RaceScene {
       k.fresh = true;
     }
     this.bumps(entities, localSlot);
+    this.bombView(race, entities, localSlot, dt);
     // Autopilot: die geplante Bahn vor dem eigenen Kart (nur hier – die anderen sehen sie nicht)
     this.autoPathView.update(me ? this.autoPath : [], me ? [me.x, me.y, me.z, me.seg] : [], !!me && autoCalcLeft(me) > 0, this.time, dt);
     // Kurzschluss: vom Auslöser springt ein Blitz zu jedem, den es erwischt hat.

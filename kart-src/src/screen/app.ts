@@ -11,12 +11,16 @@ import { BOT_NAMES, botCmd, newBrain, type BotBrain } from '../game/ai';
 import { ClientGame, CLIENT_INTERP_DELAY } from '../game/clientGame';
 import { HostGame } from '../game/hostGame';
 import { KeyboardInput, mergeInput } from '../game/input';
-import { ITEM_NONE, MAX_PLAYERS, TICK_RATE, type Cmd, type KartState } from '../game/sim';
+import { BTN_GAS, BTN_ITEM, ITEM_NONE, MAX_PLAYERS, TICK_RATE, type Cmd, type KartState } from '../game/sim';
 import { COUNTDOWN_TICKS } from '../game/hostGame';
 import { FixedTicker } from '../game/ticker';
 import { PULSE_BLAST, PULSE_FLAME, crawlerAt, PULSE_BUBBLE, PULSE_ICICLE, PULSE_KICK, pulseCycle, pulseWarning, eraAt, eraSince, gustStrength, gustWarning, planActive, portalOpen, raftAt, raftDrift, roofTop, stormLight, pontoonLift, tideLevel, tidePhase, vehicleAt, bandLineLat, metroFront, vehicleSpeed } from '../game/mechanics';
-import { EDGE_BAND, EDGE_DRUM, EDGE_GAP, EDGE_GLIDE, TRACK, bandMeters, bandOf, heaveAt, newVehiclePose, rightX, rightZ, setTrack, swayAt, vehiclePose } from '../game/track';
+import { EDGE_BAND, EDGE_DRUM, EDGE_GAP, EDGE_GLIDE, TRACK, getTrack, bandMeters, bandOf, heaveAt, newVehiclePose, rightX, rightZ, setTrack, swayAt, vehiclePose } from '../game/track';
 import { OFFERED_TRACKS } from './offered';
+import { MOD_BOMB, MOD_MIXUP, MOD_NONE, MOD_SWAP, SWAP_WARN, modDef, nextSwapAt } from '../game/mods';
+import { VOTE_MS } from '../lobby/hostLobby';
+import { CURRENT_ISSUE, Progress, mergeAwards, type Award } from '../progress/progress';
+import type { PlayerLook } from '../net/protocol';
 import type { RenderEntity } from '../game/view';
 import { ClientLobby } from '../lobby/clientLobby';
 import { HostLobby } from '../lobby/hostLobby';
@@ -50,6 +54,7 @@ import { COCKPIT_ELBOW, COCKPIT_STEER } from '../render/kartModel';
 import { $, ms } from '../util/dom';
 import { keepAwake, wakeLockMode } from '../util/wakeLock';
 import { ControllerPairing } from './pairing';
+import { HomeMenu } from './menu';
 import { Feedback } from './feedback';
 import { PlayTime } from './playtime';
 import { Sound, type AudioEngine, type MusicName } from './sound';
@@ -63,7 +68,7 @@ import {
   saveSession,
   type Session,
 } from './session';
-import { DRAW_HOLD_MS, DRAW_SPIN_MS, ScreenUi, type CupModel, type LobbyModel, type ResultRow } from './ui';
+import { DRAW_HOLD_MS, DRAW_SPIN_MS, ScreenUi, type CupModel, type LobbyModel, type ModHud, type ResultRow } from './ui';
 
 /** Der Host schickt jeden zweiten Simulationsschritt einen Snapshot (30 pro Sekunde). */
 const SNAPSHOT_EVERY = 2;
@@ -95,6 +100,14 @@ const EMPTY_HUD = {
 const HOST_ONLY_FX = new Set<FxKind>(['hit', 'bump', 'pickup', 'finish', 'block', 'stall', 'glue', 'lap', 'finallap']);
 
 type Role = 'none' | 'host' | 'client';
+
+function getTrackName(index: number): string {
+  try {
+    return getTrack(index).def.name;
+  } catch {
+    return '';
+  }
+}
 
 function loadCharacter(): number {
   try {
@@ -179,6 +192,7 @@ export class App {
   private readonly pairing: ControllerPairing;
   private readonly keyboard = new KeyboardInput();
   private readonly ui: ScreenUi;
+  private readonly menu: HomeMenu;
   private readonly overlay: DebugOverlay;
   private readonly ticker: FixedTicker;
   private scene: RaceScene | null = null;
@@ -200,6 +214,14 @@ export class App {
   private drawTimer = 0;
   /** Nummer der Auslosung, die dieser Bildschirm zuletzt gezeigt hat. */
   private shownDrawId = -1;
+  /** Host, Spezialrunde: Zeitgeber, der die Abstimmung auszählt und danach das Rennen startet (0 = keiner läuft). */
+  private voteTimer = 0;
+  /** Abstimmung mit dem Handy: zuletzt gesehene Lenkrichtung und Tasten (für Flanken). */
+  private votePad = { dir: 0, buttons: 0 };
+  /** Platztausch: zuletzt gemeldeter Tausch (Zähler) und bis wann er angezeigt wird. */
+  private swapSeen = 0;
+  private swapNoteUntil = 0;
+  private swapNote = '';
   private lastHudJson = '';
   private lastHudAt = 0;
   private joinStartedAt = 0;
@@ -215,6 +237,10 @@ export class App {
   /** Rechenzeit des Autopiloten je Tick, nach der Bildrate (autoBudget.ts). */
   private readonly autoBudget = new AutoBudget();
   private readonly playTime = new PlayTime();
+  /** Fortschritt dieses Geräts: XP, Fahrerstufe, Heft, freigeschaltete Teile (progress.ts). */
+  readonly progress = new Progress();
+  /** Was das laufende Rennen (und ggf. das Turnierende) an XP gebracht hat – steht im Zieleinlauf. */
+  private xpShown: Award | null = null;
   /** Streckenbewertung nach jedem Rennen (geht an die Tabelle, siehe feedback.ts). */
   private readonly feedback = new Feedback(this.appRoot, BUILD_ID);
   private readonly kartAudio: KartAudio[] = [];
@@ -262,17 +288,18 @@ export class App {
       ready: (ready) => this.clientLobby?.setReady(ready),
       start: () => {
         const lobby = this.hostLobby;
-        if (!lobby || !lobby.canStart() || this.drawTimer !== 0) return;
+        if (!lobby || !lobby.canStart() || this.drawTimer !== 0 || this.voteTimer !== 0) return;
         if (lobby.cupRaces > 0 || lobby.cupRunning()) {
           // Turnier: erst die Strecke auslosen, das Rennen beginnt danach von selbst.
-          if (!lobby.cupRunning()) lobby.startCup();
+          // (Test-Schalter ?spezial=1: schon das erste Rennen ist die Spezialrunde.)
+          if (!lobby.cupRunning()) lobby.startCup(this.debug.specialFirst ? () => 0 : Math.random);
           this.beginDraw();
         } else lobby.setPhase('game');
       },
       setCupRaces: (races) => this.hostLobby?.setCupRaces(races),
       nextRace: () => {
         const lobby = this.hostLobby;
-        if (!lobby || !lobby.cupRunning() || this.drawTimer !== 0) return;
+        if (!lobby || !lobby.cupRunning() || this.drawTimer !== 0 || this.voteTimer !== 0) return;
         // Erst losen, dann zurück in die Lobby: so kommen Auslosung und Wechsel der Ansicht in einer Meldung an.
         this.beginDraw();
         lobby.setPhase('lobby');
@@ -286,6 +313,10 @@ export class App {
       },
       drawTick: () => this.sound.ui('click'),
       drawStop: () => this.sound.ui('ready'),
+      vote: (id, index) => {
+        if (this.hostLobby) this.hostLobby.castLocalVote(id, index);
+        else this.clientLobby?.vote(id, index);
+      },
       again: () => {
         if (!this.hostGame || !this.hostLobby || this.hostLobby.cup) return;
         this.hostGame.setRoster(this.hostLobby.slots(), this.hostLobby.bots, this.hostLobby.characters());
@@ -347,6 +378,20 @@ export class App {
       },
     });
 
+    this.menu = new HomeMenu(this.progress, {
+      face: (character, slot, cls, render, px, look, full) => this.ui.face(character, slot, cls, render, px, look, full),
+      character: () => this.character,
+      lookChanged: () => this.pushLook(),
+      click: (kind) => {
+        this.sound.unlock();
+        this.sound.ui(kind);
+      },
+    });
+    this.progress.onChange = () => {
+      if (this.ui.view === 'home') this.menu.render();
+      this.showBadge();
+    };
+
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'F2') return;
       this.overlay.visible = !this.overlay.visible;
@@ -382,7 +427,14 @@ export class App {
     const name = loadName();
     this.ui.setHome(name, isValidCode(urlCode, ROOM_CODE_LENGTH) ? urlCode : '');
     this.ui.setVersion(BUILD_ID);
-    this.ui.onHome = () => this.ui.setPlayed(this.playTime.text());
+    this.ui.onLeaveHome = () => {
+      if (this.menu.isOpen) this.menu.close();
+    };
+    this.ui.onHome = () => {
+      this.ui.setPlayed(this.playTime.text());
+      this.menu.render();
+      this.showBadge();
+    };
     // Bewertungen, die beim letzten Mal nicht rausgingen (ohne Netz, ohne eingetragene Adresse)
     void this.feedback.flush();
     // Test-Schalter ?aufbau=behutsam: Ist die Grafik beim letzten Mal gestorben, während das erste Bild Teil für
@@ -508,6 +560,7 @@ export class App {
     }
     lobby.track = Math.min(OFFERED_TRACKS - 1, lobby.track);
     if (!saved && this.character >= 0) lobby.setLocalCharacter(this.character);
+    lobby.setLocalLook(this.progress.look());
     this.hostLobby = lobby;
 
     ep.onIncoming = (link) => {
@@ -573,7 +626,7 @@ export class App {
     this.ui.setHomeMessage(resumeToken ? `Kehre in Lobby ${code} zurück …` : `Verbinde mit Lobby ${code} …`);
     this.ui.show('home');
 
-    const lobby = new ClientLobby(() => this.screenEp, code, this.playerToken, name || 'Spieler', resumeToken !== null, this.character);
+    const lobby = new ClientLobby(() => this.screenEp, code, this.playerToken, name || 'Spieler', resumeToken !== null, this.character, this.progress.look());
     this.clientLobby = lobby;
     lobby.onFast = (view) => {
       if (!this.clientGame || view.getUint8(0) !== PKT_SNAPSHOT) return;
@@ -648,6 +701,7 @@ export class App {
   private teardown(): void {
     this.cancelDraw();
     this.ui.hideDraw();
+    this.ui.hideVote();
     this.shownDrawId = -1;
     this.exitGame();
     this.clientLobby?.dispose();
@@ -741,12 +795,16 @@ export class App {
       controllerRtt: this.pairing.rtt,
     };
     this.ui.renderLobby(model);
+    this.showBadge();
     this.scene?.setRoster(this.drivers(state));
     this.pairing.pushInfo();
     this.syncPhase(state.phase);
     this.syncDraw(state);
     // Im Turnier trifft die Wertung bei Mitspielern etwas nach dem Rennende ein: Ergebnisliste nachziehen.
-    if (this.inGame && this.resultsShown) this.showResults();
+    if (this.inGame && this.resultsShown) {
+      this.showResults();
+      this.maybeAwardCup(state);
+    }
   }
 
   /** Stand des Turniers mit Namen und Rängen, wie ihn Lobby und Ergebnisliste zeigen. */
@@ -768,6 +826,7 @@ export class App {
 
   /** Zeigt eine neue Auslosung (alle Bildschirme) und räumt sie weg, wenn sie abgesagt wurde. */
   private syncDraw(state: LobbyState): void {
+    this.syncVote(state);
     const draw = state.cup?.draw ?? null;
     if (!draw) {
       this.shownDrawId = -1;
@@ -779,21 +838,75 @@ export class App {
     this.ui.showDraw(draw, (state.cup?.done ?? 0) + 1, state.cup?.races ?? 0);
   }
 
-  /** Host: lost die nächste Strecke aus; ist der Streifen durchgelaufen, beginnt das Rennen. */
+  /** Spezialrunde: Abstimmung zeigen, solange sie läuft (alle Bildschirme). */
+  private syncVote(state: LobbyState): void {
+    const vote = state.cup?.vote ?? null;
+    if (!vote || state.phase !== 'lobby') {
+      this.ui.hideVote();
+      return;
+    }
+    const local = this.localSlot();
+    const voters = state.players.filter((p) => p.online).map((p) => ({ slot: p.slot, name: p.name, index: vote.votes[p.slot] ?? -1 }));
+    this.ui.showVote({
+      id: vote.id,
+      raceNo: (state.cup?.done ?? 0) + 1,
+      races: state.cup?.races ?? 0,
+      trackName: getTrackName(vote.track),
+      options: vote.options,
+      voters,
+      mine: vote.votes[local] ?? -1,
+      leftMs: vote.left,
+      totalMs: VOTE_MS,
+      pick: vote.pick,
+      controller: this.pairing.connected,
+    });
+  }
+
+  /** Abstimmung mit dem Handy: neigen wechselt die Karte, Gas oder Item stimmt ab. */
+  private voteWithPad(): void {
+    if (!this.ui.voteVisible || !this.pairing.connected || !this.pairing.input.fresh) {
+      this.votePad = { dir: 0, buttons: 0 };
+      return;
+    }
+    const steer = this.pairing.input.steer;
+    const dir = steer > 70 ? 1 : steer < -70 ? -1 : 0;
+    if (dir !== 0 && dir !== this.votePad.dir) this.ui.voteNudge(dir);
+    const buttons = this.pairing.input.buttons;
+    const press = buttons & ~this.votePad.buttons & (BTN_GAS | BTN_ITEM);
+    if (press) this.ui.voteConfirm();
+    this.votePad = { dir, buttons };
+  }
+
+  /** Host: lost die nächste Strecke aus; ist der Streifen durchgelaufen, beginnt das Rennen (in der Spezialrunde erst die Abstimmung). */
   private beginDraw(): void {
     const lobby = this.hostLobby;
-    if (!lobby || this.drawTimer !== 0) return;
+    if (!lobby || this.drawTimer !== 0 || this.voteTimer !== 0) return;
     if (lobby.beginDraw(OFFERED_TRACKS, Math.random) < 0) return;
     this.drawTimer = window.setTimeout(() => {
       this.drawTimer = 0;
-      if (this.hostLobby !== lobby || !lobby.finishDraw()) return;
-      lobby.setPhase('game');
+      if (this.hostLobby !== lobby) return;
+      const next = lobby.finishDraw(Math.random);
+      if (next === 'race') lobby.setPhase('game');
+      else if (next === 'vote') {
+        this.voteTimer = window.setInterval(() => {
+          if (this.hostLobby !== lobby) {
+            this.cancelDraw();
+            return;
+          }
+          if (!lobby.pollVote(Math.random)) return;
+          window.clearInterval(this.voteTimer);
+          this.voteTimer = 0;
+          lobby.setPhase('game');
+        }, 120);
+      }
     }, DRAW_SPIN_MS + DRAW_HOLD_MS);
   }
 
   private cancelDraw(): void {
     window.clearTimeout(this.drawTimer);
     this.drawTimer = 0;
+    window.clearInterval(this.voteTimer);
+    this.voteTimer = 0;
   }
 
   private updateBanner(): void {
@@ -835,14 +948,63 @@ export class App {
   }
 
   /** Alle Fahrer mit Namen: Menschen aus der Lobby, auf freien Plätzen die KI. */
-  private drivers(state: LobbyState): { slot: number; name: string; bot: boolean; character: number }[] {
-    const list: { slot: number; name: string; bot: boolean; character: number }[] = [];
+  private drivers(state: LobbyState): { slot: number; name: string; bot: boolean; character: number; look: PlayerLook | null }[] {
+    const list: { slot: number; name: string; bot: boolean; character: number; look: PlayerLook | null }[] = [];
     for (let slot = 0; slot < BOT_NAMES.length; slot++) {
       const p = state.players.find((x) => x.slot === slot);
-      if (p) list.push({ slot, name: p.name, bot: false, character: p.character });
-      else if (state.bots) list.push({ slot, name: BOT_NAMES[slot], bot: true, character: slot });
+      if (p) list.push({ slot, name: p.name, bot: false, character: p.character, look: p.look ?? null });
+      else if (state.bots) list.push({ slot, name: BOT_NAMES[slot], bot: true, character: slot, look: null });
     }
     return list;
+  }
+
+  /** Stufe oben rechts in Hauptmenü und Lobby. */
+  private showBadge(): void {
+    const lv = this.progress.level();
+    this.ui.setBadge(lv.level, lv.into, lv.need);
+  }
+
+  /** Das eigene Aussehen hat sich geändert (Garage, neue Stufe): an die Lobby. */
+  private pushLook(): void {
+    const look = this.progress.look();
+    this.hostLobby?.setLocalLook(look);
+    this.clientLobby?.setLook(look);
+  }
+
+  /** Zählt dieses Rennen für den Fortschritt? Nicht mit Test-Schaltern (selbst fahren, Runden, Strecke, KI vorgewählt). */
+  private progressCounts(): boolean {
+    return !this.debug.autopilot && !this.debug.laps && this.debug.track < 0 && this.debug.ai < 0 && !this.debug.mod && !this.debug.specialFirst;
+  }
+
+  /** XP gutschreiben und im Zieleinlauf zeigen (mehrere Gutschriften desselben Zieleinlaufs zusammen). */
+  private showAward(a: Award): void {
+    this.xpShown = this.xpShown ? mergeAwards(this.xpShown, a) : a;
+    this.ui.showXp(this.xpShown, this.progress.level(), this.progress.page(), CURRENT_ISSUE.pages.length);
+    if (a.unlocked.length > 0 || a.levelAfter > a.levelBefore) this.pushLook();
+    if (a.unlocked.length > 0) this.sound.ui('ready');
+  }
+
+  /** Turnier zu Ende: Bonus nach Rang – genau einmal je Turnier und Gerät (auch über ein Neuladen hinweg). */
+  private maybeAwardCup(state: LobbyState): void {
+    const cup = state.cup;
+    if (!cup || !cupOver(cup) || cup.done === 0 || !this.progressCounts()) return;
+    const key = `${state.code}:${cup.races}:${cup.played.join('.')}`;
+    let done: string[] = [];
+    try {
+      done = JSON.parse(sessionStorage.getItem('kart.cupXp') ?? '[]') as string[];
+    } catch {
+      done = [];
+    }
+    if (done.includes(key)) return;
+    const local = this.localSlot();
+    const rank = cupRanking(cup, this.drivers(state).map((d) => d.slot)).find((r) => r.slot === local)?.rank ?? 0;
+    if (rank <= 0) return;
+    try {
+      sessionStorage.setItem('kart.cupXp', JSON.stringify([...done, key].slice(-20)));
+    } catch {
+      /* dann zählt es höchstens doppelt, wenn die Seite neu lädt */
+    }
+    this.showAward(this.progress.award(null, rank));
   }
 
   /**
@@ -862,6 +1024,9 @@ export class App {
     if (!state) return;
     this.ui.show('game');
     this.ui.hideDraw();
+    this.ui.hideVote();
+    this.swapSeen = 0;
+    this.swapNoteUntil = 0;
     this.gfxRebuilt = false;
     this.gfxRebuilds = 0;
     this.gfxSkippedAtRebuild = 0;
@@ -906,7 +1071,7 @@ export class App {
     this.lastHudJson = '';
     if (this.hostLobby) {
       const lobby = this.hostLobby;
-      const game = new HostGame(lobby.localSlot, { laps: this.debug.laps || lobby.laps, aiLevel: lobby.aiLevel });
+      const game = new HostGame(lobby.localSlot, { laps: this.debug.laps || lobby.laps, aiLevel: lobby.aiLevel, mod: lobby.raceMod() || (lobby.cup ? 0 : this.debug.mod) });
       this.hostGame = game;
       game.nameOf = (slot) => lobby.nameOf(slot);
       game.setRoster(lobby.slots(), lobby.bots, lobby.characters());
@@ -921,7 +1086,7 @@ export class App {
       game.newRace();
     } else if (this.clientLobby) {
       const lobby = this.clientLobby;
-      this.clientGame = new ClientGame(lobby.slot, () => lobby.link?.rtt ?? -1);
+      this.clientGame = new ClientGame(lobby.slot, () => lobby.link?.rtt ?? -1, state.cup?.mod ?? MOD_NONE);
       this.clientGame.onFx = (kind) => this.localFx(kind);
     }
     this.inGame = true;
@@ -979,6 +1144,11 @@ export class App {
     if (kind === 'finallap') this.finalLapUntil = performance.now() + 2600;
   }
 
+  /** Modifikation des laufenden Rennens beim Mitspieler (aus dem letzten Snapshot). */
+  private clientMod(): number {
+    return this.clientGame?.race(performance.now() / 1000).mod ?? MOD_NONE;
+  }
+
   private localState(): KartState | null {
     if (this.hostGame) return this.hostGame.authoritative(this.hostGame.localSlot);
     if (this.clientGame?.ready) return this.clientGame.predictedState();
@@ -991,6 +1161,8 @@ export class App {
     const now = performance.now() / 1000;
     const ctrl = this.pairing.connected ? this.pairing.input.sample() : null;
     let cmd = mergeInput(ctrl, this.keyboard.sample(), this.keyboard.steering);
+    // Kopfsalat: Die Lenkung ist vertauscht – hier, bevor die Eingabe gerechnet und verschickt wird (die KI fährt normal).
+    if ((this.hostGame?.mod ?? this.clientMod()) === MOD_MIXUP) cmd = { steer: -cmd.steer, buttons: cmd.buttons };
     if (this.autoBrain) {
       const state = this.localState();
       const canDrive = this.hostGame ? this.hostGame.localCanDrive() : (this.clientGame?.localCanDrive(now) ?? false);
@@ -1055,6 +1227,7 @@ export class App {
       }
     }
 
+    this.voteWithPad();
     if (this.inGame) this.overlay.setInput(this.lastCmd.steer / 127, this.lastCmd.buttons);
     else if (this.pairing.connected && this.pairing.input.fresh) {
       this.overlay.setInput(this.pairing.input.steer / 127, this.pairing.input.buttons);
@@ -1184,7 +1357,7 @@ export class App {
   }
 
   /** Anzeige über dem Rennen: Countdown, Platz, Runde, Item, Ergebnisliste. */
-  private updateRaceUi(race: { raceId: number; phase: number; laps: number; untilGo: number }, nowMs: number): void {
+  private updateRaceUi(race: { raceId: number; phase: number; laps: number; untilGo: number; time: number; mod: number; modA: number; modB: number }, nowMs: number): void {
     const view = this.hostGame ?? this.clientGame;
     const state = this.lobbyState();
     if (!view || !state) return;
@@ -1195,6 +1368,8 @@ export class App {
       this.shownRaceId = race.raceId;
       this.resultsShown = false;
       this.ui.hideResults();
+      this.xpShown = null;
+      this.ui.showXp(null);
       this.sound.music(TRACK.def.theme as MusicName);
       this.finalLapUntil = 0;
     }
@@ -1208,7 +1383,10 @@ export class App {
     this.ui.setHudNoteVisible(race.phase === RACE_COUNTDOWN);
     // Während der Kamerafahrt vor der Ampel: Name der Strecke
     const intro = race.phase === RACE_COUNTDOWN && race.untilGo > 3.15 && race.untilGo < COUNTDOWN_TICKS / TICK_RATE;
-    this.ui.setRaceTitle(intro ? TRACK.def.name : null, `Strecke ${TRACK.index + 1} · ${race.laps} ${race.laps === 1 ? 'Runde' : 'Runden'}`, TRACK.def.twist ?? '');
+    if (race.mod !== MOD_NONE) {
+      const md = modDef(race.mod);
+      this.ui.setRaceTitle(intro ? TRACK.def.name : null, `Spezialrunde · ${md.name}`, md.text, true);
+    } else this.ui.setRaceTitle(intro ? TRACK.def.name : null, `Strecke ${TRACK.index + 1} · ${race.laps} ${race.laps === 1 ? 'Runde' : 'Runden'}`, TRACK.def.twist ?? '');
     this.sound.roulette((me?.roulette ?? 0) > 0, nowMs);
     const threat = race.phase === RACE_RUNNING ? (this.scene?.threat ?? 0) : 0;
     this.sound.warn(threat, nowMs);
@@ -1252,7 +1430,9 @@ export class App {
     }
 
     const count = this.ents.length;
+    const modHud = this.modHud(race, names, view.localSlot, nowMs);
     this.ui.renderRaceHud({
+      mod: modHud,
       visible: me !== null,
       place: me?.place ?? 0,
       of: count,
@@ -1300,6 +1480,11 @@ export class App {
       // Turnier: der Host wertet das Rennen (genau einmal) – die Sterne gehen mit dem Stand der Lobby an alle.
       this.hostLobby?.scoreCupRace(view.standings().map((st) => ({ slot: st.slot, place: st.place })));
       const rows = this.showResults();
+      const mine = view.standings().find((st) => st.slot === view.localSlot);
+      if (mine && this.progressCounts()) {
+        this.showAward(this.progress.award({ place: mine.place, karts: view.standings().length, finished: mine.finished, special: race.mod !== MOD_NONE }));
+      }
+      this.maybeAwardCup(state);
       this.askRating(view.standings(), view.localSlot);
       this.sound.music('results');
       this.sound.results(me?.place ?? rows.find((r) => r.me)?.place ?? 0, rows.length);
@@ -1309,6 +1494,43 @@ export class App {
       this.lastHudAt = nowMs;
       this.sendHud(false);
     }
+  }
+
+  /** Spezialrunde: Plakette oben in der Mitte – Name der Modifikation und, wo es etwas zu sagen gibt, ein Hinweis. */
+  private modHud(race: { phase: number; time: number; mod: number; modA: number; modB: number }, names: Map<number, string>, local: number, nowMs: number): ModHud | null {
+    if (race.mod === MOD_NONE || race.phase === RACE_RESULTS) return null;
+    const md = modDef(race.mod);
+    let note = md.short;
+    let tone: ModHud['tone'] = 'info';
+    if (race.phase === RACE_RUNNING && race.mod === MOD_BOMB) {
+      const secs = Math.max(0, Math.ceil(race.modB / 4));
+      if (race.modA === local) {
+        note = `Du hast die Bombe! Remple jemanden an · ${secs} s`;
+        tone = 'bad';
+      } else if (race.modA !== 0xff) {
+        note = `Bombe bei ${names.get(race.modA) ?? 'jemandem'} · ${secs} s`;
+        tone = secs <= 3 ? 'warn' : 'info';
+      } else note = 'Die nächste Bombe kommt gleich …';
+    } else if (race.phase === RACE_RUNNING && race.mod === MOD_SWAP) {
+      if (race.modB !== this.swapSeen) {
+        this.swapSeen = race.modB;
+        const a = race.modA & 15;
+        const b = race.modA >> 4;
+        if (race.modA !== 0xff) {
+          this.swapNote = a === local || b === local ? `Getauscht mit ${names.get(a === local ? b : a) ?? 'jemandem'}!` : `${names.get(a) ?? '?'} ⇄ ${names.get(b) ?? '?'}`;
+          this.swapNoteUntil = nowMs + 2600;
+        }
+      }
+      const left = nextSwapAt(race.time) - race.time;
+      if (nowMs < this.swapNoteUntil) {
+        note = this.swapNote;
+        tone = 'warn';
+      } else if (left <= SWAP_WARN) {
+        note = `Platztausch in ${Math.ceil(left / TICK_RATE)} …`;
+        tone = 'warn';
+      }
+    }
+    return { id: race.mod, name: md.name, note, tone };
   }
 
   /** Nach dem Rennen: wie fandest du die Strecke? (Ein Tipp, dann geht es ohne Halt weiter.) */
@@ -1346,10 +1568,12 @@ export class App {
       bot: st.bot,
       me: st.slot === view.localSlot,
       character: names.get(st.slot)?.character ?? st.slot,
+      look: names.get(st.slot)?.look ?? null,
       timeSec: st.finished ? st.finishTicks / TICK_RATE : -1,
       ...(cup && scored ? { gain: state.cup!.last[st.slot] ?? 0 } : {}),
     }));
-    this.ui.showResults(rows, this.role === 'host', TRACK.def.name, cup);
+    const mod = view.race(performance.now() / 1000).mod;
+    this.ui.showResults(rows, this.role === 'host', mod !== MOD_NONE ? `${TRACK.def.name} · Spezialrunde: ${modDef(mod).name}` : TRACK.def.name, cup);
     return rows;
   }
 

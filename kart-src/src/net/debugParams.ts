@@ -18,6 +18,8 @@
 //   ?q=low        Grafikqualität: low, medium, high oder auto
 //   ?mute=1       ohne Ton starten
 //   ?grid=fest    Startaufstellung nach Platznummer statt gelost/gespiegelt (gilt für den Host)
+//   ?mod=7        Modifikation der Spezialrunde auch im Einzelrennen (1–15, game/mods.ts; gilt für den Host)
+//   ?spezial=1    im Turnier ist schon das erste Rennen die Spezialrunde (gilt für den Host)
 
 export type TurnMode = 'auto' | 'force' | 'off';
 
@@ -45,6 +47,10 @@ export interface DebugParams {
   mute: boolean;
   /** Startaufstellung nach Platznummer (?grid=fest), sonst gelost bzw. im Turnier gespiegelt. */
   fixedGrid: boolean;
+  /** Modifikation für jedes Einzelrennen (?mod=1 … 15), 0 = keine. */
+  mod: number;
+  /** Im Turnier ist das erste Rennen die Spezialrunde (?spezial=1). */
+  specialFirst: boolean;
 }
 
 const FORWARDED = ['turn', 'lag', 'jitter', 'loss', 'signal', 'debug', 'peerlog', 'laps', 'auto', 'q', 'mute'];
@@ -75,6 +81,8 @@ export function readDebugParams(search: string = location.search): DebugParams {
     quality: ['auto', 'low', 'medium', 'high'].includes(q ?? '') ? (q as 'auto' | 'low' | 'medium' | 'high') : null,
     mute: p.get('mute') === '1',
     fixedGrid: p.get('grid') === 'fest',
+    mod: p.has('mod') ? Math.max(0, Math.min(15, Math.round(Number(p.get('mod')) || 0))) : 0,
+    specialFirst: p.get('spezial') === '1',
   };
 }
 

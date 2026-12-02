@@ -4,15 +4,21 @@ Kart-Racer für den Browser. Jeder Spieler hat einen eigenen Bildschirm (iPad od
 
 **Stand: Phase 3 mit Ausbau Schritt 20.** Vierundzwanzig Strecken von je rund 1,5 km mit Abzweigungen, Höhlen, Steilkurven, Sprüngen und eigenen Untergründen – jede mit eigener Streckenmechanik (Förderbänder und Stampfpressen im Werkshof; Ebbe und Flut an der Möwenklippe; Geysire, Lavabomben und Lavaschwall im Glutkessel; Stadtverkehr auf der Nachtschicht; Fliegen auf der Wolkenwerft; Tauchen am Tiefseeriff; Rutschen, Lawinen und Eiszapfen am Eiszapfen-Pass; geringe Schwerkraft, Sprungplatten und Meteoriten auf der Mondbasis; Böen und schwankende Pontons im Sturmhafen; eine Strecke, die während des Rennens zerbricht, auf der Vulkaninsel; ein Tempel, der alle 18 Sekunden zwischen zwei Zeitaltern springt, in der Zeitriss-Ruine; Dunkelheit, Blitzeinschläge und Blitzableiter mit Ladefeld am Gewitterkamm; treibende Flöße als Fahrbahn am Dschungel-Fluss; Spiegel, durch die man woanders wieder herauskommt, im Spiegelkabinett; fahrende Züge, über deren Dächer man fährt, am Wüstenexpress; Schrumpfen und Wachsen im Riesenkinderzimmer; Schienen mit Kettenlift und Schubmagneten auf dem Achterbahn-Rummel; Sommerrodelbahn, Steilkurven, Seilbahngondeln und Gleitflug vom Gipfel mit zwei echten Abkürzungen auf der Gipfelbahn; Schweben auf dem Schwebeband, senkrecht an der Fassade entlang, mit Magnetlinien, Gleitflug zwischen den Dächern und eine Abkürzung über das Dach der haltenden U-Bahn auf der Neonhochbahn; Tauchen im Stausee, Fahren an der senkrechten Staumauer, Gleitflug über die Schlucht, Turbinenläufer im Krafthaus, eine Überlaufrinne mit Strömung und eine Schleuse mit Fahrplan an der Talsperre; Lorenbahn mit Weiche, Sprengungen im Takt, Tauchen im Grubensee und Wandfahrt in der Riesengeode in der Kristallmine; eine Holzrampe in Steilkurven bis 40° um einen Riesenstamm, schwankende Hängebrücken zwischen den Kronen, Gleitflug, fallende Tannenzapfen, ein Ast ohne Geländer, ein hohler Baumriese zum Hindurchspringen und Tauchen im Waldteich auf dem Baumkronenpfad; steile Gassen mit einer Steilkurve an der Bastei und einer Treppengasse mit 40 % Gefälle, Sprünge von Dach zu Dach, Gleitflug aus der Glockenstube des Kirchturms, Tauchen im Kanal unter den Brücken hindurch, eine Straßenbahn nach Fahrplan und eine Markthalle, durch die es sich nur mit Schub lohnt, auf der Dächerjagd; alle 40 Sekunden ein Raketenstart mit Countdown, Abgasstrahl und Abgasstoß, eine Wendel um den Serviceturm, eine Ringbrücke in Steilkurve rings um die Rakete, Gleitflug vom Ring, ein Raupentransporter quer zur Strecke und zwei Abkürzungen mit Zeitfenster – durch den Flammengraben und über das Dach des Transporters – an der Startrampe) –, vierzehn Items, vier wählbare Figuren mit leicht verschiedenen Fahrwerten, KI-Gegner in drei Stärken, lebendige Kulissen, Grafik im Stil „Comic-Tusche“, Ton und Musik aus dem Synthesizer.
 
+Dazu kommen in jedem Turnier eine **Spezialrunde** – fünf von fünfzehn verrückten Modifikationen stehen zur Abstimmung – und ein **Fortschritt** aus Fahrerstufe, Heft (Saisonpass) und Garage mit Hüten, Wimpeln, Schild-Motiven und Titeln, alles nur fürs Auge.
+
 Alles ist selbst entworfen: Figuren, Strecken, Items, Namen, Klänge. Es gibt keine fremden Modelle, Bilder, Schriften oder Tonaufnahmen im Spiel.
 
 ## Spielen
 
 **https://hennes-borrmann.github.io/kart/**
 
-Auf dem iPad oder Rechner öffnen, Lobby erstellen, über „Handy koppeln“ den QR-Code mit dem Handy scannen, dann in drei Schritten: **1 Figur**, **2 Strecke**, **3 Start**.
+Auf dem iPad oder Rechner öffnen, Lobby erstellen, über „Handy koppeln“ den QR-Code mit dem Handy scannen, Figur und Strecke wählen, starten.
 
-Die Lobby führt wie an der Konsole Schritt für Schritt, jeder Schritt passt auf einen Bildschirm (Schrittleiste oben, „Zurück“/„Weiter“ unten): Figurenwahl mit Fahrwerten, Strecken als Bilder-Raster mit Detail zur gewählten Strecke (im Turnier: der Lostopf), dann Modus, Runden, KI-Gegner und Fahrerfeld mit dem Start-Knopf. Raumcode und Einladungslink stehen in der Kopfzeile, daneben „Handy koppeln“ (Punkt grün = verbunden) und das Zahnrad für Einstellungen und Diagnose.
+**Hauptmenü und Lobby sehen gleich aus:** oben eine Reiterleiste, rechts oben die Fahrerstufe, in der Mitte eine Bühne mit Lichtkegeln und Podesten, unten rechts ein großer Knopf. Die Tuschekonturen und schrägen Schilder der Comic-Grafik bleiben.
+
+**Hauptmenü** – Reiter **Spielen**, **Heft**, **Garage**. „Spielen“ zeigt den eigenen Fahrer mit ganzem Kart und allem, was angelegt ist, groß auf seinem Podest; im Namensschild darüber steht der Name (zum Ändern antippen) mit Stufe und Titel, darunter der Balken bis zur nächsten Stufe. Links „Beitreten“ mit Raumcode, in drei Schritten, wie es losgeht, und die Kachel des Hefts; unten rechts **Lobby erstellen**. „Heft“ und „Garage“ sind eigene Seiten (Esc führt zurück); eine rote Zahl am Reiter „Garage“ zählt die neuen Teile, ein Tipp auf den Fahrer öffnet sie ebenfalls.
+
+**Lobby** – Reiter **Lobby**, **Figur** und **Strecke** (im Turnier: **Lostopf**); jeder passt auf einen Bildschirm (iPad quer). Wer die Lobby betritt oder aus dem Rennen zurückkommt, steht auf der Bühne: alle vier Plätze nebeneinander, jeder Fahrer groß mit Kart auf einem Podest in der Farbe seines Platzes, im Lichtkegel; darüber Name, Stufe und Titel, darunter Figur, Bereit und Handy. Freie Plätze zeigen den Raumcode und „Einladen“ (kopiert den Link), mit KI fährt dort ein KI-Gegner. Ein Tipp auf den eigenen Fahrer (oder „Figur wechseln“) führt zur Figurenwahl. Links daneben das Rennen: Strecke, Modus, Runden, KI-Gegner und Stärke (ändern kann nur der Host), im Turnier sein Stand. Unten rechts der große Knopf – beim Host „Rennen starten“, bei den anderen „Ich bin bereit“; in „Figur“ und „Strecke“ steht dort „Zur Lobby“. In der Kopfzeile Raumcode, „Einladen“, „Handy koppeln“ (Punkt grün = verbunden) und das Zahnrad für Einstellungen und Diagnose.
 
 ### Einzelrennen oder Turnier
 
@@ -23,7 +29,30 @@ Der Host wählt in der Lobby den Modus:
 - **Sterne:** Je Rennen gibt es einen Stern für jedes Kart, das man hinter sich lässt (bei vier Karts 3 – 2 – 1 – 0); auch die KI-Gegner sammeln mit. Nach jedem Rennen zeigt der Zieleinlauf die Sterne des Rennens und den Gesamtstand. Wer nach dem letzten Rennen die meisten Sterne hat, gewinnt das Turnier; bei Gleichstand entscheiden die Siege, dann das bessere letzte Rennen.
 - **Startaufstellung:** Im Einzelrennen (auch bei „Nochmal“) und im ersten Turnierrennen wird ausgelost, wer wo startet. Ab dem zweiten Turnierrennen steht das Feld gespiegelt zum Vorrennen: Der Letzte startet ganz vorn, der Vorletzte dahinter, der Sieger ganz hinten – ein kleiner Vorsprung für den, der zuletzt hinten lag. Wer im Vorrennen nicht dabei war (neu auf dem Platz), startet vorn.
 - Der Stand gehört zum Platz in der Lobby: Verlässt jemand das Turnier und ein anderer (oder die KI) übernimmt den Platz, beginnt dieser bei null. Lädt der Host seine Seite neu, bleibt der Stand erhalten; ein dabei laufendes Rennen wird nicht gewertet und neu ausgelost.
+- **Spezialrunde:** In jedem Turnier ist ein ausgelostes Rennen die Spezialrunde. Verraten wird das erst bei dessen Auslosung: Alle Karten des Streifens haben dann goldene, leuchtende Ränder (nur dort), oben steht „Spezialrunde“. Danach stehen fünf von fünfzehn Modifikationen auf goldenen Karten zur Wahl (zufällig, jedes Mal andere). Jeder Mensch stimmt an seinem Bildschirm ab – antippen, Pfeiltasten/A und D mit Enter, Tasten 1–5 oder mit dem Handy (neigen wechselt die Karte, Gas oder Item stimmt ab); umentscheiden geht, solange die Zeit läuft. Farbige Plaketten zeigen, wer wofür ist. Nach 15 Sekunden – oder gleich, sobald alle gewählt haben – gewinnt die Karte mit den meisten Stimmen, bei Gleichstand oder ganz ohne Stimmen das Los; sie wird 2,6 Sekunden groß gezeigt, dann beginnt das Rennen. Die KI stimmt nicht mit. Im Rennen steht die Modifikation als goldene Plakette oben in der Mitte (bei Bombe und Platztausch mit der Lage), im Zieleinlauf neben dem Streckennamen. Sie gilt nur für dieses eine Rennen. In der Spezialrunde gibt es keinen Autopiloten aus den Kisten (er plant mit der gewöhnlichen Physik).
 - Die Streckenbilder des Streifens liegen als Dateien unter `public/karten/` und werden mit `node tools/streckenbilder.cjs` aus dem Spiel selbst erzeugt (siehe Kopf der Datei). Fehlt ein Bild, zeigt die Karte den Streckenverlauf.
+
+### Die fünfzehn Modifikationen der Spezialrunde
+
+| Modifikation | Was passiert |
+| --- | --- |
+| **Dickschiffe** | Alle Karts sind riesig (wie nach dem orangen Ring im Riesenkinderzimmer). Rempler stoßen 3,2-mal so stark und werfen beide in die Luft. |
+| **Mondscheinfahrt** | Ein Drittel der Schwerkraft auf jeder Strecke – jede Kuppe wird zur Schanze. |
+| **Schmierseife** | Jeder Untergrund fährt sich wie blankes Eis. |
+| **Kopfsalat** | Lenkung vertauscht (Handy und Tastatur). Die KI fährt normal. |
+| **Bleifuß** | Das Gas klemmt, die Bremse greift nicht; nur aus dem Stand geht es noch rückwärts. Gilt auch für die KI. |
+| **Raketenhagel** | Jede Kiste enthält eine Rakete. |
+| **Bäumchen wechsel dich** | Alle 15 Sekunden tauschen zwei zufällige Fahrer Ort, Tempo, Richtung und Rennstand – mit Vorwarnung („Platztausch in 3 …“), goldenen Wolken und „TAUSCH!“. |
+| **Heiße Kartoffel** | Nach gut zwei Sekunden bekommt der Führende eine tickende Bombe (über dem Kopf, in den letzten drei Sekunden pocht sie rot). Wer sie hat, gibt sie per Berührung weiter (danach kurz kein Zurückgeben). Nach 18 Sekunden knallt es beim Träger („BUMM!“, Schleudern, Satz in die Luft); kurz danach kommt die nächste Bombe zu einem zufälligen Fahrer, jede brennt etwas kürzer. |
+| **Flummi** | Die Karts hüpfen im Takt von selbst (die Figuren versetzt), Landungen federn zurück. |
+| **Flipperkasten** | Die Bande federt: Sie wirft mit mindestens 11 m/s zurück, ein harter Aufprall mehr, ohne Tempo zu kosten. |
+| **Leck im Tank** | Jedes Kart verliert alle 4,5 Sekunden einen Ölfleck (bis zu zwölf liegen gleichzeitig). |
+| **Überraschungsei** | Jede Kiste ist in 40 % der Fälle ein Knallfrosch (Schleudern mit Satz), sonst ein starkes Item: Get Gold, Rakete, Abschleppdrache, Enterhaken oder Bohrer (vorn Get Gold, Drache oder Gleiter). |
+| **Robin Hood** | Das Höchsttempo hängt am Platz: vorn 86 %, hinten 116 % (für Menschen und KI). |
+| **Wackelköpfe** | Riesige Köpfe, die mit dem Tempo und bei jedem Stoß schlackern. Ändert nichts am Fahren. |
+| **Kettenreaktion** | Wer ins Schleudern kommt, reißt einen Augenblick später alle im Umkreis von 11 m mit – wie Dominosteine. |
+
+Zum Ausprobieren ohne Turnier: Test-Schalter `?mod=1` … `?mod=15` (siehe unten).
 
 ### Steuerung
 
@@ -215,7 +244,7 @@ Für echte Handys reicht `npm run dev` nicht: der Bewegungssensor braucht HTTPS.
 1. iPad/Rechner: Seite öffnen, Namen eintragen, **Lobby erstellen**.
 2. Handy: In der Kopfzeile „Handy koppeln“ antippen, QR-Code scannen → **Tippen zum Starten** → Sensor erlauben → Handy quer halten → **Kalibrieren**.
 3. Zweiter Bildschirm: Einladungslink öffnen oder Raumcode eintippen, eigenes Handy koppeln, **Ich bin bereit**.
-4. Host: Figur, Strecke, dann im Schritt „Start“ KI-Stärke und Rundenzahl (2–5, Vorgabe 3) wählen, **Rennen starten**. Die Mitspieler sehen die Auswahl, ändern kann sie nur der Host.
+4. Host: unter „Figur“ und „Strecke“ wählen, zurück in der Lobby links KI-Stärke und Rundenzahl (2–5, Vorgabe 3), **Rennen starten**. Die Mitspieler sehen die Auswahl, ändern kann sie nur der Host.
 5. Auf dem iPad in den Einstellungen **Bildrate anzeigen** einschalten und im Rennen ablesen.
 6. Nach dem Ziel: Ergebnisliste, dann **Nochmal** oder **Zur Lobby** (wählt der Host).
 7. Diagnose (Zahnrad in der Lobby, im Menü oder Taste F2) bei Bedarf: Latenz, Raten, „direkt“ oder „über TURN“.
@@ -234,6 +263,18 @@ Einrichten (einmalig, ca. 3 Minuten):
 Bis eine Adresse eingetragen ist (oder ohne Netz), sammeln die Geräte ihre Bewertungen im Browser-Speicher (höchstens 200) und schicken sie beim nächsten Start nach. Ob das Script erreichbar ist, zeigt die `/exec`-URL im Browser („bereit“).
 
 **Datenschutz:** Damit verlassen Daten das Gerät (zu Google). Die Datenschutzerklärung der Website (`datenschutz.html`) erwähnt das bisher nicht – sie sagt, es werde nichts gespeichert; das Spiel nutzt aber schon länger den Speicher des Browsers, einen öffentlichen PeerJS-Server und STUN von Google/Cloudflare. Vor dem Eintragen der URL sollte sie angepasst werden.
+
+## Fortschritt: Fahrerstufe, Heft und Garage
+
+Jedes Rennen bringt Erfahrung (XP) – für den Menschen an seinem Bildschirm, die KI sammelt nicht mit. Freigefahren werden nur Teile fürs Auge; am Fahren ändert nichts davon etwas, und die Lackfarbe bleibt am Platz der Lobby (an ihr erkennt man, wer wer ist).
+
+- **XP je Rennen:** 100 fürs Ankommen (40, wer nicht ins Ziel kommt), 30 je Kart hinter dir, 50 für den Sieg, 50 in der Spezialrunde, 100 fürs erste Rennen des Tages. Turnierende: 250 für den Sieg, 120 für Platz 2, sonst 60. Der Zieleinlauf zeigt die Rechnung, die Balken von Stufe und Heft und was neu in der Garage ist.
+- **Fahrerstufe:** Stufe 2 nach 250 XP, jede weitere 50 XP mehr, höchstens 1000 je Stufe. Sie steht neben dem Namen in der Lobby; bei Stufe 5, 10, 15 und 30 gibt es ein Teil.
+- **Das Heft (Saisonpass), Ausgabe 1 „Schräg ab Werk“:** 30 Seiten zu je 450 XP, jede mit einem Teil; wer alle schafft, bekommt dazu den Titel „Heftheld“. Die Ausgabe läuft nicht ab – eine spätere kommt dazu, statt die erste zu ersetzen. Es gibt keine bezahlte Spur.
+- **Garage:** 11 Hüte (sitzen auf jeder Figur passend, unter Raumhelm und Taucherbrille verschwinden sie), 8 Wimpel (Stange am Heck, das Tuch flattert mit dem Tempo), 7 Motive fürs Startnummernschild („Startnummer“ zeigt die Fahrerstufe) und 12 Titel. Zwei Titel sind Erfolge: ein Turnier gewinnen, drei Spezialrunden fahren. Neues ist mit „neu“ markiert, bis man es angesehen hat.
+- **Was die anderen sehen:** Hut, Wimpel, Motiv, Titel und Stufe gehen mit in die Lobby – in die Bilder der Fahrerliste und des Zieleinlaufs und ans Kart im Rennen.
+- **Speicher:** Alles steht im Browser dieses Geräts (`kart.progress`), wie die Spielzeit. Wer die Website-Daten löscht oder privat surft, fängt von vorn an; zwischen Geräten wandert nichts. Wer im Speicher schreibt, kann schummeln – für eine Freundesrunde unerheblich, Ranglisten gehören deshalb nicht darauf.
+- Mit Test-Schaltern (`?auto=1`, `?laps=`, `?track=`, `?ai=`, `?mod=`, `?spezial=1`) gibt es keine XP.
 
 ## Spielzeit auf diesem Gerät
 
@@ -286,6 +327,8 @@ Prüfen, ob TURN funktioniert: Seite mit `?turn=force` öffnen (dann ist nur der
 | `?auto=1` | das eigene Kart fährt von selbst – zum Ausprobieren ohne Controller |
 | `?signal=host:port` | eigener PeerJS-Server |
 | `?peerlog=3` | ausführliches Verbindungsprotokoll in der Browser-Konsole |
+| `?mod=7` | Modifikation der Spezialrunde in jedem Einzelrennen (1–15, Reihenfolge wie in der Tabelle oben; zählt beim Host) |
+| `?spezial=1` | im Turnier ist schon das erste Rennen die Spezialrunde (zählt beim Host) |
 | `?aufbau=behutsam` | das erste Bild einer Strecke Teil für Teil vorbereiten und festhalten, bei welchem Teil der Browser die 3D-Grafik beendet; beim nächsten Laden wird es ausgelassen und genannt (Suche nach Grafikfehlern auf einzelnen Geräten) |
 
 Dazu gibt es die eigenständige Seite `grafiktest.html` (an die Adresse des Spiels anhängen): Sie probiert aus, mit welchen Einstellungen der Browser einen WebGL-Kontext hergibt, und zeigt das Ergebnis samt Gerätedaten als Tabelle – gedacht für den Fall, dass auf einem Gerät das 3D-Bild fehlt.
@@ -303,12 +346,15 @@ src/game/        sim.ts Fahrphysik (Ebene + Höhe, Sprünge, Abstürze, Gleitflu
                    Stampfpressen, Gezeiten, Blasenschlote) als Funktion der Rennzeit, dazu die Regeln fürs Fliegen und Tauchen
                  · ai.ts KI-Fahrer · planner.ts Autopilot (plant laufend per Simulation) · plannerWorker.ts/plannerHelper.ts seine Hilfssuche im Web Worker · hostGame.ts Rennen auf dem Host (Ablauf, Items, Rempler, Hindernisse)
                  · clientGame.ts Vorhersage/Abgleich · interp.ts Interpolation
+                 · mods.ts Spezialrunde: die fünfzehn Modifikationen und die Regeln der Abstimmung (wirken in sim.ts über StepEnv.mod,
+                   in hostGame.ts, raceScene.ts und kartModel.ts)
+src/progress/    progress.ts XP, Fahrerstufe, Heft, Freischalten (Speicher des Browsers) · cosmetics.ts Hüte, Wimpel, Motive, Titel
 src/render/      three.js-Szene: world.ts Fahrbahn, Gelände, Himmel · scenery.ts Kulissen · kartModel.ts Figuren
                  · firstPerson.ts Cockpit-Ansicht (Kamera, zweiter Durchgang, Spiegel) · cockpitKit.ts Handschuhe, Lenkrad, Armaturen
                  · things.ts Items und Hindernisse · mechanics.ts (+ mechanics/) Verkehr, Lava, Maschinen, Gezeiten, Flug, Tauchen
-                 · effects.ts Teilchen, Spuren, Comic-Wörter · toon.ts Farbstufen und Kontur
+                 · effects.ts Teilchen, Spuren, Comic-Wörter · toon.ts Farbstufen und Kontur · cosmetics3d.ts Hüte, Wimpel, Schild-Motive
 src/audio/       Ton: Mischpult, Motoren, Geräusche, Musik – alles zur Laufzeit erzeugt
-src/screen/      Ablauf und Oberfläche des Bildschirms (Lobby, Renn-Anzeige, Minikarte, Einstellungen)
+src/screen/      Ablauf und Oberfläche des Bildschirms (Lobby mit Bühne, Renn-Anzeige, Minikarte, Einstellungen) · menu.ts Hauptmenü, Heft, Garage
 ```
 
 Netzwerkmodell: Der Lobby-Ersteller rechnet das Rennen. Die anderen schicken ihre Eingaben (60/s) und bekommen den kompletten Spielstand zurück (30/s). Das eigene Kart wird vorhergesagt – samt Drift, Schub, Bande, Sprüngen, Abstürzen und Boost-Feldern – und beim Eintreffen des Host-Stands abgeglichen. Fremde Karts werden 85 ms verzögert interpoliert. Rempler, Treffer, Kisten und Hindernisse entscheidet allein der Host.
@@ -342,6 +388,10 @@ node tests/e2e/run.cjs   # Browser-Test in Chromium: Lobby, Kopplung, Rennen, Wi
 Der Browser-Test läuft auf einem Rechner über die lokale Schleife. Er sagt nichts über echte Netze, Safari, iOS-Berechtigungen, echte Neigungssensoren oder die Bildrate eines iPads. Ohne Grafikkarte teilen sich dort alle Seiten einen Grafikprozess mit Software-Grafik: Startet ein frisch geladener Host ein Rennen, während der Bildschirm des Mitspielers schon rendert, braucht sein erstes Bild im Test rund 30 Sekunden (gemessen, auch mit der vorherigen Fassung) – eine Eigenheit dieser Testumgebung, auf getrennten Geräten konkurrieren die Bildschirme nicht. Mit `DIAG=1` nennt der Test nach einem Abbruch, wo das JavaScript jeder Seite gerade steht.
 
 ## Bekannte Grenzen
+
+- **Spezialrunde und Netz:** Physik-Modifikationen (Schwerkraft, Eis, Bleifuß, Flummi, Bande, Riesen) rechnet jeder Bildschirm selbst – sie stehen im Turnierstand und in jedem Snapshot. Was nur der Host entscheidet (Platztausch, Bombe, Kettenreaktion, Knallfrosch, Riesen-Rempler), kommt wie ein Treffer mit dem nächsten Stand; beim Platztausch springt das eigene Kart dann sichtbar. Robin Hood rechnet beim Mitspieler mit dem zuletzt gemeldeten Platz – um einen Überholvorgang herum gibt es kleine Korrekturen.
+- **Spezialrunde und KI:** Die KI kennt die Modifikationen nicht. Unter Schmierseife, Mondschwerkraft und Flipperkasten fährt sie schlechter, bei Kopfsalat besser als Menschen (sie lenkt normal), und eine Bombe jagt sie niemandem hinterher.
+- **Fortschritt:** nur auf diesem Gerät, ohne Sicherung oder Umzug auf ein anderes Gerät.
 
 - **3D-Grafik auf dem iPad:** Auf einem iPad der 10. Generation (A14, Safari 26.2) ging im Werkshof der Grafikkontext nach ein bis drei Bildern verloren. Danach lieferte Safari nur noch verlorene Kontexte, bis die App ganz beendet wurde – zuerst nur solche mit „hoher Leistung“ (`powerPreference: 'high-performance'`), weshalb das Spiel diese Vorgabe in Safari nicht mehr verlangt; der Auslöser war sie nicht. Eingegrenzt über frühere Fassungen und einen Vergleich aller WebGL-Aufrufe: Der Fehler kam mit der ersten Darstellung der Förderbänder und Pressen (ein Shader mit Uniform-Feld und Auswahlschleife samt Kacheltextur; Instanzen mit eigener Farbe). Seit Version 261111-0943 zeichnen die Maschinen ohne eigenen Shader, ohne Textur und ohne Instanzen – **damit zeigt das Gerät im Werkshof wieder ein Bild (am Gerät bestätigt)**. Welcher einzelne Baustein der Auslöser war, ist nicht geklärt. Vorsorglich sind auch die Blasenschlote am Tiefseeriff umgebaut, die als einzige dieselbe Shader-Technik (Uniform-Feld, Schleife) benutzten; `tests/unit/shaderregeln.test.ts` verhindert, dass sie zurückkommt. Auf diesem iPad bestätigt ist nur der Werkshof – die übrigen Strecken haben eigene Shader und sind dort nicht geprüft. Es gibt nur noch einen WebGL-Kontext für die ganze Seite (Rennen und Figuren-Porträts teilen ihn). Geht er verloren, steht das im Rennen auf dem Bildschirm, und die Szene wird neu aufgebaut; hilft das nicht, muss Safari ganz beendet und neu geöffnet werden.
 - **Nicht auf echten Geräten geprüft** (von mir aus): iPhone/iPad, Safari, echte Sensoren, echte Netze, Bildrate auf dem iPad, Höreindruck des Tons.

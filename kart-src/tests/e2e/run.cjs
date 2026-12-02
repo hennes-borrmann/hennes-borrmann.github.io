@@ -10,7 +10,7 @@
 //   npm run build && npm run preview -- --port 4173
 //   node tests/e2e/run.cjs                 braucht ein installiertes Playwright
 //
-// Umgebungsvariablen: BASE, SIGNAL, SHOT_DIR (Ordner für Screenshots), ONLY (Teilmenge, z. B. "sync,reconnect,phase3,mechanics"),
+// Umgebungsvariablen: BASE, SIGNAL, SHOT_DIR (Ordner für Screenshots), ONLY (Teilmenge, z. B. "sync,reconnect,phase3,mechanics,special"),
 // DIAG=1 (nach einem Abbruch: wo steht das JavaScript jeder Seite, in welchem Zustand ist sie; mit DIAG_SHOTS=<Ordner> auch Bilder)
 
 const { chromium, devices } = require('playwright');
@@ -844,12 +844,15 @@ async function main() {
     const c6 = await openScreen('client6');
     await joinLobby(c6, 'Ben', code6);
     await c6.page.waitForSelector('#app[data-view="lobby"]', { timeout: 20000 });
-    // Die Lobby führt in drei Schritten: Figur, Strecke, Start. Gestartet wird erst im letzten.
+    // Die Lobby ist eine Bühne mit allen Fahrern (Reiter „Lobby“); Figur und Strecke sind Reiter daneben.
     const steps6 = await Promise.all([h6, c6].map((s) => s.page.getAttribute('.view-lobby', 'data-step')));
-    check('Die Lobby beginnt auf beiden Bildschirmen mit Schritt 1 (Figur)', steps6.every((x) => x === '1'), steps6.join(', '));
-    check('Start- und Bereit-Knopf erst im Schritt „Start“', (await h6.page.isHidden('#btn-start')) && (await c6.page.isHidden('#btn-ready')) && (await h6.page.isVisible('#btn-step-next')));
+    check('Die Lobby beginnt auf beiden Bildschirmen auf der Bühne', steps6.every((x) => x === '3'), steps6.join(', '));
+    check('Auf der Bühne stehen alle vier Plätze, der Start- bzw. Bereit-Knopf unten rechts', (await h6.page.locator('#lobby-players .player').count()) === 4 && (await h6.page.isVisible('#btn-start')) && (await c6.page.isVisible('#btn-ready')) && (await h6.page.isHidden('#btn-step-next')));
+    await lobbyStep(h6.page, 2);
+    check('Reiter „Strecke“: kein Start-Knopf, dafür „Zur Lobby“', (await h6.page.isHidden('#btn-start')) && (await h6.page.isVisible('#btn-step-next')) && (await h6.page.isVisible('.track-card >> nth=0')));
     await h6.page.click('#btn-step-next');
-    check('„Weiter“ führt zur Strecke', (await h6.page.getAttribute('.view-lobby', 'data-step')) === '2' && (await h6.page.isVisible('.track-card >> nth=0')));
+    check('„Zur Lobby“ führt zurück auf die Bühne', (await h6.page.getAttribute('.view-lobby', 'data-step')) === '3');
+    await lobbyStep(h6.page, 2);
     check('Vierundzwanzig Strecken stehen zur Wahl', (await h6.page.locator('.track-card').count()) === 24);
     check('Jede Strecke als Kachel mit Bild', (await h6.page.locator('.track-card img.track-img').count()) === 24);
     check('Mitspieler kann Strecke und KI-Stärke nicht ändern', (await c6.page.locator('.track-card').first().isDisabled()) && (await c6.page.locator('#ai-level button').first().isDisabled()));
@@ -2830,6 +2833,49 @@ async function main() {
     check('„Stand ausblenden“ räumt das beendete Turnier weg', !(await hc.page.isVisible('#cup-panel')));
     await hc.ctx.close();
     await cc.ctx.close();
+  }
+
+  if (wants('special')) {
+    // === Spezialrunde ========================================================
+    section('Spezialrunde: goldene Auslosung, Abstimmung auf zwei Bildschirmen, Modifikation im Rennen');
+    // (?spezial=1: schon das erste Turnierrennen ist die Spezialrunde.)
+    const hs = await openScreen('hostS', '&laps=1&spezial=1');
+    const codeS = await createLobby(hs, 'Anna');
+    const cs = await openScreen('clientS', '&laps=1');
+    await joinLobby(cs, 'Ben', codeS);
+    await cs.page.waitForSelector('#app[data-view="lobby"]', { timeout: 20000 });
+    await lobbyStep(hs.page, 3);
+    await hs.page.click('#mode button[data-mode="cup"]');
+    await hs.page.click('#cup-size button[data-races="3"]');
+    await clickReady(cs.page);
+    await hs.page.waitForFunction(() => !document.getElementById('btn-start').disabled, null, { timeout: 8000 });
+    await clickStart(hs.page);
+    await cs.page.waitForSelector('#draw:not([hidden])', { timeout: 8000 });
+    check('Die Auslosung der Spezialrunde ist golden – auch beim Mitspieler', (await cs.page.getAttribute('#draw', 'data-special')) === 'true' && /Spezialrunde/.test(await cs.page.textContent('#draw-eyebrow')), await cs.page.textContent('#draw-eyebrow'));
+    await Promise.all([hs.page.waitForSelector('#vote:not([hidden])', { timeout: 20000 }), cs.page.waitForSelector('#vote:not([hidden])', { timeout: 20000 })]);
+    const optsH = await hs.page.$$eval('.vote-card .vote-name', (els) => els.map((e) => e.textContent));
+    const optsC = await cs.page.$$eval('.vote-card .vote-name', (els) => els.map((e) => e.textContent));
+    check('Beide Bildschirme zeigen dieselben fünf Modifikationen', optsH.length === 5 && optsH.join() === optsC.join(), optsH.join(', '));
+    // Ben tippt Karte 2, Anna wählt mit der Tastatur Karte 2 (Taste 2): einstimmig.
+    await cs.page.click('.vote-card[data-index="1"]');
+    await hs.page.keyboard.press('Digit2');
+    await hs.page.waitForFunction(() => window.__kart.lobby().cup.vote && window.__kart.lobby().cup.vote.pick >= 0, null, { timeout: 5000 });
+    const voteS = (await kart(hs.page, 'lobby()')).cup.vote;
+    check('Haben alle gewählt, steht das Ergebnis sofort fest', voteS.pick === 1 && voteS.votes[0] === 1 && voteS.votes[1] === 1, JSON.stringify(voteS.votes));
+    await cs.page.waitForSelector('#vote[data-state="picked"]', { timeout: 5000 });
+    check('Der Mitspieler sieht die gewählte Karte', (await cs.page.textContent('#vote-title')) === optsH[1], await cs.page.textContent('#vote-title'));
+    await Promise.all([hs.page.waitForSelector('#app[data-view="game"]', { timeout: 15000 }), cs.page.waitForSelector('#app[data-view="game"]', { timeout: 15000 })]);
+    await hs.page.waitForFunction(() => window.__kart.race().phase === 1, null, { timeout: 40000 });
+    await cs.page.waitForFunction(() => window.__kart.race() && window.__kart.race().mod > 0, null, { timeout: 10000 });
+    const [mh, mc] = await Promise.all([kart(hs.page, 'race().mod'), kart(cs.page, 'race().mod')]);
+    check('Im Rennen gilt die gewählte Modifikation auf beiden Bildschirmen', mh === voteS.options[1] && mc === mh, `Nummer ${mh} / ${mc}`);
+    check('Die Plakette oben nennt sie', (await cs.page.isVisible('#rh-mod')) && (await cs.page.textContent('#rh-mod-name')) === optsH[1], await cs.page.textContent('#rh-mod-name'));
+    await kart(hs.page, 'finish([1, 0])');
+    await hs.page.waitForSelector('#results:not([hidden])', { timeout: 15000 });
+    const after = (await kart(hs.page, 'lobby()')).cup;
+    check('Nach der Wertung ist die Modifikation weg (nur dieses Rennen)', after.done === 1 && after.mod === 0 && after.vote === null);
+    await hs.ctx.close();
+    await cs.ctx.close();
   }
 
   if (wants('netsim')) {

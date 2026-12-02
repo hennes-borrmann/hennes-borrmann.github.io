@@ -48,6 +48,7 @@ import {
   type StepEnv,
 } from './sim';
 import { TRACK } from './track';
+import { MOD_NONE, MOD_ROBIN, cleanMod, robinFactor } from './mods';
 import type { GameView, RaceView, RenderEntity, Standing } from './view';
 
 /** Uhrenabgleich: so viele der jüngsten Stände zählen (45 = anderthalb Sekunden bei 30 Ständen je Sekunde). */
@@ -110,7 +111,13 @@ export class ClientGame implements GameView {
   private readonly prev = newState();
   private readonly replay = newState();
   private readonly scratch = newState();
-  private readonly env: StepEnv = { canDrive: false, speedFactor: 1, time: 0 };
+  private readonly env: StepEnv = { canDrive: false, speedFactor: 1, time: 0, mod: MOD_NONE };
+  /** Modifikation der Spezialrunde und ihr Zustand beim Host (aus dem Snapshot). */
+  private mod = MOD_NONE;
+  private modA = 0;
+  private modB = 0;
+  /** Karts im Rennen (Robin Hood rechnet das Tempo nach dem Platz unter ihnen). */
+  private kartCount = 1;
   /**
    * Rennzeit des letzten eigenen Schritts. Sie zählt mit jedem Schritt um eins
    * weiter und wird nur sanft nachgeführt, wenn die Uhr des Hosts davonläuft –
@@ -150,10 +157,24 @@ export class ClientGame implements GameView {
    * @param rttMs liefert die aktuelle Umlaufzeit zum Host – nötig, um den
    *              Countdown zeitgleich mit dem Host anzuzeigen.
    */
+  /** @param mod Modifikation der Spezialrunde laut Lobby – jeder Snapshot bestätigt oder ersetzt sie. */
   constructor(
     readonly localSlot: number,
     private readonly rttMs: () => number,
-  ) {}
+    mod = MOD_NONE,
+  ) {
+    this.setMod(mod);
+  }
+
+  private setMod(mod: number): void {
+    this.mod = cleanMod(mod);
+    this.env.mod = this.mod;
+  }
+
+  /** Robin Hood: Tempo nach dem eigenen Platz (wie ihn der Host zuletzt gemeldet hat). */
+  private speedFactor(): number {
+    return this.mod === MOD_ROBIN && this.own ? robinFactor(this.own.place, this.kartCount) : 1;
+  }
 
   /** Nach einem Verbindungsabbruch: nächsten Snapshot ohne Abgleich übernehmen. */
   resync(): void {
@@ -220,6 +241,7 @@ export class ClientGame implements GameView {
     copyState(this.prev, this.predicted);
     this.env.canDrive = canDrive;
     this.env.time = this.envTime;
+    this.env.speedFactor = this.speedFactor();
     const ev = stepKart(this.predicted, cmd, this.env);
     if (ev & (EV_USE_BOOST | EV_TURBO | EV_PAD | EV_DRAFT)) this.onFx?.('boost');
     if (ev & (EV_HIT | EV_FLAT)) this.onFx?.('hit');
@@ -278,6 +300,10 @@ export class ClientGame implements GameView {
     this.boxes = snap.boxes;
     this.thingList = snap.things;
     this.thingsAt = nowSec;
+    if (snap.mod !== undefined && snap.mod !== this.mod) this.setMod(snap.mod);
+    this.modA = snap.modA ?? 0;
+    this.modB = snap.modB ?? 0;
+    this.kartCount = Math.max(1, snap.karts.length);
 
     const seen = new Set<number>();
     for (const k of snap.karts) {
@@ -340,6 +366,9 @@ export class ClientGame implements GameView {
       hostTick: tick,
       // Der Verkehr wird im Takt des eigenen (vorhergesagten) Karts gezeichnet.
       time: Number.isNaN(this.envTime) ? tick - this.goTick : this.envTime + Math.min(1, Math.max(0, (nowSec - this.lastTickAt) * TICK_RATE)),
+      mod: this.mod,
+      modA: this.modA,
+      modB: this.modB,
     };
   }
 
@@ -380,6 +409,7 @@ export class ClientGame implements GameView {
     for (const p of this.pending) {
       this.env.canDrive = p.canDrive;
       this.env.time = p.time;
+      this.env.speedFactor = this.speedFactor();
       stepKart(r, p.cmd, this.env);
     }
 

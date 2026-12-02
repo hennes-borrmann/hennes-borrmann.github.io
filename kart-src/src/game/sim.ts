@@ -111,6 +111,21 @@ import {
   metroFront,
 } from './mechanics';
 import {
+  BOUNCE_BACK,
+  BOUNCE_UP,
+  MOD_BOUNCY,
+  MOD_GIANTS,
+  MOD_LEADFOOT,
+  MOD_MOON,
+  MOD_NONE,
+  MOD_PINBALL,
+  MOD_SOAP,
+  MOON_GRAVITY,
+  PINBALL_GAIN,
+  PINBALL_KICK,
+  bounceNow,
+} from './mods';
+import {
   EDGE_BAND,
   bandMeters,
   bandOf,
@@ -268,6 +283,11 @@ export interface StepEnv {
    * rechnet dessen Schritt mit genau dieser Zeit nach.
    */
   time: number;
+  /**
+   * Modifikation der Spezialrunde (game/mods.ts; fehlt = keine). Host und Vorhersage rechnen mit derselben – sie steht im
+   * Turnierstand der Lobby und in jedem Snapshot.
+   */
+  mod?: number;
 }
 
 export const FLAG_ITEM_HELD = 1;
@@ -635,6 +655,9 @@ export function bankGrip(t: Track, seg: number, dir: number): number {
 const STALL_FACTOR = 0.55;
 
 export const NEUTRAL: Cmd = { steer: 0, buttons: 0 };
+
+/** Schmierseife: der Untergrund überall (blankes Eis, nur ohne die Turbo-Ladung des Eises). */
+const SOAP_GROUND = { ...(SURFACES.find((x) => x.id === 'ice') ?? SURFACES[0]), charge: 0.3 };
 
 // --- Figuren -------------------------------------------------------------------
 // Die vier Figuren fahren fast gleich – jede hat eine kleine Stärke und zahlt
@@ -1549,6 +1572,9 @@ export function twistYaw(t: Track, seg: number, along: number, lat: number, vx: 
 export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   const t = TRACK;
   let ev = 0;
+  const mod = env.mod ?? MOD_NONE;
+  // Mondscheinfahrt: dieselbe Physik wie auf der Mondbasis, nur überall (und dort noch leichter).
+  const grav = t.gravity * (mod === MOD_MOON ? MOON_GRAVITY : 1);
 
   // --- Zeitgeber ---
   if (s.boost > 0) s.boost--;
@@ -1574,6 +1600,8 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     s.gold--;
     if (s.gold === GOLD_TICKS) s.size = 0;
   }
+  // Dickschiffe: Alle bleiben riesig (wie nach dem orangen Ring im Riesenkinderzimmer) – außer im Gold, das hat Vorrang.
+  if (mod === MOD_GIANTS && s.gold === 0) s.size = SIZE_TICKS;
   // Roboter: Verwandeln, Laufen, Satz – spätestens jetzt ist er wieder ein Kart.
   if (s.robot > 0 && ++s.robot > ROBOT_TICKS) s.robot = 0;
   // Autopilot: läuft ab (auch im Schleudern, in der Luft, am Drachen – die Zeit ist die Zeit).
@@ -1767,8 +1795,11 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   const wasAir = (s.flags & FLAG_AIR) !== 0;
   const drive = env.canDrive && !spinning;
   const steer = drive ? Math.max(-1, Math.min(1, cmd.steer / 127)) : 0;
-  const gas = drive && (cmd.buttons & BTN_GAS) !== 0;
-  const brake = drive && (cmd.buttons & BTN_BRAKE) !== 0;
+  // Bleifuß: Das Gas klemmt, die Bremse greift nicht – nur aus dem Stand geht es noch rückwärts (sonst bliebe man an der
+  // Bande hängen).
+  const leadfoot = mod === MOD_LEADFOOT;
+  const gas = drive && (leadfoot || (cmd.buttons & BTN_GAS) !== 0);
+  const brake = drive && (cmd.buttons & BTN_BRAKE) !== 0 && (!leadfoot || s.vx * Math.sin(s.heading) + s.vz * Math.cos(s.heading) < 1.5);
   const driftBtn = drive && (cmd.buttons & BTN_DRIFT) !== 0;
   const wasOffroad = (s.flags & FLAG_OFFROAD) !== 0;
   const ch = CHARACTERS[s.char] ?? CHARACTERS[0];
@@ -1837,7 +1868,8 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   // Langsam: fester kleinster Wendekreis. Schnell: begrenzt durch die Haftung.
   const v = Math.abs(vf);
   // Untergrund: Sand, Schotter und Co. halten weniger, Fels und Stadtasphalt mehr.
-  const ground = SURFACES[t.surf[seg0]] ?? SURFACES[0];
+  // (Schmierseife: Jeder Untergrund fährt sich wie blankes Eis.)
+  const ground = mod === MOD_SOAP ? SOAP_GROUND : (SURFACES[t.surf[seg0]] ?? SURFACES[0]);
   const turnDir = s.driftDir !== 0 ? s.driftDir : steer > 0 ? 1 : steer < 0 ? -1 : 0;
   // Tauchen: unter dem Meeresspiegel einer Tauchstrecke trägt das Wasser (siehe mechanics.ts).
   const diving = t.deep[seg0] !== 0 && y0 < t.sea;
@@ -1851,7 +1883,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   // (nicht unter Wasser: dort trägt das Wasser).
   const winged = wasAir && s.wing > 0 && !diving;
   const gliding = wasAir && ((t.edge[seg0] & EDGE_GLIDE) !== 0 || winged);
-  const yawMax = gliding ? GLIDE_YAW : (v < 0.3 ? 0 : Math.min(v / R_MIN, hold / v)) * (wasAir ? (diving ? DIVE_STEER : t.gravity < 1 ? LOWG_STEER : AIR_STEER) : 1);
+  const yawMax = gliding ? GLIDE_YAW : (v < 0.3 ? 0 : Math.min(v / R_MIN, hold / v)) * (wasAir ? (diving ? DIVE_STEER : grav < 1 ? LOWG_STEER : AIR_STEER) : 1);
   let yaw: number;
   if (s.driftDir !== 0) {
     // Im Drift dreht das Kart immer in Driftrichtung; die Lenkung wählt nur
@@ -1870,7 +1902,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   s.heading = wrapAngle(s.heading - yaw * DT);
   // Kugel im Satz: in die Fahrtrichtung der Strecke unter dem Landepunkt drehen – so fährt man nach der Landung geradeaus weiter.
   if (wasAir && s.robot > ROBOT_LEAP_AT) {
-    const fly = Math.max(0, (s.vy + Math.sqrt(Math.max(0, s.vy * s.vy + 2 * GRAVITY * t.gravity * 0.5))) / (GRAVITY * t.gravity));
+    const fly = Math.max(0, (s.vy + Math.sqrt(Math.max(0, s.vy * s.vy + 2 * GRAVITY * grav * 0.5))) / (GRAVITY * grav));
     const land = walk(t, seg0, Math.round((Math.hypot(s.vx, s.vz) * fly) / t.step));
     const want = trackHeading(t, land);
     s.heading = wrapAngle(s.heading + wrapAngle(want - s.heading) * Math.min(1, ROBOT_ALIGN * DT));
@@ -2072,7 +2104,16 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
       lat = shift + side * limit;
       flags |= FLAG_WALL;
       const vn = s.vx * nx + s.vz * nz;
-      if (vn > 0) {
+      if (vn > 0 && mod === MOD_PINBALL) {
+        // Flipperkasten: Die Bande federt – sie wirft mindestens mit PINBALL_KICK zurück, ein harter Aufprall mehr, und es
+        // kostet kein Tempo entlang der Bande.
+        const out = Math.min(18, Math.max(PINBALL_KICK, vn * PINBALL_GAIN));
+        s.vx -= nx * (vn + out);
+        s.vz -= nz * (vn + out);
+        ev |= EV_WALL;
+        s.driftDir = 0;
+        s.driftCharge = 0;
+      } else if (vn > 0) {
         // Den Anteil in die Bande hinein umkehren (leichtes Abprallen), den Rest
         // entlangrutschen lassen. Streifen kostet wenig, ein Frontalaufprall viel.
         s.vx -= nx * vn * 1.3;
@@ -2275,7 +2316,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     if (wasAir && s.boost < PAD_TICKS - 8) ev |= ringBoost(t, s);
   } else {
     // Geringe Schwerkraft (Mond): langsamer Fall, hohe Sprünge; in der Luft hängen dort Schubringe.
-    s.vy -= GRAVITY * t.gravity * DT;
+    s.vy -= GRAVITY * grav * DT;
     if (wasAir && t.gravity < 1 && s.boost < PAD_TICKS - 8) ev |= ringBoost(t, s);
   }
   s.y += s.vy * DT;
@@ -2293,7 +2334,14 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     // Steiggeschwindigkeit nimmt das Kart nicht mit in die Luft (sonst hüpfte es, sobald man aufhört hinaufzulenken oder
     // die Kurve flacher wird). Abheben lassen nur Kuppen und Schanzen der Fahrbahn selbst; bergab folgt es dem Boden.
     const tilt = Math.max(0, Math.min(14, (lat * bankAt(t, s.seg, along) - lat0 * bankAt(t, seg0, along0)) / DT));
+    const fall = s.vy;
     s.vy = g0 > NO_GROUND / 2 ? Math.max(-14, Math.min(14, (g - g0) / DT - tilt)) : 0;
+    // Flummi: Landungen federn zurück, und in festem Takt hüpft jedes Kart von selbst (die Figuren versetzt).
+    if (mod === MOD_BOUNCY && drive && s.rocket === 0 && s.tow === 0) {
+      if (wasAir && fall < -3) s.vy = Math.max(s.vy, -fall * BOUNCE_BACK);
+      else if (bounceNow(env.time, s.char)) s.vy = Math.max(s.vy, BOUNCE_UP);
+      if (s.vy > 2) s.y = g + AIR_EPS * 1.5;
+    }
   }
   // Abheben erst ab einer Handbreit über dem Boden; wer einmal fliegt, fliegt bis zur Berührung.
   const air = s.y > g + AIR_EPS || (wasAir && s.y > g);
@@ -2434,7 +2482,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   if (s.robot === ROBOT_LEAP_AT && drive) {
     const lv = ROBOT_LEAP * env.speedFactor;
     const fwd = Math.max(lv, s.vx * Math.sin(s.heading) + s.vz * Math.cos(s.heading));
-    const fly = air ? 0.4 : (2 * ROBOT_JUMP) / (GRAVITY * t.gravity);
+    const fly = air ? 0.4 : (2 * ROBOT_JUMP) / (GRAVITY * grav);
     const aim = leapAim(t, s.x, s.z, s.seg, fwd * fly);
     const dx = aim[0] - s.x;
     const dz = aim[1] - s.z;

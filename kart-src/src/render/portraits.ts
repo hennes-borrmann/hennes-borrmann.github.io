@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { KartVisual } from './kartModel';
 import type { KartPose } from './kartModel';
+import type { PlayerLook } from '../net/protocol';
 
 /** Bildausschnitt je Figur: Blickziel (Kart-Koordinaten) und Abstand der Kamera. */
 interface Frame {
@@ -59,6 +60,11 @@ interface Stage {
   canvas: HTMLCanvasElement;
 }
 
+/** Teil des Merkschlüssels: was vom Aussehen im Bild zu sehen ist. */
+export function lookKey(look: PlayerLook | null): string {
+  return look ? `${look.hat}.${look.flag}.${look.decal}.${look.decal === 2 ? look.level : 0}` : '-';
+}
+
 /** Der eine Renderer der Seite (gehört der Rennszene). */
 let shared: THREE.WebGLRenderer | null = null;
 let stage: Stage | null = null;
@@ -98,11 +104,19 @@ function makeStage(): Stage | null {
  * Porträt einer Figur in der Lackfarbe eines Platzes als Bild-URL (PNG, transparenter Hintergrund).
  * Synchron; Ergebnisse werden je (character, slot, size) gemerkt. Liefert '', solange kein Renderer bereitsteht.
  */
-export function portraitUrl(character: number, slot: number, size = 256): string {
+/** Ganzes Kart mit Figur (für die Bühne in Lobby und Hauptmenü), etwas mehr von vorn als die Porträts. */
+const FULL: Frame = { look: [0, 0.6, 0.02], dist: 4.75 };
+const FULL_YAW = THREE.MathUtils.degToRad(26);
+const FULL_PITCH = THREE.MathUtils.degToRad(11);
+
+/**
+ * @param full true = ganzes Kart mit Figur (Bühne), sonst Kopf und Oberkörper
+ */
+export function portraitUrl(character: number, slot: number, size = 256, look: PlayerLook | null = null, full = false): string {
   const c = ((Math.floor(character) % 4) + 4) % 4;
   const s = ((Math.floor(slot) % 4) + 4) % 4;
   const px = Math.max(16, Math.min(1024, Math.round(size) || 256));
-  const key = `${c}:${s}:${px}`;
+  const key = `${c}:${s}:${px}:${lookKey(look)}:${full ? 'f' : 'k'}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   const renderer = shared;
@@ -111,6 +125,7 @@ export function portraitUrl(character: number, slot: number, size = 256): string
   const { scene, camera } = st;
 
   const kart = new KartVisual(c, 2, s);
+  kart.setLook(look);
   const before = renderer.getRenderTarget();
   const alpha = renderer.getClearAlpha();
   renderer.getClearColor(keep);
@@ -121,11 +136,16 @@ export function portraitUrl(character: number, slot: number, size = 256): string
     // das erste Blinzeln kommt frühestens nach zwei Sekunden.
     for (let i = 0; i < 40; i++) kart.update(1 / 60, REST);
 
-    const f = FRAMES[c];
+    // (Mit Hut etwas weiter weg und höher, damit er ganz ins Bild passt.)
+    const base = FRAMES[c];
+    const hat = look !== null && look.hat > 0;
+    const f = full ? FULL : hat ? { look: [base.look[0], base.look[1] + 0.12, base.look[2]] as const, dist: base.dist * 1.14 } : base;
+    const yaw = full ? FULL_YAW : YAW;
+    const pitch = full ? FULL_PITCH : PITCH;
     camera.position.set(
-      f.look[0] + Math.sin(YAW) * Math.cos(PITCH) * f.dist,
-      f.look[1] + Math.sin(PITCH) * f.dist,
-      f.look[2] + Math.cos(YAW) * Math.cos(PITCH) * f.dist,
+      f.look[0] + Math.sin(yaw) * Math.cos(pitch) * f.dist,
+      f.look[1] + Math.sin(pitch) * f.dist,
+      f.look[2] + Math.cos(yaw) * Math.cos(pitch) * f.dist,
     );
     camera.lookAt(f.look[0], f.look[1], f.look[2]);
     camera.aspect = 1;
