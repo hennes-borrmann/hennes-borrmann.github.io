@@ -187,9 +187,10 @@ function disc(b: MeshBuilder, c: V3, ax: number, az: number, r: number, d: numbe
   for (let k = 0; k < n; k++) {
     const a0 = (k / n) * TAU;
     const a1 = ((k + 1) / n) * TAU;
-    b.quad(P(a0, -d / 2), P(a1, -d / 2), P(a1, d / 2), P(a0, d / 2), k % 2 === 0 ? side : shade(side, 0.9));
-    b.tri([c[0] + nx * (d / 2), c[1], c[2] + nz * (d / 2)], P(a0, d / 2), P(a1, d / 2), face);
-    b.tri([c[0] - nx * (d / 2), c[1], c[2] - nz * (d / 2)], P(a1, -d / 2), P(a0, -d / 2), shade(face, 0.85));
+    // (u × v zeigt nach −n: im Winkel steigend gezählt liegt die Vorderseite hinten – also umgekehrt aufzählen)
+    b.quad(P(a0, d / 2), P(a1, d / 2), P(a1, -d / 2), P(a0, -d / 2), k % 2 === 0 ? side : shade(side, 0.9));
+    b.tri([c[0] + nx * (d / 2), c[1], c[2] + nz * (d / 2)], P(a1, d / 2), P(a0, d / 2), face);
+    b.tri([c[0] - nx * (d / 2), c[1], c[2] - nz * (d / 2)], P(a0, -d / 2), P(a1, -d / 2), shade(face, 0.85));
   }
 }
 

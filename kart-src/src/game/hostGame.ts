@@ -914,7 +914,9 @@ export class HostGame implements GameView {
     k.state.x = t.px[seg] + rightX(t, seg) * lat;
     k.state.z = t.pz[seg] + rightZ(t, seg) * lat;
     // up: so viele Meter über der Fahrbahn loslassen (das Kart fällt oder sinkt dann von dort)
-    k.state.y = t.py[seg] + lat * t.bank[seg] + up;
+    // (Auf einem Kippbrett oder Ponton zählt die Fahrbahn, wie sie gerade liegt.)
+    const g = t.boards.length > 0 ? groundNow(t, seg, 0, lat, this.tick - this.goTick) : NO_GROUND;
+    k.state.y = (g === NO_GROUND ? t.py[seg] + lat * t.bank[seg] : g) + up;
     k.state.heading = Math.atan2(t.tx[seg], t.tz[seg]);
     k.state.vx = k.state.vy = k.state.vz = 0;
     k.progress = addProgress(t, k.progress, before, seg);

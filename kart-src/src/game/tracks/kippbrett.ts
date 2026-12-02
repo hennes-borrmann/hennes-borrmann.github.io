@@ -64,7 +64,9 @@ export const BRETT: BoardDef = {
   tilts: [6, -6],
   hold: 6.5,
   move: 3.5,
-  phase: 0,
+  // Das Rennen beginnt mitten in „Süden tief“, alle Kugeln liegen still; die erste Drehung kommt 2,5 s nach dem Start (man
+  // hört sie von der Startgeraden), die dritte, wenn die Spitze im Labyrinth ist.
+  phase: 4,
   holes: [
     // Lochgang (Südgang innen): drei Löcher an der Nordseite, bis an die Bande
     [24, 30.8, 2.6],
@@ -119,7 +121,7 @@ const NORDGANG = [
 const OSTGANG = [[GANG.e, -18, Y], [GANG.e, 6, Y], ...bogen(54, 28, 12, 90, 180, Y, Y)];
 const SUEDGANG = [
   [40, GANG.s, Y],
-  [28, 35, Y],
+  [25, 35, Y],
   [10, 33, Y],
   [-8, 34.5, Y],
   [-24, GANG.s, Y],
@@ -222,7 +224,7 @@ export const KIPPBRETT: TrackDef = {
     // a) Lochsteg: vom Einwurf geradeaus über die Lochgrube zum Ostgang – schmal, ohne Bande.
     {
       from: I.einwurf + 1.6,
-      to: I.ostgang + 0.85,
+      to: I.ostgang + 1.5,
       shortcut: 'risk',
       points: [
         [-64, -9, Y],
@@ -230,20 +232,22 @@ export const KIPPBRETT: TrackDef = {
         [-20, -16, Y],
         [10, -16, Y],
         [38, -16, Y],
-        [54, -11, Y],
+        [51, -14, Y],
+        [58, -7, Y],
+        [60.5, 1, Y],
       ],
       roadHalf: 2.8,
       shoulder: 0.4,
       surface: 'wood',
       open: [[1.85, 4.95, 0]],
-      tilts: [[0, 8, 0]],
+      tilts: [[0, 10, 0]],
     },
     // b) Randsteg: außen am Südrand des Bretts – nach Süden ohne Bande.
     {
-      from: I.suedgang - 0.45,
+      from: I.suedgang - 0.7,
       to: I.suedgang + 4.4,
       points: [
-        [28, 46.4, Y],
+        [25, 46.4, Y],
         [10, 47.4, Y],
         [-8, 46.4, Y],
       ],
