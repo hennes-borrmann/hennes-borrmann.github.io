@@ -20,9 +20,20 @@ export function cleanCupRaces(n: unknown): number {
   return typeof n === 'number' && CUP_SIZES.includes(n) ? n : 0;
 }
 
-export function newCup(races: number): CupState {
+/**
+ * Neues Turnier. Eines seiner Rennen – ausgelost – ist die Spezialrunde (siehe game/mods.ts); verraten wird das erst
+ * bei dessen Auslosung.
+ * @param rnd Zufall 0 ≤ x < 1 (für die Spezialrunde)
+ */
+export function newCup(races: number, rnd: () => number = Math.random): CupState {
   const zero = (): number[] => new Array<number>(SLOTS).fill(0);
-  return { races, done: 0, stars: zero(), wins: zero(), last: zero(), played: [], draw: null };
+  const special = races > 0 ? Math.min(races - 1, Math.floor(rnd() * races)) : -1;
+  return { races, done: 0, stars: zero(), wins: zero(), last: zero(), played: [], draw: null, special, vote: null, mod: 0 };
+}
+
+/** Ist das nächste Rennen des Turniers die Spezialrunde? */
+export function nextIsSpecial(cup: CupState): boolean {
+  return !cupOver(cup) && cup.special === cup.done;
 }
 
 export function cupOver(cup: CupState): boolean {
@@ -50,7 +61,7 @@ export function scoreRace(cup: CupState, track: number, standings: { slot: numbe
     last[s.slot] = got;
     if (s.place === 1) wins[s.slot]++;
   }
-  return { ...cup, done: cup.done + 1, stars, wins, last, played: [...cup.played, track], draw: null };
+  return { ...cup, done: cup.done + 1, stars, wins, last, played: [...cup.played, track], draw: null, vote: null, mod: 0 };
 }
 
 /**
@@ -121,7 +132,7 @@ export function makeDraw(cup: CupState, offered: number, rnd: () => number, id: 
   // Von der Haltestelle aus nach beiden Seiten füllen: so stimmen ihre Nachbarn auf jeden Fall.
   for (let i = STRIP_STOP - 1; i >= 0; i--) strip[i] = other(strip[i + 1], -1);
   for (let i = STRIP_STOP + 1; i < STRIP_LENGTH; i++) strip[i] = other(strip[i - 1], -1);
-  return { id, strip, stop: STRIP_STOP, nudge: (rnd() - 0.5) * 0.56 };
+  return { id, strip, stop: STRIP_STOP, nudge: (rnd() - 0.5) * 0.56, special: nextIsSpecial(cup) };
 }
 
 export interface CupRank {

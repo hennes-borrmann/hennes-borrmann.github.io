@@ -15,39 +15,84 @@
     <p class="boot-text">Lade …</p>
   </main>
 
-  <!-- Startseite -->
+  <!-- Startseite: Fahrerkarte, Spielen, Heft und Garage -->
   <main class="view view-home">
-    <header class="brand">
-      <h1 class="brand-mark">Schräglage</h1>
-      <p class="brand-tag">Kart-Racer für den großen Bildschirm, gelenkt mit dem Handy.</p>
-      <p class="brand-phase">Fünfundzwanzig Strecken · siebzehn Items · vier Figuren zur Wahl</p>
-    </header>
+    <div class="home">
+      <header class="home-top">
+        <h1 class="home-logo">Schräglage</h1>
+        <p class="home-tag">Kart-Racer für den großen Bildschirm, gelenkt mit dem Handy.</p>
+      </header>
 
-    <div class="home-grid">
-      <label class="field field-name">
-        <span class="field-label">Dein Name</span>
-        <input id="in-name" type="text" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="z. B. Hennes">
-      </label>
-
-      <section class="panel">
-        <h2>Lobby erstellen</h2>
-        <p>Du bekommst einen Raumcode. Bis zu drei weitere Bildschirme können damit beitreten.</p>
-        <button id="btn-create" class="btn btn-primary" type="button">Lobby erstellen</button>
+      <section class="home-driver" aria-label="Dein Fahrer">
+        <button id="btn-driver-pic" class="driver-pic" type="button" aria-label="Garage öffnen"><img id="home-face" alt="" decoding="async" draggable="false"></button>
+        <div class="driver-info">
+          <label class="driver-name">
+            <span class="field-label">Dein Name</span>
+            <input id="in-name" type="text" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Name eingeben">
+          </label>
+          <p class="driver-meta"><b id="home-level">Stufe 1</b><span id="home-title"></span></p>
+          <div class="driver-xp" aria-hidden="true"><i><b id="home-xp-fill"></b></i></div>
+          <p id="home-xp-text" class="driver-xp-text"></p>
+        </div>
       </section>
 
-      <section class="panel">
-        <h2>Beitreten</h2>
-        <label class="field">
-          <span class="field-label">Raumcode</span>
-          <input id="in-code" class="code-input" type="text" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="·····">
-        </label>
-        <button id="btn-join" class="btn" type="button">Beitreten</button>
+      <section class="home-play" aria-label="Spielen">
+        <button id="btn-create" class="play-create" type="button">
+          <span class="play-create-label">Lobby erstellen</span>
+          <span class="play-create-sub">Du bekommst einen Raumcode – bis zu drei weitere Bildschirme können beitreten.</span>
+          <svg class="play-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        </button>
+        <div class="play-join">
+          <label class="play-join-field">
+            <span class="field-label">Raumcode</span>
+            <input id="in-code" class="code-input" type="text" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="·····">
+          </label>
+          <button id="btn-join" class="btn" type="button">Beitreten</button>
+        </div>
+        <ol class="home-steps" aria-label="So geht’s">
+          <li><b>Lobby erstellen</b> oder mit dem Raumcode beitreten</li>
+          <li><b>Handy koppeln</b> QR-Code scannen, quer halten, lenken</li>
+          <li><b>Figur, Strecke, Start</b> oder gleich ein Turnier über mehrere Rennen</li>
+        </ol>
       </section>
+
+      <section class="home-side" aria-label="Fortschritt">
+        <button id="btn-heft" class="tile tile-heft" type="button">
+          <span class="tile-eyebrow" id="heft-eyebrow">Das Heft</span>
+          <strong class="tile-title" id="heft-title">Ausgabe 1</strong>
+          <span class="tile-meta" id="heft-meta"></span>
+          <span class="tile-bar" aria-hidden="true"><b id="heft-fill"></b></span>
+          <span class="tile-next" id="heft-next"></span>
+        </button>
+        <button id="btn-garage" class="tile tile-garage" type="button">
+          <span class="tile-eyebrow">Garage</span>
+          <strong class="tile-title">Hüte, Wimpel, Aufkleber</strong>
+          <span class="tile-meta" id="garage-meta"></span>
+          <span class="tile-badge" id="garage-new" hidden></span>
+        </button>
+      </section>
+
+      <footer class="home-foot">
+        <p id="home-msg" class="home-msg" role="status"></p>
+        <p id="home-played" class="home-played" hidden></p>
+        <p id="home-version" class="home-version"></p>
+      </footer>
     </div>
 
-    <p id="home-played" class="home-played" hidden></p>
-    <p id="home-msg" class="home-msg" role="status"></p>
-    <p id="home-version" class="home-version"></p>
+    <!-- Heft und Garage: Leiste von rechts -->
+    <div id="sheet" class="sheet" hidden>
+      <div class="sheet-scrim" data-close="true"></div>
+      <section class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <header class="sheet-head">
+          <div>
+            <p id="sheet-eyebrow" class="eyebrow"></p>
+            <h2 id="sheet-title"></h2>
+          </div>
+          <button id="btn-sheet-close" class="sheet-close" type="button" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </header>
+        <div id="sheet-body" class="sheet-body"></div>
+      </section>
+    </div>
   </main>
 
   <!-- Lobby: drei Schritte nacheinander – Figur, Strecke, Start -->
@@ -232,6 +277,7 @@
         <strong id="rh-lap">1/3</strong>
         <span id="rh-time" class="rh-time">0:00.0</span>
       </div>
+      <div id="rh-mod" class="rh-mod" hidden aria-live="polite"><i id="rh-mod-icon" class="rh-mod-icon"></i><span class="rh-mod-text"><strong id="rh-mod-name"></strong><em id="rh-mod-note"></em></span></div>
       <div id="rh-auto" class="rh-auto" hidden aria-live="polite"><span class="rh-auto-label" id="rh-auto-label">Autopilot</span><strong id="rh-auto-time">10,0</strong><i class="rh-auto-bar"><b id="rh-auto-fill"></b></i></div>
       <ol id="rh-order" class="rh-order"></ol>
       <div id="rh-place-box" class="rh-place"><strong id="rh-place">1</strong><span id="rh-of">von 4</span></div>
@@ -258,6 +304,7 @@
           </div>
           <ol id="results-cup-list" class="results-cup-list"></ol>
         </div>
+        <div id="results-xp" class="results-xp" hidden></div>
         <div id="results-rate" class="results-rate" hidden>
           <p class="rate-q" id="rate-q">Wie fandest du die Strecke?</p>
           <div class="rate-btns" role="group" aria-labelledby="rate-q">
@@ -303,6 +350,19 @@
       <div class="draw-mark" aria-hidden="true"></div>
     </div>
     <p id="draw-twist" class="draw-twist"></p>
+  </section>
+
+  <!-- Spezialrunde: Abstimmung über die Modifikation -->
+  <section id="vote" class="vote" hidden>
+    <div class="vote-head">
+      <p id="vote-eyebrow" class="eyebrow">Spezialrunde</p>
+      <h2 id="vote-title">Was gilt diese Runde?</h2>
+    </div>
+    <div id="vote-cards" class="vote-cards" role="radiogroup" aria-labelledby="vote-title"></div>
+    <div class="vote-foot">
+      <div class="vote-timer" aria-hidden="true"><b id="vote-fill"></b></div>
+      <p id="vote-hint" class="vote-hint"></p>
+    </div>
   </section>
 
   <div id="banner" class="banner" role="status" hidden></div>

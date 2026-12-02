@@ -24,6 +24,8 @@
 import * as THREE from 'three';
 import { DRILL_FORE, DRILL_SIDE, HOOK_LATCH, HOOK_SWING_TICKS, HOOK_TUG_TICKS } from '../game/sim';
 import { INK, outlineMaterial, rgb, toonMaterial, withOutline, withSkinnedOutline } from './toon';
+import { buildFlag, buildHat, disposeFlag, drawPlate, waveFlag, type Flag } from './cosmetics3d';
+import type { PlayerLook } from '../net/protocol';
 
 export interface KartPose {
   /** Vorwärtstempo in m/s (negativ = rückwärts); 26 = Höchsttempo, bis 34 mit Schub. */
@@ -1566,6 +1568,23 @@ function drawEye(g: CanvasRenderingContext2D, x0: number, y0: number, st: EyeSty
 }
 
 /** Zeichnet alle Augenzustände einer Figur und die Startnummer ihres Platzes in ein Bild. */
+/**
+ * Freigefahrene Teile: wo der Hut auf dem Kopf sitzt (Raum des Kopfknochens: Höhe, vor/zurück, Größe) und wo der Wimpel am
+ * Heck steht (Raum der Karosserie) – je Figur.
+ */
+const HAT_AT: [number, number, number][] = [
+  [0.6, 0.06, 1.0], // Kolben-Kalle
+  [0.55, 0.05, 0.88], // Vera Vergaser (zwischen den langen Ohren)
+  [0.52, 0.05, 1.05], // Bremsen-Bert
+  [0.54, 0.03, 0.92], // Zünd-Zoe
+];
+const FLAG_AT: V3[] = [
+  [-0.34, 0.4, -0.92],
+  [-0.32, 0.38, -0.72],
+  [-0.4, 0.4, -0.86],
+  [-0.32, 0.36, -0.5],
+];
+
 function makeAtlas(character: number, slot: number): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
@@ -4524,6 +4543,14 @@ export class KartVisual {
    */
   firstPerson = false;
   private fpWas = false;
+  /** Spezialrunde „Wackelköpfe“: riesiger, wackelnder Kopf. */
+  bobble = false;
+  private bobbleWas = false;
+  /** Freigefahrene Teile (setLook). */
+  private hat: THREE.Group | null = null;
+  private flag: Flag | null = null;
+  private lookKey = '';
+  private fSpeed = 0;
   private fpSteerK = 0;
 
   /** Figur und Kartform (0..3, siehe DRIVER_NAMES). */
@@ -4952,7 +4979,63 @@ export class KartVisual {
     this.rebuild();
   }
 
+  /**
+   * Freigefahrene Teile anlegen (Hut, Wimpel, Motiv auf dem Startnummernschild). Netze und Materialien teilen sich die
+   * Karts (cosmetics3d.ts); nur das Tuch des Wimpels gehört diesem Kart.
+   */
+  setLook(look: PlayerLook | null): void {
+    const l = look ?? { hat: 0, flag: 0, decal: 0, title: 0, level: 1 };
+    const key = `${l.hat}:${l.flag}:${l.decal}:${l.decal === 2 ? l.level : 0}`;
+    if (key === this.lookKey) return;
+    this.lookKey = key;
+    if (this.hat) {
+      this.hat.removeFromParent();
+      this.hat = null;
+    }
+    if (this.flag) {
+      this.flag.group.removeFromParent();
+      disposeFlag(this.flag);
+      this.flag = null;
+    }
+    const at = HAT_AT[this.character];
+    const hat = l.hat > 0 ? buildHat(l.hat, this.paint.base) : null;
+    if (hat) {
+      hat.position.set(0, at[0], at[1]);
+      hat.scale.setScalar(at[2]);
+      this.bones[B.head].add(hat);
+      this.hat = hat;
+    }
+    const flag = l.flag > 0 ? buildFlag(l.flag) : null;
+    if (flag) {
+      const f = FLAG_AT[this.character];
+      flag.group.position.set(f[0], f[1], f[2]);
+      this.bones[B.chassis].add(flag.group);
+      this.flag = flag;
+    }
+    // Motiv auf dem Startnummernschild (Zelle 8 des Aufkleber-Bilds); „Startnummer“ zeigt die Fahrerstufe.
+    const canvas = this.atlas?.image as HTMLCanvasElement | undefined;
+    const g = canvas?.getContext?.('2d');
+    if (g && this.atlas) {
+      const digit = l.decal === 2 ? String(Math.min(99, l.level)) : String(this.slot + 1);
+      drawPlate(g, CELL / 2, CELL * 2.5, CELL, l.decal, digit, `#${this.paint.base.toString(16).padStart(6, '0')}`);
+      this.atlas.needsUpdate = true;
+    }
+  }
+
+  /** Hut und Wimpel bewegen (Propeller, Heiligenschein, flatterndes Tuch); unter Helm und Tauchmaske kein Hut. */
+  private moveLook(): void {
+    if (this.hat) {
+      this.hat.visible = !this.fSpace && !this.fDive;
+      const prop = this.hat.getObjectByName('propeller');
+      if (prop) prop.rotation.y = (prop.rotation.y + this.fDt * (6 + this.fSpeed * 30)) % (Math.PI * 2);
+      const halo = this.hat.getObjectByName('halo');
+      if (halo) halo.position.y = 0.2 + Math.sin(this.time * 2.4) * 0.025;
+    }
+    if (this.flag) waveFlag(this.flag, this.time, this.fSpeed);
+  }
+
   dispose(): void {
+    if (this.flag) disposeFlag(this.flag);
     for (const g of this.geos) g.dispose();
     this.geos.length = 0;
     this.toon.dispose();
@@ -5415,6 +5498,8 @@ export class KartVisual {
     this.moveGlue();
     this.extra.visible = this.gunOut > 0.0005 || this.bones[B.glueHead].scale.x > 0;
     this.pickEyes(pose);
+    this.fSpeed = v;
+    this.moveLook();
     this.placeAnchors();
     if (this.firstPerson || this.fpWas) {
       // (Auf fast null, nicht null: so bleiben die Matrizen umkehrbar.)
@@ -5423,6 +5508,18 @@ export class KartVisual {
       this.bones[B.handL].scale.setScalar(s);
       this.bones[B.handR].scale.setScalar(s);
       this.fpWas = this.firstPerson;
+    }
+    // Wackelköpfe (Spezialrunde): Der Kopf ist riesig und schlackert – mit dem Tempo und bei jedem Stoß mehr.
+    if ((this.bobble || this.bobbleWas) && !this.firstPerson) {
+      const head = this.bones[B.head];
+      if (this.bobble) {
+        const t = this.time;
+        const amp = 0.14 + 0.14 * v1 + 0.3 * Math.abs(this.sq);
+        head.scale.setScalar(2.15);
+        head.rotation.z += Math.sin(t * 7.3 + this.slot * 1.7) * amp;
+        head.rotation.x += Math.sin(t * 5.1 + this.slot) * amp * 0.6;
+      } else head.scale.setScalar(1);
+      this.bobbleWas = this.bobble;
     }
   }
 

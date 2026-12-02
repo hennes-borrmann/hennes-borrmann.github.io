@@ -26,6 +26,30 @@ import { AI_MEDIUM, botCmd, botSpeed, newBrain, rubberBand, type BotBrain, type 
 import { plannerHelper } from './plannerHelper';
 import { AutoPilot, autoPath, obstacles } from './planner';
 import { SIZE_MASS, sizeClass, sizeScale } from './mechanics';
+import {
+  BOMB_FUSE,
+  BOMB_PASS_LOCK,
+  BOMB_REST,
+  CHAIN_DELAY,
+  CHAIN_LOCK,
+  CHAIN_RANGE,
+  GIANT_POP,
+  GIANT_PUSH,
+  LEAK_EVERY,
+  MOD_BOMB,
+  MOD_CHAIN,
+  MOD_GIANTS,
+  MOD_LEAK,
+  MOD_NONE,
+  MOD_ROBIN,
+  MOD_ROCKETS,
+  MOD_SURPRISE,
+  MOD_SWAP,
+  SURPRISE_DUD,
+  SWAP_EVERY,
+  cleanMod,
+  robinFactor,
+} from './mods';
 import { EntityInterp, lerpState } from './interp';
 import {
   BOX_RADIUS,
@@ -266,6 +290,10 @@ interface HostKart {
   finished: boolean;
   finishTicks: number;
   bumpCooldown: number;
+  /** Spin im vorigen Tick (Kettenreaktion: neu getroffen?). */
+  lastSpin: number;
+  /** Kettenreaktion: so lange springt kein Treffer mehr auf dieses Kart über. */
+  chainLock: number;
 }
 
 /** Alles, was außer Karts auf der Strecke unterwegs ist. */
@@ -296,6 +324,8 @@ export interface HostGameOptions {
   laps?: number;
   /** Stärke der KI-Gegner (AI_EASY, AI_MEDIUM, AI_HARD). */
   aiLevel?: number;
+  /** Modifikation der Spezialrunde (game/mods.ts), 0 = keine. */
+  mod?: number;
 }
 
 export class HostGame implements GameView {
@@ -305,12 +335,25 @@ export class HostGame implements GameView {
   goTick = 0;
   readonly laps: number;
   readonly aiLevel: number;
+  /** Modifikation der Spezialrunde (0 = keine). */
+  readonly mod: number;
+  /** Heiße Kartoffel: Träger der Bombe (−1 = keiner), Restzeit der Zündschnur, Sperre gegen Zurückgeben, Pause nach dem Knall. */
+  bombHolder = -1;
+  bombFuse = 0;
+  private bombLock = 0;
+  private bombRest = 0;
+  private bombRound = 0;
+  /** Bäumchen wechsel dich: die zuletzt getauschten Plätze (a | b << 4, 0xff = noch keiner) und ein Zähler je Tausch. */
+  swapPair = 0xff;
+  swapCount = 0;
+  /** Kettenreaktion: ausstehende Treffer (Platz, Tick). */
+  private chainQueue: { slot: number; at: number }[] = [];
   /** Rückmeldung an einen menschlichen Spieler (Vibration usw.). */
   onFx: ((slot: number, kind: FxKind) => void) | null = null;
 
   private readonly karts = new Map<number, HostKart>();
   private readonly scratch = newState();
-  private readonly env: StepEnv = { canDrive: false, speedFactor: 1, time: 0 };
+  private readonly env: StepEnv = { canDrive: false, speedFactor: 1, time: 0, mod: MOD_NONE };
   private readonly boxTimers: Uint16Array;
   private thingList: Thing[] = [];
   /** Gewählte Figur je Platz; fehlt ein Eintrag (KI), gilt die Standardfigur des Platzes. */
@@ -330,6 +373,8 @@ export class HostGame implements GameView {
   ) {
     this.laps = options.laps ?? TRACK.laps;
     this.aiLevel = options.aiLevel ?? AI_MEDIUM;
+    this.mod = cleanMod(options.mod ?? MOD_NONE);
+    this.env.mod = this.mod;
     this.boxTimers = new Uint16Array(TRACK.boxes.length);
   }
 
@@ -389,6 +434,14 @@ export class HostGame implements GameView {
     this.resultsAtTick = -1;
     this.thingList = [];
     this.boxTimers.fill(0);
+    this.bombHolder = -1;
+    this.bombFuse = 0;
+    this.bombLock = 0;
+    this.bombRest = 0;
+    this.bombRound = 0;
+    this.swapPair = 0xff;
+    this.swapCount = 0;
+    this.chainQueue = [];
     for (const k of this.karts.values()) {
       copyState(k.state, gridState(this.gridIndex(k.slot), this.charOf(k.slot, k.bot)));
       copyState(k.prev, k.state);
@@ -399,6 +452,8 @@ export class HostGame implements GameView {
       k.queue = [];
       k.starved = 0;
       k.bumpCooldown = 0;
+      k.lastSpin = 0;
+      k.chainLock = 0;
       k.interp.reset();
       if (k.brain) k.brain = newBrain(k.slot, this.aiLevel);
     }
@@ -463,7 +518,9 @@ export class HostGame implements GameView {
       if (k.bumpCooldown > 0) k.bumpCooldown--;
       const canDrive = running && !k.finished;
       this.env.canDrive = canDrive;
-      this.env.speedFactor = 1;
+      // (Robin Hood: Wer hinten liegt, fährt schneller – für Menschen und KI gleich.)
+      const robin = this.mod === MOD_ROBIN ? robinFactor(k.place, this.karts.size) : 1;
+      this.env.speedFactor = robin;
       this.env.time = raceTime;
 
       if (k.local) {
@@ -487,7 +544,7 @@ export class HostGame implements GameView {
         // (Der Bohrer prallt am Führenden ab, solange der einen Stoßfänger hat oder gold ist.)
         const lead = this.drillTarget(k.slot);
         this.botCtx.leaderSafe = !!lead && (lead.state.guard > 0 || lead.state.gold > 0);
-        this.env.speedFactor = k.brain.skill * band * (this.botCtx.smoke ? 0.85 : 1);
+        this.env.speedFactor = k.brain.skill * band * (this.botCtx.smoke ? 0.85 : 1) * robin;
         copyState(k.prev, k.state);
         const cmd = botCmd(k.state, k.brain, others, canDrive, this.botCtx);
         this.env.canDrive = canDrive;
@@ -495,7 +552,7 @@ export class HostGame implements GameView {
         // Mit Autopilot lenkt auch die KI wie der Autopilot – ihr Tempo bleibt, wie es ist (Stärke und Gummiband gelten
         // weiter: der Autopilot macht nicht schneller). Für einen getrennten Mitspieler gilt das Tempo eines Menschen.
         if (k.state.auto > 0) {
-          if (!k.bot) this.env.speedFactor = 1;
+          if (!k.bot) this.env.speedFactor = robin;
           this.advance(k, this.autoInput(k, NEUTRAL, canDrive, raceTime, AUTO_BUDGET_BOT_MS));
         } else this.advance(k, cmd);
         if (!k.bot) {
@@ -541,8 +598,152 @@ export class HostGame implements GameView {
     this.aimRockets();
     this.aimHooks();
     this.collideKarts();
+    if (this.mod !== MOD_NONE && running) this.stepMod(raceTime);
+    for (const k of this.karts.values()) k.lastSpin = k.state.spin;
     this.rank();
     this.checkRaceEnd();
+  }
+
+  // --- Spezialrunde: was nur der Host entscheidet ------------------------------------------------------------------
+
+  private stepMod(raceTime: number): void {
+    if (this.mod === MOD_LEAK) this.stepLeak(raceTime);
+    else if (this.mod === MOD_SWAP && raceTime > 0 && raceTime % SWAP_EVERY === 0) this.swapPlaces();
+    else if (this.mod === MOD_BOMB) this.stepBomb(raceTime);
+    else if (this.mod === MOD_CHAIN) this.stepChain();
+  }
+
+  /** Kart darf versetzt, getroffen oder beworfen werden (fährt, ist nicht gerade in der Luft verwandelt usw.). */
+  private plain(k: HostKart): boolean {
+    const s = k.state;
+    return !k.finished && s.respawn === 0 && s.rocket === 0 && s.tow === 0 && s.hook === 0 && s.robot === 0;
+  }
+
+  /** Ein Kart einen Satz nach oben machen lassen (Knall, Rempler unter Riesen). */
+  private pop(k: HostKart, vy: number): void {
+    const s = k.state;
+    if (s.respawn > 0 || s.rocket > 0) return;
+    s.vy = Math.max(s.vy, vy);
+    s.y += 0.3;
+  }
+
+  /** Leck im Tank: Jedes Kart verliert im Takt (je Platz versetzt) einen Ölfleck. */
+  private stepLeak(raceTime: number): void {
+    for (const k of this.karts.values()) {
+      if (!this.plain(k) || (raceTime + k.slot * 67) % LEAK_EVERY !== 0) continue;
+      this.spawnDrop(k, THING_OIL);
+    }
+  }
+
+  /** Bäumchen wechsel dich: zwei zufällige Fahrer tauschen Ort, Tempo, Richtung und Rennfortschritt. */
+  private swapPlaces(): void {
+    const pool = [...this.karts.values()].filter((k) => this.plain(k));
+    if (pool.length < 2) return;
+    const i = Math.min(pool.length - 1, Math.floor(this.random() * pool.length));
+    let j = Math.min(pool.length - 2, Math.floor(this.random() * (pool.length - 1)));
+    if (j >= i) j++;
+    const a = pool[i];
+    const b = pool[j];
+    const keys = ['x', 'y', 'z', 'heading', 'vx', 'vy', 'vz', 'seg'] as const;
+    for (const key of keys) {
+      const v = a.state[key];
+      a.state[key] = b.state[key];
+      b.state[key] = v;
+    }
+    for (const k of [a, b]) {
+      k.state.driftDir = 0;
+      k.state.driftCharge = 0;
+      k.state.shield = Math.max(k.state.shield, 30);
+      copyState(k.prev, k.state);
+      k.interp.reset();
+      this.fx(k, 'bump');
+    }
+    [a.progress, b.progress] = [b.progress, a.progress];
+    [a.lap, b.lap] = [b.lap, a.lap];
+    this.swapPair = (a.slot & 15) | ((b.slot & 15) << 4);
+    this.swapCount = (this.swapCount + 1) & 0xff;
+  }
+
+  /** Heiße Kartoffel: Zündschnur, Weitergeben per Berührung, Knall. */
+  private stepBomb(raceTime: number): void {
+    if (this.bombLock > 0) this.bombLock--;
+    let holder = this.bombHolder >= 0 ? this.karts.get(this.bombHolder) : undefined;
+    if (!holder) {
+      this.bombHolder = -1;
+      if (this.bombRest > 0) {
+        this.bombRest--;
+        return;
+      }
+      if (raceTime < 150) return;
+      const pool = [...this.karts.values()].filter((k) => !k.finished);
+      if (pool.length === 0) return;
+      // Die erste Bombe bekommt der Führende, danach entscheidet das Los.
+      holder = this.bombRound === 0 ? pool.reduce((a, b) => (b.place < a.place ? b : a)) : pool[Math.min(pool.length - 1, Math.floor(this.random() * pool.length))];
+      this.bombHolder = holder.slot;
+      // Jede weitere Bombe brennt etwas kürzer.
+      this.bombFuse = Math.max(600, BOMB_FUSE - this.bombRound * 120);
+      this.bombRound++;
+      this.bombLock = BOMB_PASS_LOCK;
+      this.fx(holder, 'item');
+      return;
+    }
+    // Wer im Ziel ist, gibt sie ab: an den, der ihm am nächsten fährt.
+    if (holder.finished) {
+      const next = [...this.karts.values()].filter((k) => !k.finished).sort((a, b) => Math.abs(a.progress - holder!.progress) - Math.abs(b.progress - holder!.progress))[0];
+      this.bombHolder = next ? next.slot : -1;
+      this.bombLock = BOMB_PASS_LOCK;
+      return;
+    }
+    if (--this.bombFuse <= 0) {
+      const r = hitKart(holder.state);
+      if (r === HIT_BLOCKED) this.fx(holder, 'block');
+      else {
+        this.fx(holder, 'hit');
+        holder.state.spin = Math.max(holder.state.spin, 110);
+      }
+      this.pop(holder, 11);
+      this.bombHolder = -1;
+      this.bombRest = BOMB_REST;
+      return;
+    }
+    if (this.bombLock > 0) return;
+    const h = holder.state;
+    for (const o of this.karts.values()) {
+      if (o === holder || o.finished || o.state.respawn > 0 || o.state.rocket > 0) continue;
+      if (Math.abs(o.state.y - h.y) > 2.2) continue;
+      const reach = KART_RADIUS * (sizeScale(h.size) + sizeScale(o.state.size)) + 0.35;
+      if (Math.hypot(o.state.x - h.x, o.state.z - h.z) > reach) continue;
+      this.bombHolder = o.slot;
+      this.bombLock = BOMB_PASS_LOCK;
+      this.fx(o, 'item');
+      this.fx(holder, 'bump');
+      return;
+    }
+  }
+
+  /** Kettenreaktion: Wer gerade neu ins Schleudern kommt, reißt alle in CHAIN_RANGE Metern mit – einen Augenblick später. */
+  private stepChain(): void {
+    for (const k of this.karts.values()) if (k.chainLock > 0) k.chainLock--;
+    for (const k of this.karts.values()) {
+      if (k.state.spin === 0 || k.lastSpin > 0) continue;
+      k.chainLock = Math.max(k.chainLock, CHAIN_LOCK);
+      for (const o of this.karts.values()) {
+        if (o === k || !this.plain(o) || o.chainLock > 0 || o.state.spin > 0) continue;
+        if (Math.abs(o.state.y - k.state.y) > 3) continue;
+        if (Math.hypot(o.state.x - k.state.x, o.state.z - k.state.z) > CHAIN_RANGE) continue;
+        o.chainLock = CHAIN_LOCK;
+        this.chainQueue.push({ slot: o.slot, at: this.tick + CHAIN_DELAY });
+      }
+    }
+    for (let i = this.chainQueue.length - 1; i >= 0; i--) {
+      const q = this.chainQueue[i];
+      if (this.tick < q.at) continue;
+      this.chainQueue.splice(i, 1);
+      const o = this.karts.get(q.slot);
+      if (!o || !this.plain(o) || o.state.spin > 0) continue;
+      this.applyHit(o);
+      this.pop(o, 5);
+    }
   }
 
   snapshot(): ArrayBuffer {
@@ -568,6 +769,7 @@ export class HostGame implements GameView {
       laps: this.laps,
       boxes: this.boxMask(),
       track: TRACK.index,
+      ...this.modWire(),
       karts,
       things: this.thingList,
     });
@@ -599,7 +801,15 @@ export class HostGame implements GameView {
       boxes: this.boxMask(),
       hostTick: this.tick + frac,
       time: this.tick - this.goTick + frac,
+      ...this.modWire(),
     };
+  }
+
+  /** Modifikation und ihr Zustand, so wie er übers Netz geht (siehe protocol.ts, Kopf des Snapshots). */
+  private modWire(): { mod: number; modA: number; modB: number } {
+    if (this.mod === MOD_BOMB) return { mod: this.mod, modA: this.bombHolder < 0 ? 0xff : this.bombHolder, modB: Math.min(255, Math.ceil(this.bombFuse / 15)) };
+    if (this.mod === MOD_SWAP) return { mod: this.mod, modA: this.swapPair, modB: this.swapCount };
+    return { mod: this.mod, modA: 0, modB: 0 };
   }
 
   standings(): Standing[] {
@@ -744,6 +954,8 @@ export class HostGame implements GameView {
       finished: false,
       finishTicks: 0,
       bumpCooldown: 0,
+      lastSpin: 0,
+      chainLock: 0,
     };
   }
 
@@ -810,6 +1022,8 @@ export class HostGame implements GameView {
 
   /** Wer vorn liegt, bekommt eher Abwehr; wer hinten liegt, eher Schub und Angriff. */
   private pickItem(place: number, count: number, behind = 0): number {
+    // Raketenhagel: aus jeder Kiste kommt eine Rakete.
+    if (this.mod === MOD_ROCKETS) return ITEM_ROCKET;
     let table: number[];
     // Reihenfolge: Zisch, Rollreifen, Ölfleck, Brummkreisel, Stoßfänger, Kurzschluss, Nebelkerze, Kugel, Abschleppdrache, Rakete, Gleiter, Get Gold, Bohrer, Kleber, Enterhaken (+ Autopilot)
     // (Den Gleiter bekommt jeder; vorn etwas seltener. Get Gold auch – vorn selten, hinten etwa jede zehnte Kiste.
@@ -871,6 +1085,11 @@ export class HostGame implements GameView {
       }
     }
     table.push(superW);
+    // In der Spezialrunde gibt es keinen Autopiloten: Er plant mit der gewöhnlichen Physik und käme mit der veränderten nicht zurecht.
+    if (this.mod !== MOD_NONE) {
+      table[table.length - 1] = 0;
+      table[table.length - 2] = 0;
+    }
     // Die Rakete gibt es nur auf dem letzten Platz, und selten (etwa jede elfte Kiste) – unabhängig vom Drachen, der dort auch drin bleibt.
     const items = [ITEM_BOOST, ITEM_TIRE, ITEM_OIL, ITEM_TOP, ITEM_GUARD, ITEM_EMP, ITEM_SMOKE, ITEM_ROBOT, ITEM_KITE, ITEM_ROCKET, ITEM_WING, ITEM_GOLD, ITEM_DRILL, ITEM_GLUE, ITEM_HOOK, ITEM_AUTO, ITEM_SUPER];
     let total = 0;
@@ -881,6 +1100,20 @@ export class HostGame implements GameView {
       if (r < 0) return items[i];
     }
     return ITEM_BOOST;
+  }
+
+  /** Überraschungsei: Die Kiste knallt (Treffer mit Satz in die Luft) – oder gibt ein starkes Item. */
+  private surprise(k: HostKart): void {
+    const s = k.state;
+    if (this.random() < SURPRISE_DUD) {
+      this.applyHit(k);
+      this.pop(k, 8);
+      return;
+    }
+    const pool = k.place === 1 ? [ITEM_GOLD, ITEM_KITE, ITEM_WING] : [ITEM_GOLD, ITEM_ROCKET, ITEM_KITE, ITEM_HOOK, ITEM_DRILL];
+    s.nextItem = pool[Math.min(pool.length - 1, Math.floor(this.random() * pool.length))];
+    s.roulette = ROULETTE_TICKS;
+    this.fx(k, 'pickup');
   }
 
   /** Rückstand auf das Kart davor in Metern (0 für den Führenden). */
@@ -896,7 +1129,7 @@ export class HostGame implements GameView {
     // Zu viele derselben Art: das älteste verschwindet.
     let same = 0;
     for (const t of this.thingList) if (t.kind === kind) same++;
-    if (same >= MAX_PER_KIND) {
+    if (same >= (this.mod === MOD_LEAK && kind === THING_OIL ? MAX_PER_KIND * 2 : MAX_PER_KIND)) {
       const i = this.thingList.findIndex((t) => t.kind === kind);
       this.thingList.splice(i, 1);
     }
@@ -1459,7 +1692,11 @@ export class HostGame implements GameView {
           if (Math.hypot(s.x - b.x, s.z - b.z) < BOX_RADIUS) {
             this.boxTimers[i] = BOX_RESPAWN_TICKS;
             // (Test-Name: immer der Super-Autopilot – siehe TESTER_HASH.)
-            s.nextItem = isTester(this.nameOf(k.slot)) ? ITEM_SUPER : this.pickItem(k.place, count, this.gapAhead(k));
+            if (this.mod === MOD_SURPRISE) {
+              this.surprise(k);
+              break;
+            }
+            s.nextItem = isTester(this.nameOf(k.slot)) && this.mod === MOD_NONE ? ITEM_SUPER : this.pickItem(k.place, count, this.gapAhead(k));
             s.roulette = ROULETTE_TICKS;
             this.fx(k, 'pickup');
             break;
@@ -1714,7 +1951,13 @@ export class HostGame implements GameView {
             if (r === HIT_BLOCKED) this.fx(small, 'block');
             else if (r !== HIT_NONE) this.fx(small, 'hit');
           }
-          const impulse = (-(1 + 0.45) * rel) / (1 / ma + 1 / mb);
+          // Dickschiffe: Ein Rempler wirft weit – und ab etwas Schwung auch in die Luft.
+          const giants = this.mod === MOD_GIANTS;
+          const impulse = ((-(1 + 0.45) * rel) / (1 / ma + 1 / mb)) * (giants ? GIANT_PUSH : 1);
+          if (giants && rel < -3) {
+            this.pop(a, GIANT_POP * Math.min(1, -rel / 10));
+            this.pop(b, GIANT_POP * Math.min(1, -rel / 10));
+          }
           a.state.vx -= (impulse / ma) * nx;
           a.state.vz -= (impulse / ma) * nz;
           b.state.vx += (impulse / mb) * nx;

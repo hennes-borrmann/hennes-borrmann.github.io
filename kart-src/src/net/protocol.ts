@@ -6,7 +6,7 @@
 import { type Cmd, type KartState } from '../game/sim';
 
 /** Wird bei jeder inkompatiblen Änderung erhöht; steckt auch in den Peer-Kennungen. */
-export const PROTOCOL_VERSION = 32;
+export const PROTOCOL_VERSION = 33;
 const ID_PREFIX = `hbkart${PROTOCOL_VERSION}`;
 
 export const roomPeerId = (code: string): string => `${ID_PREFIX}-r-${code}`;
@@ -77,6 +77,21 @@ export interface LobbyPlayer {
   ping: number;
   /** Gewählte Figur (0..3). */
   character: number;
+  /** Was der Spieler sich freigefahren und angelegt hat (Hut, Wimpel, Aufkleber, Titel, Stufe). */
+  look: PlayerLook;
+}
+
+/**
+ * Aussehen eines Fahrers aus dem Fortschritt (progress/cosmetics.ts): nur fürs Auge, ändert nichts am Fahren.
+ * Je Feld die Nummer des Teils, 0 = keins.
+ */
+export interface PlayerLook {
+  hat: number;
+  flag: number;
+  decal: number;
+  title: number;
+  /** Fahrerstufe (steht neben dem Namen). */
+  level: number;
 }
 
 /**
@@ -93,6 +108,27 @@ export interface CupDraw {
   stop: number;
   /** Wo auf der Karte die Markierung zum Stehen kommt (−0,3 … 0,3 Kartenbreiten neben der Mitte). */
   nudge: number;
+  /** Spezialrunde: Die Karten haben goldene, leuchtende Ränder, und vor dem Rennen wird über eine Modifikation abgestimmt. */
+  special: boolean;
+}
+
+/**
+ * Abstimmung vor der Spezialrunde: Fünf Modifikationen stehen zur Wahl, jeder Mensch stimmt an seinem Bildschirm ab.
+ * Der Host zählt; steht das Ergebnis fest, zeigen alle Bildschirme kurz die gewählte Karte, dann beginnt das Rennen.
+ */
+export interface CupVote {
+  /** Zählt je Abstimmung hoch – daran erkennt ein Bildschirm eine neue. */
+  id: number;
+  /** Strecke der Spezialrunde. */
+  track: number;
+  /** Die Modifikationen zur Wahl (Nummern aus game/mods.ts). */
+  options: number[];
+  /** Je Platz die gewählte Karte (Index in options), −1 = noch keine Stimme. */
+  votes: number[];
+  /** So viele Millisekunden bleiben noch (Stand beim Senden). */
+  left: number;
+  /** Gewählte Karte (Index in options), −1 = Abstimmung läuft noch. */
+  pick: number;
 }
 
 /** Turnier: mehrere Rennen auf ausgelosten Strecken; je Rennen Sterne nach Platz, am Ende gewinnt die Summe. */
@@ -111,6 +147,12 @@ export interface CupState {
   played: number[];
   /** Laufende Auslosung, sonst null. */
   draw: CupDraw | null;
+  /** Das wievielte Rennen (ab 0 gezählt) ist die Spezialrunde? −1 = keins (ältere Turniere). */
+  special: number;
+  /** Laufende Abstimmung über die Modifikation der Spezialrunde, sonst null. */
+  vote: CupVote | null;
+  /** Modifikation des laufenden Rennens (game/mods.ts), 0 = keine. */
+  mod: number;
 }
 
 export interface LobbyState {
@@ -135,8 +177,11 @@ export type RejectReason = 'full' | 'running' | 'version';
 
 export type ScreenToHost =
   /** char = gewünschte Figur; fehlt sie, bekommt der Platz seine Standardfigur. */
-  | { t: 'hello'; v: number; token: string; name: string; build?: string; char?: number }
+  | { t: 'hello'; v: number; token: string; name: string; build?: string; char?: number; look?: PlayerLook }
   | { t: 'ready'; v: boolean }
+  /** Stimme in der Abstimmung id: Karte v (Index in options). */
+  | { t: 'vote'; id: number; v: number }
+  | { t: 'look'; v: PlayerLook }
   | { t: 'char'; v: number }
   | { t: 'name'; v: string }
   | { t: 'status'; controller: boolean; ctrlRtt: number }
@@ -246,7 +291,9 @@ export function decodeCmds(view: DataView): { newestSeq: number; cmds: Cmd[]; ti
 // verloren, ist nichts kaputt – der nächste bringt wieder alles mit.
 //
 // Kopf:  [u8 typ][u32 host-tick][u8 rennen-nr][u8 phase][u32 start-tick][u8 runden]
-//        [u32 kisten-bitfeld][u8 strecke][u8 anzahl karts][u8 anzahl dinge]
+//        [u32 kisten-bitfeld][u8 strecke][u8 anzahl karts][u8 anzahl dinge][u8 modifikation][u8 mod-a][u8 mod-b]
+//   modifikation = Spezialrunde (game/mods.ts), mod-a/mod-b = was nur der Host von ihr weiß (Bombe: Träger und
+//                  Zündschnur, Platztausch: wer mit wem getauscht hat)
 // Kart:  [u8 slot (Bit 7 = KI)][u32 ptick][u32 ack][Zustand 79 Byte]
 //        [u8 runde][u8 platz][u8 im ziel][u32 zielzeit in ticks]
 //   ptick = wie viele Simulationsschritte dieses Kart insgesamt gemacht hat
@@ -268,7 +315,7 @@ export const THING_SMOKE = 4;
 export const THING_DRILL = 5;
 
 const STATE_SIZE = 84;
-const SNAP_HEADER = 19;
+const SNAP_HEADER = 22;
 const SNAP_KART_SIZE = 9 + STATE_SIZE + 7;
 const SNAP_THING_SIZE = 29;
 
@@ -318,6 +365,10 @@ export interface Snapshot {
   boxes: number;
   /** Index der Strecke, auf der dieses Rennen läuft. */
   track: number;
+  /** Modifikation der Spezialrunde (0 = keine) und ihr Zustand, soweit nur der Host ihn kennt. */
+  mod?: number;
+  modA?: number;
+  modB?: number;
   karts: SnapshotKart[];
   things: SnapshotThing[];
 }
@@ -434,6 +485,9 @@ export function encodeSnapshot(snap: Snapshot): ArrayBuffer {
   v.setUint8(16, snap.track);
   v.setUint8(17, snap.karts.length);
   v.setUint8(18, snap.things.length);
+  v.setUint8(19, (snap.mod ?? 0) & 0xff);
+  v.setUint8(20, (snap.modA ?? 0) & 0xff);
+  v.setUint8(21, (snap.modB ?? 0) & 0xff);
   let o = SNAP_HEADER;
   for (const k of snap.karts) {
     v.setUint8(o, (k.slot & 0x7f) | (k.bot ? 0x80 : 0));
@@ -478,6 +532,9 @@ export function decodeSnapshot(view: DataView): Snapshot | null {
     laps: view.getUint8(11),
     boxes: view.getUint32(12),
     track: view.getUint8(16),
+    mod: view.getUint8(19),
+    modA: view.getUint8(20),
+    modB: view.getUint8(21),
     karts: [],
     things: [],
   };

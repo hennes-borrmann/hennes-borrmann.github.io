@@ -10,9 +10,11 @@ import {
   type FxKind,
   type HostToScreen,
   type LobbyState,
+  type PlayerLook,
   type RejectReason,
   type ScreenToHost,
 } from '../net/protocol';
+import { NO_LOOK } from '../progress/cosmetics';
 
 export type ClientStatus =
   | 'connecting'
@@ -91,6 +93,8 @@ export class ClientLobby {
     resume: boolean,
     /** Gewünschte Figur, -1 = Standardfigur des zugeteilten Platzes. */
     private character = -1,
+    /** Aussehen aus dem Fortschritt (Hut, Wimpel, Aufkleber, Titel, Stufe). */
+    private look: PlayerLook = NO_LOOK,
   ) {
     this.everJoined = resume;
     this.status = resume ? 'reconnecting' : 'connecting';
@@ -116,6 +120,16 @@ export class ClientLobby {
   setName(name: string): void {
     this.name = name;
     this.sendMsg({ t: 'name', v: name });
+  }
+
+  setLook(look: PlayerLook): void {
+    this.look = look;
+    this.sendMsg({ t: 'look', v: look });
+  }
+
+  /** Stimme in der Abstimmung der Spezialrunde: Karte index. */
+  vote(id: number, index: number): void {
+    this.sendMsg({ t: 'vote', id, v: index });
   }
 
   reportStatus(controller: boolean, ctrlRtt: number): void {
@@ -191,6 +205,7 @@ export class ClientLobby {
     link.onOpen = () => {
       const hello: ScreenToHost = { t: 'hello', v: PROTOCOL_VERSION, token: this.token, name: this.name, build: BUILD_ID };
       if (this.character >= 0) hello.char = this.character;
+      hello.look = this.look;
       link.send(hello as unknown as Record<string, unknown>);
     };
     link.onMessage = (raw) => this.handleMessage(link, raw as HostToScreen);

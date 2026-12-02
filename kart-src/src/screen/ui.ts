@@ -2,7 +2,7 @@
 // Rennen sowie Meldungen. Reine Anzeige – die Logik sitzt in app.ts.
 
 import { BOT_NAMES } from '../game/ai';
-import type { CupDraw, LobbyPlayer, SnapshotThing } from '../net/protocol';
+import type { CupDraw, LobbyPlayer, PlayerLook, SnapshotThing } from '../net/protocol';
 import { AUTO_CALC_TICKS, AUTO_TICKS, CHARACTERS, ITEM_NONE, MAX_PLAYERS, TICK_RATE } from '../game/sim';
 
 /** Autopilot: so lange rechnet er (Sekunden) – der volle Balken der Rechenphase. */
@@ -11,11 +11,14 @@ import { CODE_ALPHABET, ROOM_CODE_LENGTH, isValidCode, normalizeCode } from '../
 import { $, h, ms } from '../util/dom';
 import { getTrack, type Track } from '../game/track';
 import { OFFERED_TRACKS } from './offered';
-import { portraitUrl } from '../render/portraits';
+import { lookKey, portraitUrl } from '../render/portraits';
+import { SLOT_NAMES, titleText } from '../progress/cosmetics';
+import type { Award, LevelInfo, PageInfo } from '../progress/progress';
 import { ITEMS, ROLLING_ICON, itemSvg } from '../util/items';
 import { Minimap, trackPath, type MapKart } from './minimap';
 import { PLAYER_COLOR_NAMES, playerColor } from '../util/players';
 import { qrSvg } from '../util/qr';
+import { modDef } from '../game/mods';
 
 export type ViewName = 'boot' | 'home' | 'lobby' | 'game';
 
@@ -27,6 +30,27 @@ export const DRAW_SPIN_MS = 6500;
 export const DRAW_HOLD_MS = 2400;
 /** Diese Karte des Streifens steht beim Start unter der Markierung. */
 const DRAW_START = 1;
+
+/** Abstimmung der Spezialrunde, wie sie dieser Bildschirm zeigt. */
+export interface VoteModel {
+  id: number;
+  raceNo: number;
+  races: number;
+  trackName: string;
+  /** Modifikationen zur Wahl (game/mods.ts). */
+  options: number[];
+  /** Menschen in der Lobby mit ihrer Stimme (Index in options, −1 = noch keine). */
+  voters: { slot: number; name: string; index: number }[];
+  /** Eigene Stimme (−1 = keine). */
+  mine: number;
+  /** Restzeit (ms) beim Eintreffen dieses Stands und die volle Zeit. */
+  leftMs: number;
+  totalMs: number;
+  /** Gewählte Karte (−1 = Abstimmung läuft). */
+  pick: number;
+  /** Ein Handy ist gekoppelt (dann steht im Hinweis, wie man damit wählt). */
+  controller: boolean;
+}
 
 /** Eine Zeile des Turnierstands. */
 export interface CupRow {
@@ -86,8 +110,19 @@ export interface LobbyModel {
   controllerRtt: number;
 }
 
+/** Spezialrunde im Rennen: Plakette oben in der Mitte. */
+export interface ModHud {
+  id: number;
+  name: string;
+  /** Hinweis (kurze Beschreibung oder Lage: Bombe, Platztausch). */
+  note: string;
+  tone: 'info' | 'warn' | 'bad';
+}
+
 export interface RaceHudModel {
   visible: boolean;
+  /** Modifikation der Spezialrunde (fehlt/null = gewöhnliches Rennen). */
+  mod?: ModHud | null;
   place: number;
   of: number;
   lap: number;
@@ -139,6 +174,8 @@ export interface ResultRow {
   timeSec: number;
   /** Im Turnier: Sterne für dieses Rennen (fehlt, solange die Wertung noch nicht da ist). */
   gain?: number;
+  /** Aussehen (Menschen; die KI hat keins). */
+  look?: PlayerLook | null;
 }
 
 /** Kleber auf dem Bildschirm: Farben (Grundton mit Schatten, Rahmweiß obenauf, Glanz) und Tusche. */
@@ -281,6 +318,8 @@ export interface UiHandlers {
   /** Die Auslosung: eine Karte zieht unter der Markierung durch / der Streifen steht. */
   drawTick(): void;
   drawStop(): void;
+  /** Spezialrunde: Stimme für Karte index der Abstimmung id. */
+  vote(id: number, index: number): void;
   setBots(bots: boolean): void;
   setAiLevel(level: number): void;
   setLaps(laps: number): void;
@@ -339,7 +378,7 @@ export class ScreenUi {
   private charSlot = -2;
   private tracksBuilt = false;
   private readonly portraits = new Map<string, string>();
-  private portraitJobs: { key: string; character: number; slot: number; px: number; targets: HTMLImageElement[] }[] = [];
+  private portraitJobs: { key: string; character: number; slot: number; px: number; look: PlayerLook | null; targets: HTMLImageElement[] }[] = [];
   private portraitTimer = 0;
   private lastOrderJson = '';
   private lastCupJson = '';
@@ -347,6 +386,13 @@ export class ScreenUi {
   /** Zuletzt gewählte Turnierlänge – gilt, wenn der Host von Einzelrennen auf Turnier schaltet. */
   private cupSize = 5;
   private drawRaf = 0;
+  /** Abstimmung: gezeigte Nummer, Karte mit dem Fokus (Tastatur, Handy), Zeitbalken. */
+  private voteShown = -1;
+  private voteFocus = 0;
+  private voteRaf = 0;
+  private voteModel: VoteModel | null = null;
+  private voteEndsAt = 0;
+  private votePicked = false;
   private imagesWarm = false;
   private readonly minimap = new Minimap($<HTMLCanvasElement>('minimap'));
   private readonly on: UiHandlers;
@@ -446,6 +492,21 @@ export class ScreenUi {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && !$('lobby-tools').hidden) this.closeTools();
     });
+    // Abstimmung: Pfeile (oder A/D) wählen die Karte, Enter oder Leertaste stimmt ab, 1–5 direkt.
+    window.addEventListener('keydown', (e) => {
+      if (!this.voteVisible || e.repeat) return;
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.voteNudge(-1);
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') this.voteNudge(1);
+      else if (e.code === 'Enter' || e.code === 'Space') this.voteConfirm();
+      else if (/^Digit[1-9]$/.test(e.code)) {
+        const i = Number(e.code.slice(5)) - 1;
+        if (this.voteModel && i < this.voteModel.options.length) {
+          this.voteFocus = i;
+          this.voteConfirm();
+        }
+      } else return;
+      e.preventDefault();
+    });
 
     // Menü im Rennen: jede Auswahl schließt es wieder.
     const menu = $('menu');
@@ -499,9 +560,12 @@ export class ScreenUi {
 
   /** Wird aufgerufen, sobald die Startseite erscheint (dort steht die Spielzeit dieses Geräts). */
   onHome: (() => void) | null = null;
+  /** Die Startseite wird verlassen (offene Leiste schließen). */
+  onLeaveHome: (() => void) | null = null;
 
   show(view: ViewName): void {
     const prev = this.app.dataset.view;
+    if (prev === 'home' && view !== 'home') this.onLeaveHome?.();
     this.app.dataset.view = view;
     if (view !== 'game') $('menu').hidden = true;
     if (view !== 'lobby') $('lobby-tools').hidden = true;
@@ -792,6 +856,7 @@ export class ScreenUi {
         $('smoke-veil').style.opacity = '0';
       }
       this.renderGlue(0, 0);
+      this.renderModHud(null);
       for (const [key, id] of [
         ['banner', 'race-banner'],
         ['flag', 'finish-flag'],
@@ -804,6 +869,7 @@ export class ScreenUi {
       }
       return;
     }
+    this.renderModHud(m.mod ?? null);
     this.setText('rh-place', String(m.place));
     this.setText('rh-of', `von ${m.of}`);
     this.setText('rh-lap', `${m.lap}/${m.laps}`);
@@ -926,12 +992,30 @@ export class ScreenUi {
 
   /** Name der Strecke zur Kamerafahrt vor dem Start; null blendet ihn aus. */
   /** @param twist Ein Satz zur Eigenheit der Strecke (Verkehr, Lava …) – leer, wenn sie keine hat. */
-  setRaceTitle(name: string | null, sub = '', twist = ''): void {
-    const key = name ?? '';
+  /** Spezialrunde: Plakette mit Bild, Name und Hinweis (null = ausblenden). */
+  private renderModHud(m: ModHud | null): void {
+    const key = m ? `${m.id}|${m.note}|${m.tone}` : '';
+    if (this.hudCache.mod === key) return;
+    this.hudCache.mod = key;
+    const el = $('rh-mod');
+    el.hidden = m === null;
+    if (!m) return;
+    if (el.dataset.mod !== String(m.id)) {
+      el.dataset.mod = String(m.id);
+      $('rh-mod-icon').innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true">${modDef(m.id).icon}</svg>`;
+      $('rh-mod-name').textContent = m.name;
+    }
+    $('rh-mod-note').textContent = m.note;
+    el.dataset.tone = m.tone;
+  }
+
+  setRaceTitle(name: string | null, sub = '', twist = '', special = false): void {
+    const key = name === null ? '' : `${name}|${special}`;
     if (this.hudCache.title === key) return;
     this.hudCache.title = key;
     const el = $('race-title');
     el.hidden = name === null;
+    el.classList.toggle('is-special', special);
     if (name === null) return;
     $('race-title-name').textContent = name;
     $('race-title-sub').textContent = sub;
@@ -984,7 +1068,7 @@ export class ScreenUi {
     list.dataset.cup = String(cup !== null);
     list.replaceChildren();
     for (const r of rows) {
-      const face = this.face(r.character, r.slot, 'result-face', false);
+      const face = this.face(r.character, r.slot, 'result-face', false, 192, r.look ?? null);
       list.append(
         h(
           'li',
@@ -1045,11 +1129,13 @@ export class ScreenUi {
     this.hideDraw();
     const root = $('draw');
     const strip = $('draw-strip');
-    $('draw-eyebrow').textContent = `Turnier · Rennen ${raceNo} von ${races}`;
+    $('draw-eyebrow').textContent = draw.special ? `Spezialrunde · Rennen ${raceNo} von ${races}` : `Turnier · Rennen ${raceNo} von ${races}`;
     const title = $('draw-title');
     title.textContent = 'Wohin geht’s?';
     $('draw-twist').textContent = '';
     root.dataset.state = 'spinning';
+    // Spezialrunde: alle Karten mit goldenem, leuchtendem Rand (nur hier in der Auslosung).
+    root.dataset.special = String(!!draw.special);
     strip.replaceChildren(...draw.strip.map((t) => this.drawCard(t)));
     strip.style.transform = '';
     root.hidden = false;
@@ -1089,7 +1175,7 @@ export class ScreenUi {
       (cards[draw.stop] as HTMLElement | undefined)?.classList.add('is-picked');
       root.dataset.state = 'stopped';
       title.textContent = picked.def.name;
-      $('draw-twist').textContent = picked.def.twist ?? picked.def.blurb;
+      $('draw-twist').textContent = draw.special ? 'Spezialrunde! Gleich stimmt ihr ab, was diesmal gilt.' : (picked.def.twist ?? picked.def.blurb);
       this.on.drawStop();
     };
     this.drawRaf = requestAnimationFrame(frame);
@@ -1103,6 +1189,135 @@ export class ScreenUi {
     root.hidden = true;
     $('draw-strip').replaceChildren();
   }
+
+  // --- Spezialrunde: Abstimmung -----------------------------------------------------------
+
+  get voteVisible(): boolean {
+    return !$('vote').hidden;
+  }
+
+  /** Zeigt bzw. aktualisiert die Abstimmung (jeder neue Stand der Lobby). */
+  showVote(m: VoteModel): void {
+    const root = $('vote');
+    const cards = $('vote-cards');
+    this.voteModel = m;
+    if (m.id !== this.voteShown) {
+      this.hideDraw();
+      this.voteShown = m.id;
+      this.votePicked = false;
+      this.voteFocus = Math.floor(m.options.length / 2);
+      root.dataset.state = 'open';
+      $('vote-eyebrow').textContent = `Spezialrunde · Rennen ${m.raceNo} von ${m.races} · ${m.trackName}`;
+      $('vote-title').textContent = 'Was gilt diese Runde?';
+      cards.replaceChildren(
+        ...m.options.map((id, i) => {
+          const d = modDef(id);
+          const btn = h(
+            'button',
+            { class: 'vote-card', type: 'button', role: 'radio', 'aria-checked': 'false', 'data-index': i, style: `--i:${i}` },
+            h('span', { class: 'vote-frame' }),
+            h(
+              'span',
+              { class: 'vote-face' },
+              h('span', { class: 'vote-key', text: String(i + 1) }),
+              h('span', { class: 'vote-icon' }),
+              h('strong', { class: 'vote-name', text: d.name }),
+              h('span', { class: 'vote-text', text: d.text }),
+              h('span', { class: 'vote-chips' }),
+            ),
+          );
+          const icon = btn.querySelector('.vote-icon')!;
+          icon.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true">${d.icon}</svg>`;
+          btn.addEventListener('click', () => {
+            this.voteFocus = i;
+            this.voteConfirm();
+          });
+          return btn;
+        }),
+      );
+      root.hidden = false;
+      if (this.voteRaf === 0) this.voteRaf = requestAnimationFrame(this.voteFrame);
+    }
+    this.voteEndsAt = performance.now() + m.leftMs;
+    // Wer hat wofür gestimmt: farbige Plaketten mit dem Anfangsbuchstaben.
+    const list = cards.children;
+    for (let i = 0; i < list.length; i++) {
+      const card = list[i] as HTMLElement;
+      const chips = card.querySelector('.vote-chips')!;
+      const who = m.voters.filter((v) => v.index === i);
+      const key = who.map((v) => v.slot).join(',');
+      if (chips.getAttribute('data-who') !== key) {
+        chips.setAttribute('data-who', key);
+        chips.replaceChildren(
+          ...who.map((v) => h('i', { class: 'vote-chip', style: `--c:${playerColor(v.slot)}`, title: v.name, text: (v.name.trim()[0] ?? '?').toUpperCase() })),
+        );
+      }
+      card.setAttribute('aria-checked', String(m.mine === i));
+      card.classList.toggle('is-mine', m.mine === i);
+      card.classList.toggle('is-focus', this.voteFocus === i && m.pick < 0);
+      card.classList.toggle('is-picked', m.pick === i);
+      (card as HTMLButtonElement).disabled = m.pick >= 0;
+    }
+    const waiting = m.voters.filter((v) => v.index < 0).length;
+    $('vote-hint').textContent =
+      m.pick >= 0
+        ? modDef(m.options[m.pick]).text
+        : `${m.controller ? 'Handy neigen und Gas geben' : 'Tippen, Pfeiltasten oder 1–5'} · ${waiting === 0 ? 'alle haben gewählt' : waiting === 1 ? 'eine Stimme fehlt noch' : `${waiting} Stimmen fehlen noch`}`;
+    if (m.pick >= 0 && !this.votePicked) {
+      this.votePicked = true;
+      root.dataset.state = 'picked';
+      $('vote-title').textContent = modDef(m.options[m.pick]).name;
+      this.on.drawStop();
+    }
+  }
+
+  hideVote(): void {
+    if (this.voteRaf !== 0) cancelAnimationFrame(this.voteRaf);
+    this.voteRaf = 0;
+    this.voteShown = -1;
+    this.voteModel = null;
+    const root = $('vote');
+    if (root.hidden) return;
+    root.hidden = true;
+    $('vote-cards').replaceChildren();
+  }
+
+  /** Fokus eine Karte weiter (Tastatur, Handy). */
+  voteNudge(dir: number): void {
+    const m = this.voteModel;
+    if (!m || m.pick >= 0) return;
+    this.voteFocus = (this.voteFocus + dir + m.options.length) % m.options.length;
+    this.on.click('click');
+    this.showVote(m);
+  }
+
+  /** Für die Karte mit dem Fokus stimmen. */
+  voteConfirm(): void {
+    const m = this.voteModel;
+    if (!m || m.pick >= 0) return;
+    this.on.click('click');
+    this.on.vote(m.id, this.voteFocus);
+    // Sofort zeigen (der Host bestätigt mit dem nächsten Stand).
+    m.mine = this.voteFocus;
+    const localSlot = this.lastLobby?.localSlot ?? -1;
+    const me = m.voters.find((v) => v.slot === localSlot);
+    if (me) me.index = this.voteFocus;
+    this.showVote(m);
+  }
+
+  private readonly voteFrame = (now: number): void => {
+    const m = this.voteModel;
+    if (!m) {
+      this.voteRaf = 0;
+      return;
+    }
+    const left = Math.max(0, this.voteEndsAt - now);
+    const k = m.pick >= 0 ? 0 : Math.min(1, left / Math.max(1, m.totalMs));
+    const fill = $('vote-fill');
+    fill.style.transform = `scaleX(${k.toFixed(4)})`;
+    fill.dataset.low = String(left < 4000 && m.pick < 0);
+    this.voteRaf = requestAnimationFrame(this.voteFrame);
+  };
 
   /** Eine Karte des Streifens: Bild der Strecke, darunter ihr Name. Fehlt das Bild, bleibt der Streckenverlauf. */
   private drawCard(track: number): HTMLElement {
@@ -1169,6 +1384,40 @@ export class ScreenUi {
       end.hidden = !m.isHost;
       end.textContent = c.over ? 'Stand ausblenden' : 'Turnier beenden';
     }
+  }
+
+  /**
+   * Zieleinlauf: was dieses Rennen an Erfahrung gebracht hat, die Balken von Fahrerstufe und Heft und was neu
+   * freigeschaltet ist (null = ausblenden).
+   */
+  showXp(a: Award | null, level: LevelInfo | null = null, page: PageInfo | null = null, pages = 30): void {
+    const box = $('results-xp');
+    if (!a || !level || !page) {
+      box.hidden = true;
+      box.replaceChildren();
+      return;
+    }
+    const bar = (label: string, value: string, k: number, up: boolean): HTMLElement => {
+      const fill = h('b');
+      fill.style.transform = 'scaleX(0)';
+      requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.transform = `scaleX(${Math.max(0.02, Math.min(1, k)).toFixed(3)})`)));
+      return h('div', { class: `xp-bar${up ? ' is-up' : ''}` }, h('span', { class: 'xp-bar-label' }, h('strong', { text: label }), h('em', { text: value })), h('i', {}, fill));
+    };
+    const levelUp = a.levelAfter > a.levelBefore;
+    const pageUp = a.pageAfter > a.pageBefore;
+    box.replaceChildren(
+      h('div', { class: 'xp-head' }, h('strong', { class: 'xp-total', text: `+${a.gained} XP` }), h('span', { class: 'xp-lines', text: a.lines.map((l) => `${l.label} +${l.xp}`).join(' · ') })),
+      h(
+        'div',
+        { class: 'xp-bars' },
+        bar(levelUp ? `Stufe ${level.level}!` : `Stufe ${level.level}`, `${level.into} / ${level.need}`, level.into / level.need, levelUp),
+        bar(page.done ? 'Heft komplett' : pageUp ? `Heft: Seite ${page.page}!` : `Heft: Seite ${page.page} von ${pages}`, page.done ? '' : `${page.into} / ${page.need}`, page.done ? 1 : page.into / page.need, pageUp),
+      ),
+    );
+    if (a.unlocked.length > 0) {
+      box.append(h('p', { class: 'xp-new' }, h('span', { text: 'Neu in der Garage:' }), ...a.unlocked.map((c) => h('b', { text: `${c.name} (${SLOT_NAMES[c.kind]})` }))));
+    }
+    box.hidden = false;
   }
 
   hideResults(): void {
@@ -1273,6 +1522,7 @@ export class ScreenUi {
           p.online ? null : h('span', { class: 'tag tag-bad', text: 'getrennt' }),
         ),
         h('span', { class: 'player-fig', text: `fährt ${CHARACTERS[p.character]?.name ?? ''}` }),
+        p.look ? h('span', { class: 'player-title' }, h('b', { text: `Stufe ${p.look.level}` }), titleText(p.look) ? ` · ${titleText(p.look)}` : '') : null,
       );
       const readyOk = p.isHost || p.ready;
       const ready = h('span', { class: `pill stat-ready ${readyOk ? 'stat-ok' : 'stat-off'}`, text: p.isHost ? 'startet' : p.ready ? 'bereit' : 'nicht bereit' });
@@ -1288,7 +1538,7 @@ export class ScreenUi {
         'li',
         { class: `player${me ? ' player-me' : ''}${p.online ? '' : ' player-off'}` },
         chip,
-        this.face(p.character, slot, 'player-face'),
+        this.face(p.character, slot, 'player-face', true, 192, p.look ?? null),
         id,
         h('span', { class: 'player-state' }, ready, controller),
       );
@@ -1304,17 +1554,17 @@ export class ScreenUi {
    * @param render false = nur bereits fertige Bilder verwenden (im Rennen wird nichts nachgerendert)
    * @param px Kantenlänge des gerenderten Bildes
    */
-  private face(character: number, slot: number, cls: string, render = true, px = 192): HTMLImageElement {
+  face(character: number, slot: number, cls: string, render = true, px = 192, look: PlayerLook | null = null): HTMLImageElement {
     const img = h('img', { class: cls, alt: '' });
     img.style.setProperty('--c', playerColor(slot));
-    const key = `${character}:${slot}:${px}`;
+    const key = `${character}:${slot}:${px}:${lookKey(look)}`;
     const ready = this.portraits.get(key);
     if (ready) img.src = ready;
     else {
       img.dataset.empty = 'true';
       if (render) {
         let job = this.portraitJobs.find((j) => j.key === key);
-        if (!job) this.portraitJobs.push((job = { key, character, slot, px, targets: [] }));
+        if (!job) this.portraitJobs.push((job = { key, character, slot, px, look, targets: [] }));
         job.targets.push(img);
         this.pumpPortraits();
       }
@@ -1328,7 +1578,7 @@ export class ScreenUi {
       this.portraitTimer = 0;
       const job = this.portraitJobs.shift();
       if (!job) return;
-      const url = portraitUrl(job.character, job.slot, job.px);
+      const url = portraitUrl(job.character, job.slot, job.px, job.look);
       if (url) {
         this.portraits.set(job.key, url);
         for (const img of job.targets) {
@@ -1406,7 +1656,7 @@ export class ScreenUi {
     // Zusammenfassung im Start-Schritt
     const c = CHARACTERS[m.character];
     $('sum-char').replaceChildren(
-      this.face(m.character, slot, 'sum-face'),
+      this.face(m.character, slot, 'sum-face', true, 192, m.players.find((p) => p.slot === m.localSlot)?.look ?? null),
       h('span', { class: 'sum-text' }, h('strong', { text: c?.name ?? '' }), h('span', { text: c?.trait ?? '' })),
     );
   }

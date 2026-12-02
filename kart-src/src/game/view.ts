@@ -38,6 +38,11 @@ export interface RaceView {
    * und Lava zu zeichnen sind (mechanics.ts).
    */
   time: number;
+  /** Modifikation der Spezialrunde (game/mods.ts), 0 = keine. */
+  mod: number;
+  /** Ihr Zustand, soweit nur der Host ihn kennt (Bombe: Träger, 0xff = keiner, und Restzeit in 1/4 s; Platztausch: Paar und Zähler). */
+  modA: number;
+  modB: number;
 }
 
 export interface GameView {

@@ -16,11 +16,20 @@ import {
   type LobbyPlayer,
   type LobbyState,
   type Phase,
+  type PlayerLook,
   type RejectReason,
   type ScreenToHost,
 } from '../net/protocol';
 import { MAX_PLAYERS } from '../game/sim';
+import { cleanMod, pickVoteOptions, tallyVotes, VOTE_OPTIONS } from '../game/mods';
+import { cleanLook, NO_LOOK, sameLook } from '../progress/cosmetics';
 import { cleanCupRaces, cupOver, makeDraw, newCup, resetSlot, scoreRace } from './cup';
+
+/** Abstimmung der Spezialrunde: so lange (ms) darf gewählt werden; haben alle gewählt, endet sie nach VOTE_SETTLE_MS. */
+export const VOTE_MS = 15_000;
+export const VOTE_SETTLE_MS = 900;
+/** So lange (ms) zeigen alle Bildschirme die gewählte Karte, bevor das Rennen beginnt. */
+export const VOTE_REVEAL_MS = 2600;
 
 /** In der Lobby wird ein getrennter Spieler nach dieser Zeit entfernt. */
 const LOBBY_GRACE_MS = 45_000;
@@ -49,11 +58,13 @@ interface Seat {
   offlineSince: number | null;
   /** Gewählte Figur (0..3). */
   character: number;
+  /** Aussehen aus dem Fortschritt. */
+  look: PlayerLook;
 }
 
 export interface HostLobbySave {
   code: string;
-  seats: { slot: number; token: string; name: string; isHost: boolean; character?: number }[];
+  seats: { slot: number; token: string; name: string; isHost: boolean; character?: number; look?: PlayerLook }[];
   bots?: boolean;
   /** Stärke der KI (0 sehr leicht … 4 Profi). */
   aiStufe?: number;
@@ -112,6 +123,10 @@ export class HostLobby {
   private readonly timer: number;
   private closed = false;
   private drawId = 0;
+  private voteId = 0;
+  /** Laufende Abstimmung: bis wann gewählt werden darf (Date.now()), und ab wann das Ergebnis steht. */
+  private voteDeadline = 0;
+  private voteRevealAt = 0;
   /** Im Turnier: Das laufende Rennen ist noch nicht gewertet. */
   private cupRaceOpen = false;
 
@@ -128,7 +143,11 @@ export class HostLobby {
       if (typeof saved.track === 'number') this.track = Math.max(0, saved.track | 0);
       if (typeof saved.laps === 'number') this.laps = cleanLaps(saved.laps);
       this.cupRaces = cleanCupRaces(saved.cupRaces);
-      if (saved.cup && Array.isArray(saved.cup.stars) && cleanCupRaces(saved.cup.races) > 0) this.cup = { ...saved.cup, draw: null };
+      if (saved.cup && Array.isArray(saved.cup.stars) && cleanCupRaces(saved.cup.races) > 0) {
+        // (Ein Turnier aus einer älteren Fassung hat keine Spezialrunde; eine Abstimmung beginnt nach dem Neuladen von vorn.)
+        const special = typeof saved.cup.special === 'number' ? saved.cup.special : -1;
+        this.cup = { ...saved.cup, draw: null, vote: null, mod: 0, special };
+      }
       // Nach einem Neuladen des Host-Bildschirms: Plätze wiederherstellen,
       // damit die anderen beim automatischen Wiederverbinden ihren Platz finden.
       for (const s of saved.seats) {
@@ -139,6 +158,7 @@ export class HostLobby {
           name: s.name,
           isHost: s.isHost,
           character: cleanCharacter(s.character, s.slot),
+          look: cleanLook(s.look),
           link: null,
           ready: false,
           controller: false,
@@ -183,6 +203,7 @@ export class HostLobby {
         isHost: s.isHost,
         online: s.isHost || s.link !== null,
         character: s.character,
+        look: s.look,
         controller: s.controller,
         ctrlRtt: s.ctrlRtt,
         ready: s.ready,
@@ -194,7 +215,7 @@ export class HostLobby {
       phase: this.phase,
       players,
       cupRaces: this.cupRaces,
-      cup: this.cup,
+      cup: this.cup && this.cup.vote ? { ...this.cup, vote: { ...this.cup.vote, left: this.voteLeft() } } : this.cup,
       bots: this.bots,
       aiLevel: this.aiLevel,
       track: this.track,
@@ -220,9 +241,9 @@ export class HostLobby {
   }
 
   /** Beginnt ein neues Turnier mit der eingestellten Länge (ein altes wird ersetzt). */
-  startCup(): void {
+  startCup(rnd: () => number = Math.random): void {
     if (this.cupRaces <= 0) return;
-    this.cup = newCup(this.cupRaces);
+    this.cup = newCup(this.cupRaces, rnd);
     this.cupRaceOpen = false;
     this.lastStandings = null;
     this.changed();
@@ -240,16 +261,95 @@ export class HostLobby {
     return draw.strip[draw.stop];
   }
 
-  /** Die Auslosung ist durchgelaufen: ihre Strecke gilt, das nächste Rennen kann beginnen. */
-  finishDraw(): boolean {
+  /**
+   * Die Auslosung ist durchgelaufen: ihre Strecke gilt. Ist es die Spezialrunde, beginnt jetzt die Abstimmung (und die
+   * Lobby meldet sich selbst); sonst kann das Rennen beginnen.
+   * @returns 'race' (Rennen starten), 'vote' (Abstimmung läuft) oder 'none' (keine Auslosung)
+   */
+  finishDraw(rnd: () => number = Math.random): 'race' | 'vote' | 'none' {
     const draw = this.cup?.draw;
-    if (!this.cup || !draw) return false;
+    if (!this.cup || !draw) return 'none';
     this.track = draw.strip[draw.stop];
-    this.cup = { ...this.cup, draw: null };
+    this.cup = { ...this.cup, draw: null, mod: 0 };
     this.cupRaceOpen = true;
+    if (draw.special) {
+      this.beginVote(rnd);
+      return 'vote';
+    }
     // Bewusst ohne eigene Meldung: Der Aufrufer schaltet gleich danach auf "Rennen" – so erfahren die
     // Bildschirme beides zusammen und zeigen zwischen Auslosung und Rennen nicht kurz die Lobby.
+    return 'race';
+  }
+
+  // --- Spezialrunde: Abstimmung --------------------------------------------------------------------------------------
+
+  private beginVote(rnd: () => number): void {
+    if (!this.cup) return;
+    this.voteDeadline = Date.now() + VOTE_MS;
+    this.voteRevealAt = 0;
+    this.cup = {
+      ...this.cup,
+      vote: { id: ++this.voteId, track: this.track, options: pickVoteOptions(rnd, VOTE_OPTIONS), votes: new Array<number>(MAX_PLAYERS).fill(-1), left: VOTE_MS, pick: -1 },
+    };
+    this.changed();
+  }
+
+  private voteLeft(): number {
+    const v = this.cup?.vote;
+    if (!v) return 0;
+    return v.pick >= 0 ? 0 : Math.max(0, this.voteDeadline - Date.now());
+  }
+
+  /** Läuft gerade eine Abstimmung (auch: das Ergebnis wird gerade gezeigt)? */
+  voting(): boolean {
+    return this.cup?.vote != null;
+  }
+
+  /** Eine Stimme: Platz slot wählt Karte index der Abstimmung id. Umentscheiden geht, solange sie läuft. */
+  castVote(slot: number, id: number, index: number): void {
+    const v = this.cup?.vote;
+    if (!this.cup || !v || v.id !== id || v.pick >= 0 || slot < 0 || slot >= MAX_PLAYERS) return;
+    if (!Number.isInteger(index) || index < 0 || index >= v.options.length || !this.seats[slot]) return;
+    if (v.votes[slot] === index) return;
+    const votes = v.votes.slice();
+    votes[slot] = index;
+    this.cup = { ...this.cup, vote: { ...v, votes } };
+    // Haben alle Menschen gewählt, die gerade verbunden sind, ist gleich Schluss.
+    if (this.seats.every((s) => !s || (!s.isHost && !s.link) || votes[s.slot] >= 0)) {
+      this.voteDeadline = Math.min(this.voteDeadline, Date.now() + VOTE_SETTLE_MS);
+    }
+    this.changed();
+  }
+
+  /** Eigene Stimme (Bildschirm des Hosts). */
+  castLocalVote(id: number, index: number): void {
+    this.castVote(this.localSlot, id, index);
+  }
+
+  /**
+   * Regelmäßig aufrufen, solange abgestimmt wird: Ist die Zeit um, steht die Karte fest; ist sie gezeigt, gilt sie.
+   * @returns true, sobald das Rennen beginnen kann (die Modifikation steht dann in cup.mod)
+   */
+  pollVote(rnd: () => number = Math.random): boolean {
+    const v = this.cup?.vote;
+    if (!this.cup || !v) return false;
+    const now = Date.now();
+    if (v.pick < 0) {
+      if (now < this.voteDeadline) return false;
+      this.cup = { ...this.cup, vote: { ...v, pick: tallyVotes(v.options.length, v.votes, rnd), left: 0 } };
+      this.voteRevealAt = now + VOTE_REVEAL_MS;
+      this.changed();
+      return false;
+    }
+    if (now < this.voteRevealAt) return false;
+    this.cup = { ...this.cup, vote: null, mod: cleanMod(v.options[v.pick]) };
+    // Ohne eigene Meldung: Der Aufrufer schaltet gleich auf "Rennen" (wie nach der Auslosung).
     return true;
+  }
+
+  /** Modifikation des nächsten bzw. laufenden Rennens (0 = keine). */
+  raceMod(): number {
+    return this.cup ? cleanMod(this.cup.mod) : 0;
   }
 
   /** Wertet das laufende Rennen des Turniers – genau einmal, egal wie oft es gemeldet wird. */
@@ -270,6 +370,8 @@ export class HostLobby {
   endCup(): void {
     if (!this.cup) return;
     this.cup = null;
+    this.voteDeadline = 0;
+    this.voteRevealAt = 0;
     this.cupRaceOpen = false;
     this.lastStandings = null;
     this.changed();
@@ -336,6 +438,14 @@ export class HostLobby {
     return out;
   }
 
+  setLocalLook(look: PlayerLook): void {
+    const own = this.seats[this.localSlot]!;
+    const clean = cleanLook(look);
+    if (sameLook(own.look, clean)) return;
+    own.look = clean;
+    this.changed();
+  }
+
   setLocalName(name: string): void {
     const own = this.seats[this.localSlot]!;
     own.name = cleanName(name, 'Host');
@@ -400,25 +510,26 @@ export class HostLobby {
       code: this.code,
       seats: this.seats
         .filter((s): s is Seat => s !== null)
-        .map((s) => ({ slot: s.slot, token: s.token, name: s.name, isHost: s.isHost, character: s.character })),
+        .map((s) => ({ slot: s.slot, token: s.token, name: s.name, isHost: s.isHost, character: s.character, look: s.look })),
       bots: this.bots,
       aiStufe: this.aiLevel,
       track: this.track,
       laps: this.laps,
       cupRaces: this.cupRaces,
-      cup: this.cup ? { ...this.cup, draw: null } : null,
+      cup: this.cup ? { ...this.cup, draw: null, vote: null, mod: 0 } : null,
     };
   }
 
   // ---------------------------------------------------------------------
 
-  private newSeat(slot: number, token: string, name: string, isHost: boolean, character?: number): Seat {
+  private newSeat(slot: number, token: string, name: string, isHost: boolean, character?: number, look?: unknown): Seat {
     return {
       slot,
       token,
       name,
       isHost,
       character: cleanCharacter(character, slot),
+      look: look === undefined ? { ...NO_LOOK } : cleanLook(look),
       link: null,
       ready: false,
       controller: false,
@@ -460,7 +571,7 @@ export class HostLobby {
         this.reject(link, 'full');
         return;
       }
-      seat = this.newSeat(free, token, cleanName(msg.name, `Spieler ${free + 1}`), false, msg.char);
+      seat = this.newSeat(free, token, cleanName(msg.name, `Spieler ${free + 1}`), false, msg.char, msg.look);
       this.seats[free] = seat;
       // Bisher fuhr auf diesem Platz die KI (oder jemand anderes): ihre Sterne erbt der Neue nicht.
       if (this.cup) this.cup = resetSlot(this.cup, free);
@@ -468,6 +579,7 @@ export class HostLobby {
       isNew = true;
     } else {
       seat.name = cleanName(msg.name, seat.name);
+      if (msg.look !== undefined) seat.look = cleanLook(msg.look);
       const old = seat.link;
       if (old && old !== link) {
         // Derselbe Spieler kommt über eine neue Verbindung; die alte ist tot oder ein zweiter Tab.
@@ -514,6 +626,17 @@ export class HostLobby {
       case 'char':
         seat.character = cleanCharacter(msg.v, seat.character);
         this.changed();
+        break;
+      case 'look': {
+        const look = cleanLook(msg.v);
+        if (!sameLook(seat.look, look)) {
+          seat.look = look;
+          this.changed();
+        }
+        break;
+      }
+      case 'vote':
+        this.castVote(seat.slot, Number(msg.id), Number(msg.v));
         break;
       case 'status': {
         const controller = !!msg.controller;
