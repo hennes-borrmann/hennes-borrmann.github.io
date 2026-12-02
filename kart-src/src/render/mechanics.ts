@@ -16,6 +16,7 @@ import { buildLava } from './mechanics/lava';
 import { buildMachines } from './mechanics/machines';
 import { buildMirrors } from './mechanics/mirrors';
 import { buildMoon } from './mechanics/moon';
+import { buildOrgel } from './mechanics/orgel';
 import { buildRift } from './mechanics/rift';
 import { buildRiver } from './mechanics/river';
 import { buildDrum } from './mechanics/drum';
@@ -100,6 +101,8 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.portals.length > 0) out.push(buildMirrors(track, detail));
   if (track.sizers.length > 0) out.push(buildSizers(track, detail));
   if (track.rails.length > 0) out.push(buildRails(track, detail));
+  // Orgelwerk: Tastenbrücke, Registerzug am Windschacht, Pfeifen im Schacht (die Optik der Pauken: ebenfalls mechanics/orgel.ts)
+  if (track.def.theme === 'orgel') out.push(buildOrgel(track, detail, world));
   // Trampoline (Standard-Optik oder die der Strecke: registerTrampolineSkin in mechanics/trampolines.ts)
   if (track.trampolines.length > 0) out.push(buildTrampolines(track, detail, world));
   // Kristallmine: Sprengladungen, die Weiche zum Sprengort mit Signal und Geröll, der Querschlag der Lore
@@ -108,7 +111,8 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.era) out.push(buildRift(track, detail));
   // (Im Magnetwerk zeichnet die Trommel ihre Magnetplatten selbst.)
   // (Das Tor der U-Bahn zeigt mechanics/metro.ts.)
-  // (Das Tor der Schleuse auf der Talsperre zeigt mechanics/dam.ts, die Weiche der Kristallmine mechanics/mine.ts.)
-  else if (track.drums.length === 0 && !track.metro && track.def.theme !== 'talsperre' && track.def.theme !== 'kristall' && track.def.theme !== 'rampe' && (track.holes.length > 0 || track.gates.some((g) => g.only === 0))) out.push(buildVolcano(track, detail));
+  // (Das Tor der Schleuse auf der Talsperre zeigt mechanics/dam.ts, die Weiche der Kristallmine mechanics/mine.ts,
+  // den Registerzug des Orgelwerks mechanics/orgel.ts.)
+  else if (track.drums.length === 0 && !track.metro && track.def.theme !== 'talsperre' && track.def.theme !== 'kristall' && track.def.theme !== 'rampe' && track.def.theme !== 'orgel' && (track.holes.length > 0 || track.gates.some((g) => g.only === 0))) out.push(buildVolcano(track, detail));
   return out;
 }

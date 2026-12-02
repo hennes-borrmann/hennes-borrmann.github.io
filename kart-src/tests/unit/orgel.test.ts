@@ -67,7 +67,6 @@ function run(start: number, goal: number, route: number, t0: number, k: number, 
   let falls = 0;
   let onBranch = false;
   let mouth = -1;
-  const gate = t.gates.find((g) => t.branchOf[g.first] === k);
   for (let tick = t0; tick < t0 + 60 * 60; tick++) {
     const cmd = botCmd(s, brain, [], true, { tick, time: tick, place: 1, smoke: false });
     const before = s.seg;
@@ -419,5 +418,48 @@ describe('Orgelwerk', () => {
     }
     console.log(`Orgelwerk Tastenbrücke: der Profi spielt ${played.length} Töne, davon ${hit} von ${THEMA.length} Tönen des Themas in Folge`);
     expect(hit).toBeGreaterThanOrEqual(Math.ceil(THEMA.length * 0.8));
+  });
+
+  it('Optik: Pauken in eigener Optik, Tasten sinken unter dem Kart, die Schleife fährt im Takt in den Boden', async () => {
+    const THREE = await import('three');
+    const { buildTrampolines } = await import('../../src/render/mechanics/trampolines');
+    const { buildOrgel } = await import('../../src/render/mechanics/orgel');
+    setTrack(ORGEL);
+    const f = tastenfeld(t)!;
+    const fx = { spark() {}, puff() {} };
+    for (const detail of [true, false]) {
+      const tv = buildTrampolines(t, detail, null);
+      expect(tv.group.children.length).toBe(t.trampolines.length);
+      for (const c of tv.group.children) expect(c.name.startsWith('Pauke')).toBe(true);
+      tv.dispose();
+      const v = buildOrgel(t, detail, null as never);
+      const cam = new THREE.Vector3(0, 50, 0);
+      // Ein Kart mitten auf der dritten Reihe: Die Taste unter ihm sinkt.
+      const seg = f.first + Math.floor((2.5 * f.count) / f.rows);
+      const e = { ...gridState(0), slot: 0, bot: false, lap: 1, place: 1, finished: false, seg, x: t.px[seg], y: t.py[seg], z: t.pz[seg] };
+      const keys = v.group.getObjectByName('Tastenbrücke') as InstanceType<typeof THREE.Mesh>;
+      const low = (): number => {
+        const pos = keys.geometry.getAttribute('position');
+        let m = Infinity;
+        for (let i = 0; i < pos.count; i++) if (Math.hypot(pos.getX(i) - e.x, pos.getZ(i) - e.z) < 2.5) m = Math.min(m, pos.getY(i));
+        return m;
+      };
+      const before = low();
+      v.update(600, 10, 1 / 60, cam, fx);
+      v.observe!([e], 0.2, fx);
+      expect(low()).toBeLessThan(before - 0.1);
+      // Fährt das Kart weiter, federt sie zurück.
+      v.observe!([], 1, fx);
+      expect(low()).toBeCloseTo(before, 5);
+      // Registerzug: zu – die Schleife steht; gezogen – sie ist im Boden.
+      const gate = t.gates.find((g) => t.branchOf[g.first] === 0)!;
+      const slider = v.group.getObjectByName('Schleife')!;
+      v.update(10 * gate.plan.period + 300, 10, 1 / 60, cam, fx);
+      expect(planActive(gate.plan, 10 * gate.plan.period + 300)).toBe(true);
+      expect(slider.position.y).toBeCloseTo(0, 5);
+      v.update(10 * gate.plan.period + 60, 10, 1 / 60, cam, fx);
+      expect(slider.position.y).toBeLessThan(-1.2);
+      v.dispose();
+    }
   });
 });
