@@ -372,6 +372,20 @@ const SHOTS = {
     ],
     moment: { period: 40, phase: 20, t: 2.2 },
   },
+  // Kippbrett: das Murmel-Labyrinth von Südosten über das Gestell hinweg – das Brett liegt nach Süden gekippt (die Rennzeit
+  // wird bei 1 s festgehalten: Dann steht es still, und die Kugeln liegen an ihren tiefen Enden); Karts im Lochgang, auf dem
+  // Randsteg und im Ostgang neben der Kugel, links der rote Drehknopf und der Neigungszeiger.
+  kippbrett: {
+    from: { xyz: [92, 34, 82] },
+    to: { xyz: [0, 11, 8] },
+    fov: 52,
+    karts: [
+      [1, 768, -1.5],
+      [2, 18, 0, 1],
+      [3, 700, 1.5],
+    ],
+    when: '(window.__kb || (window.__kb = setInterval(() => window.__kart.clock(1), 50)), (window.__kn = (window.__kn || 0) + 1) > 20)',
+  },
 };
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */

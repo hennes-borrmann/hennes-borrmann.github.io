@@ -8,7 +8,7 @@
 //     Schwerkraft gleich weit (Mondscheinfahrt: flacher). Wer nicht drinsteht, fährt einfach weiter.
 //   * Pilzbumper (PathFeatures.pops): runde Pilze auf der Fahrbahn. Wer dagegen fährt, wird kräftig abgestoßen – mindestens
 //     mit POP_KICK; wer sie nur streift, bekommt dazu Schub wie von einem Boost-Feld.
-//   * Stahlkugel (TrackDef.balls): Eine riesige Kugel rollt nach Fahrplan auf festem Weg über das Spielfeld und prallt an
+//   * Stahlkugel (TrackDef.pinballs): Eine riesige Kugel rollt nach Fahrplan auf festem Weg über das Spielfeld und prallt an
 //     Bumpern ab (die Ecken ihres Wegs). Wer von ihr getroffen wird, schleudert. Mehrere Kugeln mit every/slot ergeben
 //     Multiball-Phasen.
 

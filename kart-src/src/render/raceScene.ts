@@ -103,6 +103,7 @@ import { FLIPPER_R, feldY } from '../game/tracks/flipper';
 import { BALL_WARN, ballAt, flipperCycle } from '../game/flipper';
 import { ballCrossings, ballUntilPoint } from './mechanics/flipper';
 import type { RaceView, RenderEntity } from '../game/view';
+import { ballPose, boardGradient, boardLift, boardTurning, boardWarning, newBallPose } from '../game/brett';
 import { RACE_COUNTDOWN, RACE_RESULTS, THING_DRILL, THING_SMOKE, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
 import { PLAYER_COLORS } from '../util/players';
 import { MOD_BOBBLE, MOD_BOMB, MOD_SWAP } from '../game/mods';
@@ -335,7 +336,11 @@ export interface SceneEvent {
     | 'bumper'
     | 'ball'
     | 'ballwarn'
-    | 'multiball';
+    | 'multiball'
+    /** Kippbrett (ortsfest): die Zahnräder rattern vor einer Drehung / das Brett kippt (Knarzen, Rumpeln) / eine Stahlkugel rollt los. */
+    | 'ratchet'
+    | 'tilt'
+    | 'marble';
   slot: number;
   local: boolean;
   /** -1 links … 1 rechts, aus Sicht der Kamera */
@@ -841,6 +846,10 @@ export class RaceScene {
   /** Verkehr, Geysire, Lava – was die Strecke an Mechanik hat (mechanics.ts). */
   private mechanics: MechanicView[] = [];
   private mechTime = 0;
+  /** Kippbrett: Gefälle unter einem Kart (wiederverwendet), Lage der Kugeln im letzten Bild. */
+  private readonly boardG = { x: 0, z: 0 };
+  private readonly ballP = newBallPose();
+  private readonly ballU: number[] = [];
   /** Startrampe: Lage des Raupentransporters (wiederverwendet). */
   private readonly crawl = { x: 0, z: 0, vx: 0, vz: 0 };
   private honkWait = 0;
@@ -1402,7 +1411,7 @@ export class RaceScene {
     if (Math.floor(time / 21) !== Math.floor(before / 21)) {
       let near: { x: number; y: number; z: number } | null = null;
       let nearD = Infinity;
-      for (const b of t.balls) {
+      for (const b of t.pinballs) {
         if (!ballAt(b, time, this.ballProbe)) continue;
         const q = this.ballProbe;
         const d = Math.hypot(q.x - cam.x, q.y - cam.y, q.z - cam.z);
@@ -1418,7 +1427,7 @@ export class RaceScene {
       this.flipCross ??= ballCrossings(t);
       const W = 70;
       for (const c of this.flipCross) {
-        const b = t.balls[c.ball];
+        const b = t.pinballs[c.ball];
         const u1 = ballUntilPoint(b, time, c.at);
         if (u1 > W || u1 <= 0 || ballUntilPoint(b, before, c.at) <= W) continue;
         const x = t.px[c.seg];
@@ -1429,7 +1438,7 @@ export class RaceScene {
       }
     }
     // Multiball-Ansage (höchstens einmal je fünf Sekunden – die zusätzlichen Kugeln starten kurz nacheinander)
-    for (const b of t.balls) {
+    for (const b of t.pinballs) {
       if (b.every <= 1 || time - this.flipMulti < 300) continue;
       const u1 = ballUntilPoint(b, time, 0);
       if (u1 > BALL_WARN || u1 <= 0 || ballUntilPoint(b, before, 0) <= BALL_WARN) continue;
@@ -1470,6 +1479,23 @@ export class RaceScene {
           this.shake = Math.max(this.shake, 0.3);
         }
       }
+      // Kippbrett: Vor der Drehung rattern die Zahnräder, dann knarzt und rumpelt das Brett; rollt eine Kugel los, donnert sie.
+      for (const b of t.boards) {
+        if (boardWarning(b, time) > 0 && boardWarning(b, before) === 0) this.emitAt('ratchet', b.cx, b.y, b.cz, 320);
+        if (boardTurning(b, time) > 0 && boardTurning(b, before) === 0) {
+          this.emitAt('tilt', b.cx, b.y, b.cz, 340);
+          if (me && me.seg < t.total && t.boardOf[me.seg] >= 0 && (me.flags & FLAG_AIR) === 0) {
+            this.shake = Math.max(this.shake, 0.35);
+            this.pop('KIPPT!', me, 'warm', 3.2);
+          }
+        }
+      }
+      t.balls.forEach((ball, k) => {
+        ballPose(t, ball, time, this.ballP);
+        const was = this.ballU[k];
+        this.ballU[k] = this.ballP.u;
+        if (was !== undefined && was !== this.ballP.u && (was === 0 || was === 1)) this.emitAt('marble', this.ballP.x, this.ballP.y, this.ballP.z, 120);
+      });
       // Vulkaninsel: Platten bröckeln und brechen, Wege schließen und öffnen sich.
       // (Mit Zeitaltern geschieht beim Sprung alles auf einmal – das sagt der Riss; einzeln zu hören ist nur, was mit Verzögerung einstürzt.)
       for (const h of t.holes) {
@@ -3154,8 +3180,10 @@ export class RaceScene {
       const seg = proj.seg;
       const ground = groundNow(t, seg, proj.along, proj.lat, this.mechTime);
       const slope = (t.py[t.next[seg]] - t.py[t.prev[seg]]) / (2 * t.step);
-      const gx = slope * t.tx[seg] + t.bank[seg] * rightX(t, seg);
-      const gz = slope * t.tz[seg] + t.bank[seg] * rightZ(t, seg);
+      // (Auf einem Kippbrett kommt dessen Gefälle dazu.)
+      if (t.boards.length > 0) boardGradient(t, seg, this.mechTime, this.boardG);
+      const gx = slope * t.tx[seg] + t.bank[seg] * rightX(t, seg) + (t.boards.length > 0 ? this.boardG.x : 0);
+      const gz = slope * t.tz[seg] + t.bank[seg] * rightZ(t, seg) + (t.boards.length > 0 ? this.boardG.z : 0);
       const groundPitch = -Math.atan(gx * fx + gz * fz);
       const groundRoll = -Math.atan(gx * -fz + gz * fx);
       let wantPitch = groundPitch;
@@ -3235,6 +3263,9 @@ export class RaceScene {
 
       const root = k.visual.root;
       root.position.set(e.x, e.y, e.z);
+      // Kippbrett: Wer auf dem Brett steht, steht auf ihm, wie es gerade liegt – auch ein fremdes Kart, dessen Lage ein
+      // Stück in der Vergangenheit abgespielt wird (das Brett hebt sich dort bis zu 3 m/s).
+      if (t.boards.length > 0 && !air && e.respawn === 0 && ground !== NO_GROUND && t.boardOf[seg] >= 0 && Math.abs(e.y - ground) < 1.2) root.position.y = ground;
       root.rotation.set(k.pitch, e.heading, k.roll);
       if (flying) {
         // Im Flug zeigt die Achse der Rakete (+y von root) in Flugrichtung; die Mitte der Rakete sitzt auf der Bahn.
@@ -3864,7 +3895,8 @@ export class RaceScene {
     // Hang voraus: am Berg schaut die Kamera hinauf, im Gefälle hinunter.
     const seg = me.seg < t.total ? me.seg : 0;
     const ahead = walk(t, seg, 6);
-    const rise = Math.max(-2.5, Math.min(2.5, t.py[ahead] - t.py[seg]));
+    const lift = t.boards.length > 0 ? boardLift(t, ahead, 0, 0, this.mechTime) - boardLift(t, seg, 0, 0, this.mechTime) : 0;
+    const rise = Math.max(-2.5, Math.min(2.5, t.py[ahead] - t.py[seg] + lift));
     const air = (me.flags & FLAG_AIR) !== 0;
 
     const px = me.x - dx * dist;

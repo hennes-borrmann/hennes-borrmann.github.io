@@ -219,7 +219,7 @@ export const FLIPPER: TrackDef = {
     { at: 13.75, lat: -2.2 },
     { at: 14.35, lat: 4.8 },
   ],
-  balls: [
+  pinballs: [
     // Kugel 1: jeden Lauf
     { points: kugelweg(0, 0), period: KUGELTAKT.period, phase: KUGELTAKT.phase },
     // Multiball: jeden dritten Lauf zwei weitere, etwas versetzt

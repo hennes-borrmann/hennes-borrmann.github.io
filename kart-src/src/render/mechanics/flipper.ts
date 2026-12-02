@@ -235,7 +235,7 @@ export function ballUntilPoint(b: Ball, time: number, at: number): number {
 /** Wo die Kugeln die Fahrbahn queren: je Kugel die Stellen (Abschnitt, Sekunden ab Laufbeginn). */
 export function ballCrossings(t: Track): { ball: number; at: number; seg: number }[] {
   const out: { ball: number; at: number; seg: number }[] = [];
-  t.balls.forEach((b, bi) => {
+  t.pinballs.forEach((b, bi) => {
     let inside = -1;
     for (let i = 1; i < b.n; i++) {
       const steps = Math.max(1, Math.ceil(Math.hypot(b.x[i] - b.x[i - 1], b.z[i] - b.z[i - 1])));
@@ -550,7 +550,7 @@ export function buildFlipper(t: Track, detail: boolean, world: World): MechanicV
   const ballMat = toonMaterial({ vertexColors: true });
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0a0716, transparent: true, opacity: 0.55, depthWrite: false });
   disposables.push(ballMat, shadowMat);
-  for (const b of t.balls) {
+  for (const b of t.pinballs) {
     const geo = new THREE.SphereGeometry(b.radius, detail ? 22 : 14, detail ? 16 : 10);
     // Chrom mit Spiegelbändern – so sieht man sie rollen
     const pos = geo.getAttribute('position');
@@ -584,7 +584,7 @@ export function buildFlipper(t: Track, detail: boolean, world: World): MechanicV
     const q = lampen.count;
     const i = c.seg;
     // Warnpfeile quer über die Fahrbahn: zeigen, woher die Kugel kommt
-    const b = t.balls[c.ball];
+    const b = t.pinballs[c.ball];
     const k = Math.max(1, Math.min(b.n - 1, b.at.findIndex((a) => a > c.at)));
     const dirX = b.x[k] - b.x[k - 1];
     const dirZ = b.z[k] - b.z[k - 1];
@@ -677,7 +677,7 @@ export function buildFlipper(t: Track, detail: boolean, world: World): MechanicV
     }
     // Warnpfeile: blinken schneller, je näher die Kugel ist; brennen, solange sie quert
     for (const c of crossings) {
-      const b = t.balls[c.ball];
+      const b = t.pinballs[c.ball];
       const until = ballUntilPoint(b, time, c.at);
       const near = until <= BALL_WARN || until > b.period * b.every - 60;
       let lit = 0.05;
