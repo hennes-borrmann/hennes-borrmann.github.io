@@ -4,6 +4,7 @@
 // Diese Datei verbindet die Bausteine: Signaling-Endpunkte, Lobby,
 // Controller-Kopplung, Simulation, Darstellung und Diagnose.
 
+import { AutoBudget } from '../game/autoBudget';
 import { GameAudio } from '../audio';
 import { BUILD_ID } from '../build';
 import { BOT_NAMES, botCmd, newBrain, type BotBrain } from '../game/ai';
@@ -211,6 +212,8 @@ export class App {
   private viewMode: ViewMode = loadView();
   private readonly sound: Sound;
   /** Spielzeit auf diesem Gerät (steht auf der Startseite). */
+  /** Rechenzeit des Autopiloten je Tick, nach der Bildrate (autoBudget.ts). */
+  private readonly autoBudget = new AutoBudget();
   private readonly playTime = new PlayTime();
   /** Streckenbewertung nach jedem Rennen (geht an die Tabelle, siehe feedback.ts). */
   private readonly feedback = new Feedback(this.appRoot, BUILD_ID);
@@ -1029,6 +1032,11 @@ export class App {
     this.frames++;
 
     if (this.inGame && this.scene) {
+      // Autopilot: Rechenzeit je Tick nach der Bildrate (läuft es flüssig, darf er mehr rechnen).
+      const own = this.localState();
+      const ms = this.autoBudget.frame(wall * 1000, !!own && own.auto > 0);
+      if (this.hostGame) this.hostGame.autoBudgetMs = ms;
+      if (this.clientGame) this.clientGame.autoBudgetMs = ms;
       const alpha = this.ticker.advance();
       const view = this.hostGame ?? this.clientGame;
       if (view) {
@@ -1938,6 +1946,7 @@ export class App {
       // Nur Host, nur für Tests: einem Kart direkt ein Item geben.
       giveItem: (slot: number, item: number) => this.hostGame?.giveItem(slot, item),
       autoStats: () => this.hostGame?.autoStats() ?? null,
+      autoBudget: () => this.autoBudget.ms,
       progress: (slot: number) => (this.hostGame ? this.hostGame.progressOf(slot) * TRACK.step : 0),
       // Riesenkinderzimmer: Größe eines Karts setzen (Ticks; > 0 riesig, < 0 winzig) – nur beim Host.
       size: (slot: number, ticks: number) => this.hostGame?.debugSize(slot, ticks),
