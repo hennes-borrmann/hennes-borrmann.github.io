@@ -50,11 +50,12 @@ import {
   newState,
   turboStage,
   stepKart,
+  springEvent,
   type Cmd,
   type KartState,
   type StepEnv,
 } from './sim';
-import { GLIDE_SINK } from './mechanics';
+import { GLIDE_SINK, SPRING_PERFECT, TAP_WINDOW } from './mechanics';
 import { SURFACES } from './surface';
 import { EDGE_GLIDE, TRACK, addProgress, curvSeen, hazardLat, proj, projectOnTrack, rightX, rightZ, segDelta, walk, type Track } from './track';
 import { THING_OIL, THING_TIRE, THING_TOP } from '../net/protocol';
@@ -113,6 +114,14 @@ const ACTIONS: readonly (readonly [number, number, boolean | 2])[] = [
 const HOLD = 0.45;
 /** Steuerung „wie der Profi“ (eigener Eintrag nach ACTIONS). */
 const PROFI = ACTIONS.length;
+/**
+ * Trampolin: wie der Profi, aber mit einem frischen Drift-Tipp im zweiten Tick des Schritts (im ersten losgelassen, danach
+ * wieder los) – das Timing beim Aufprall (mechanics.ts: TAP_WINDOW, 13 Ticks, länger als ein Schritt: Einer der Tipps
+ * trifft immer). Nur gesucht, wo ein Trampolin nah ist (trampSoon).
+ */
+const TAP = PROFI + 1;
+/** So weit voraus (m, dazu der Weg eines Schritts) sucht trampSoon nach einem Trampolin. */
+const TAP_LOOK = 8;
 
 // Bewertung (Meter Fortschritt gleichwertig)
 const W_SPEED = 0.35;
@@ -121,6 +130,11 @@ const W_BOX = 15;
 /** Gewicht des Werts von Drift-Ladung und Schub (siehe turboValue). */
 const W_TURBO = 0.7;
 const W_WALL = 25;
+/**
+ * Trampolin: je perfekt getimtem Federn so viel (m) gutgeschrieben. Meist zahlt es sich ohnehin aus (Schub); wo nicht – in
+ * einer Kette erneuert erst das letzte Federn den Schub –, entscheidet es den Gleichstand: Der Autopilot timt dann trotzdem.
+ */
+const W_SPRING = 1;
 const W_SPIN = 40;
 const W_FALL = 600;
 const W_NEAR = 15;
@@ -680,6 +694,11 @@ export class AutoPlanner {
           this.next.push(this.expand(parent, a));
           steps += a === PROFI ? MACRO * 8 : MACRO;
         }
+        // Trampolin in der Nähe: dazu der Profi mit einem Drift-Tipp (das Timing beim Aufprall).
+        if (parent.depth >= this.calc && trampSoon(parent.s)) {
+          this.next.push(this.expand(parent, TAP));
+          steps += MACRO * 8;
+        }
         if (++this.cursor >= this.frontier.length) {
           this.frontier = select(this.next, this.fixed.length - 1, this.beam);
           this.next = [];
@@ -786,7 +805,7 @@ export class AutoPlanner {
     let cmds: Cmd[] | null = null;
     let brain: BotBrain | null = null;
     const mid: [number, number, number, number] = [s.x, s.y, s.z, s.seg];
-    if (a === PROFI) {
+    if (a === PROFI || a === TAP) {
       cmds = [];
       brain = { ...(parent.brain ?? this.brainTpl) };
     }
@@ -799,6 +818,8 @@ export class AutoPlanner {
         const ctx: BotContext = { tick: this.hostTick0 + tick, time, place: 1, smoke: false };
         c = botCmd(s, brain, this.othersAt(tick), true, ctx);
         c = { steer: c.steer, buttons: c.buttons & (BTN_GAS | BTN_BRAKE | BTN_DRIFT) };
+        // Drift-Tipp: im ersten Tick los, im zweiten gedrückt (frisch), danach wieder los.
+        if (a === TAP) c.buttons = k === 1 ? c.buttons | BTN_DRIFT : c.buttons & ~BTN_DRIFT;
         cmds.push(c);
       } else c = macroCmd(a, parent.steer, k, s);
       const before = s.seg;
@@ -812,6 +833,7 @@ export class AutoPlanner {
         falls++;
       }
       if (ev & HIT_EV) cost += W_SPIN;
+      if (springEvent(s) & SPRING_PERFECT) cost -= W_SPRING;
       if (!got && this.boxHere(s)) {
         got = true;
         cost -= W_BOX;
@@ -994,6 +1016,21 @@ export class AutoPlanner {
   }
 }
 
+/** Liegt ein Trampolin so nah voraus (TAP_LOOK m plus der Weg eines Schritts), dass in diesem Schritt ein Tipp zählen kann? */
+function trampSoon(s: KartState): boolean {
+  const t = TRACK;
+  if (t.trampolines.length === 0 || s.seg >= t.total || s.respawn > 0) return false;
+  const reach = Math.round((TAP_LOOK + (Math.hypot(s.vx, s.vz) * (MACRO + TAP_WINDOW)) / 60) / t.step);
+  // (An Gabelungen in beide Wege – welchen er nimmt, entscheidet die Suche.)
+  for (let i = 0, g = s.seg, f = -1; i <= reach; i++) {
+    if (t.trampA[g] >= 0 || (f >= 0 && t.trampA[f] >= 0)) return true;
+    if (f >= 0) f = t.next[f];
+    if (t.fork[g] >= 0 && f < 0) f = t.fork[g];
+    g = t.next[g];
+  }
+  return false;
+}
+
 /** Zusätzliches Ereignis der Planer-Simulation: ein Hindernis oder Ding hat das Kart erwischt. */
 const HIT_EV = 1 << 30;
 
@@ -1103,6 +1140,7 @@ function glideShort(s: KartState, v: number): number {
  * er beim Seitenwechsel noch zur alten Seite – die Richtung legt die Lenkung beim Ansetzen fest).
  */
 function macroCmd(a: number, from: number, k: number, s: KartState): Cmd {
+  // (Profi und Drift-Tipp tragen ihre Eingaben selbst – Node.cmds; hier nur der Notbehelf „geradeaus“.)
   const [steer, buttons, release] = ACTIONS[a < PROFI ? a : 2];
   const driftDir = s.driftDir;
   // Turbo-Kette: im Drift effizient laden (in die Driftrichtung lenken) und genau dann lösen, wenn Stufe 1 erreicht ist –

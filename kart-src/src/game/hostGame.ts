@@ -25,7 +25,7 @@ import {
 import { AI_MEDIUM, botCmd, botSpeed, newBrain, rubberBand, type BotBrain, type BotContext } from './ai';
 import { plannerHelper } from './plannerHelper';
 import { AutoPilot, autoPath, obstacles } from './planner';
-import { SIZE_MASS, sizeClass, sizeScale } from './mechanics';
+import { SIZE_MASS, SPRING_PERFECT, sizeClass, sizeScale } from './mechanics';
 import {
   BOMB_FUSE,
   BOMB_PASS_LOCK,
@@ -60,6 +60,7 @@ import {
   EV_HIT,
   EV_ITEM_READY,
   EV_LAND,
+  springEvent,
   EV_PAD,
   EV_TURBO,
   EV_USE_BOOST,
@@ -141,6 +142,7 @@ import {
   TRACK,
   centerHeight,
   groundNow,
+  trampAt,
   hazardLat,
   proj,
   projectOnTrack,
@@ -541,6 +543,7 @@ export class HostGame implements GameView {
         this.botCtx.place = k.place;
         this.botCtx.smoke = this.inSmoke(k.state);
         this.botCtx.boxes = this.boxTimers;
+        this.botCtx.mod = this.mod;
         // (Der Bohrer prallt am Führenden ab, solange der einen Stoßfänger hat oder gold ist.)
         const lead = this.drillTarget(k.slot);
         this.botCtx.leaderSafe = !!lead && (lead.state.guard > 0 || lead.state.gold > 0);
@@ -1002,6 +1005,10 @@ export class HostGame implements GameView {
     if (ev & EV_WALL) this.fx(k, 'wall');
     if (ev & EV_LAND) this.fx(k, 'land');
     if (ev & EV_FALL) this.fx(k, 'fall');
+    // Trampolin: Federn spürt man – perfekt getimt wie einen Schub.
+    const spring = springEvent(k.state);
+    if (spring & SPRING_PERFECT) this.fx(k, 'boost');
+    else if (spring !== 0) this.fx(k, 'land');
 
     if (!k.finished && this.phase === RACE_RUNNING && k.progress >= this.laps * TRACK.n) {
       k.finished = true;
@@ -1425,10 +1432,12 @@ export class HostGame implements GameView {
     const time = this.tick - this.goTick;
     const room = (k: number): number => Math.max(0, t.rh[k] - 1);
     const latAt = (k: number): number => Math.max(-room(k), Math.min(room(k), lat));
-    let g = groundNow(t, seg, 0, latAt(seg), time);
+    // (Durch ein Trampolin bricht er nicht – das Tuch ist kein Boden für ihn: dann ein Stück weiter vorn.)
+    const solid = (k: number): number => (trampAt(t, k, latAt(k)) >= 0 ? NO_GROUND : groundNow(t, k, 0, latAt(k), time));
+    let g = solid(seg);
     for (let i = 0; i < 80 && g === NO_GROUND; i++) {
       seg = walk(t, seg, 1, route);
-      g = groundNow(t, seg, 0, latAt(seg), time);
+      g = solid(seg);
     }
     // (Nirgends Boden in der Nähe: dort, wo man nach einem Sturz wieder aufgesetzt würde.)
     if (g === NO_GROUND) for (let i = 0; i < 400 && (t.respawn[seg] !== seg || (t.edge[seg] & EDGE_GAP) !== 0); i++) seg = t.next[seg];

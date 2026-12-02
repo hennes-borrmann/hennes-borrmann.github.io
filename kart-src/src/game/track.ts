@@ -70,6 +70,12 @@ import {
   raftAt,
   type Band,
   type MetroPlan,
+  type Trampoline,
+  TRAMP_EDGE,
+  TRAMP_LENGTH,
+  TRAMP_RISE,
+  TRAMP_RISE_MAX,
+  TRAMP_WALL_HEIGHT,
   VEH_METRO,
   VEH_STADTBAHN,
   lineFront,
@@ -165,6 +171,43 @@ export interface PathFeatures {
   rods?: { at: number; lat: number; period: number; phase: number }[];
   /** Sprungplatten: schleudern das Kart hoch (power = Steiggeschwindigkeit in m/s, ohne Angabe LAUNCH_SPEED). */
   launchers?: { at: number; lat?: number; halfWidth?: number; power?: number }[];
+  /**
+   * Trampoline (Sprungtücher; Physik: mechanics.ts „Trampoline“ und sim.ts). Anders als eine Sprungplatte, die immer
+   * gleich hoch schleudert, federt ein Trampolin elastisch: Der Hüpfer wächst mit dem Tempo, mit dem man drauffährt, und
+   * mit der Fallhöhe, aus der man landet; mehrere hintereinander ergeben eine Kette, die ohne Timing abklingt. Wer kurz vor
+   * dem Aufprall frisch auf Drift drückt (TAP_WINDOW), federt höher und bekommt Schub nach vorn – so wächst eine Kette, bis
+   * rise erreicht ist.
+   * - at: Beginn (Stützpunkt-Einheiten), length: Länge in Metern (ohne Angabe 6).
+   * - lat, halfWidth: seitliche Mitte und halbe Breite in Metern (ohne Angabe bzw. 0: Mitte, ganze Fahrbahn). Schmal
+   *   (1,5 … 2,5 m) heißt: bewusst ansteuern oder auslassen.
+   * - power: Stärke, Faktor auf den Hüpfer (ohne Angabe 1; sinnvoll 0,6 … 1,6).
+   * - rise: Obergrenze der Steighöhe über dem Tuch in Metern (ohne Angabe 4, höchstens 12) – unter Decken und in Tunneln
+   *   kleiner wählen; auch eine Kette mit Timing endet hier.
+   * - push: zusätzlicher Schub nach vorn bei jedem Federn in m/s (ohne Angabe 0).
+   * - up: Höhe des Tuchs über der Fahrbahn in Metern (ohne Angabe 0). Über 0,9 m kommt man nicht hinauf, nur von oben.
+   * - Liegt es in einer Lücke (ramps mit gap), ist es eine Insel: Dort trägt nur das Tuch – wer daneben fällt, stürzt ab.
+   *   Höhe der Insel = Höhe der Stützpunkte dort (+ up).
+   * - wall: −1 / 1 = an der linken / rechten Bande statt auf der Fahrbahn: Wer hineinfährt, wird quer zurückgeworfen;
+   *   tilt (Grad, 0 … 70) neigt das Tuch nach hinten, dann wirft es zugleich hoch. (lat, halfWidth und up gelten dann nicht.)
+   * - aim: Die KI steuert es an (Inseln immer; auf der Fahrbahn nur mit aim – etwa vor einer Stufe, die man nur im Sprung
+   *   nimmt).
+   * - skin: Optik-Schlüssel (render/mechanics/trampolines.ts: registerTrampolineSkin), ohne Angabe die Standard-Optik.
+   * Höchstens zwei Trampoline nebeneinander auf demselben Abschnitt.
+   */
+  trampolines?: {
+    at: number;
+    length?: number;
+    lat?: number;
+    halfWidth?: number;
+    power?: number;
+    rise?: number;
+    push?: number;
+    up?: number;
+    wall?: -1 | 1;
+    tilt?: number;
+    aim?: boolean;
+    skin?: string;
+  }[];
   /**
    * Böen: fegen im Takt quer über [from, to]. push = seitlicher Schub in m/s (nach rechts positiv),
    * period und phase in Sekunden, gust = Dauer einer Böe in Sekunden (ohne Angabe 2,6).
@@ -495,6 +538,13 @@ export interface Track {
   landmark: number;
   pads: BoostPad[];
   launchers: Launcher[];
+  /**
+   * Trampoline (mechanics.ts) und je Abschnitt, welche (höchstens zwei) dort liegen – Nummer in trampolines, −1 = keins.
+   * Liegt eins in einer Lücke, ist es dort der Boden (groundAt).
+   */
+  trampolines: Trampoline[];
+  trampA: Int16Array;
+  trampB: Int16Array;
   /** Anteil der Schwerkraft (1 = Erde). */
   gravity: number;
   /** Dunkle Strecke: es ist finster, Blitze erhellen sie (mechanics.ts, stormLight). */
@@ -1200,6 +1250,9 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     landmark: def.landmarkAt !== undefined ? mainSeg(def.landmarkAt) : Math.round(n * 0.845) % n,
     pads: [],
     launchers: [],
+    trampolines: [],
+    trampA: new Int16Array(total).fill(-1),
+    trampB: new Int16Array(total).fill(-1),
     gravity: def.gravity ?? 1,
     dark: def.dark !== undefined,
     flashes: (def.dark?.flashes ?? []).map((f) => ({ period: Math.round(f.period * 60), phase: Math.round(f.phase * 60), power: f.power })),
@@ -1259,6 +1312,37 @@ export function buildTrack(def: TrackDef, index = 0): Track {
       const seg = segAt(p, l.at);
       const half = l.halfWidth === 0 || l.halfWidth === undefined ? rh[seg] - 0.4 : l.halfWidth;
       track.launchers.push({ seg, length: Math.round(5 / step), lat: l.lat ?? 0, halfWidth: half, power: l.power ?? LAUNCH_SPEED });
+    }
+    // Trampoline: Abschnitte längs des Wegs; in einer Lücke sind sie Inseln.
+    for (const d of p.f.trampolines ?? []) {
+      const count = Math.max(1, Math.round((d.length ?? TRAMP_LENGTH) / p.step));
+      const k = track.trampolines.length;
+      const wall = d.wall === -1 || d.wall === 1 ? d.wall : 0;
+      let island = false;
+      let seg = -1;
+      span(p, p.meters(d.at), count * p.step, (g) => {
+        if (seg < 0) seg = g;
+        if (edge[g] & EDGE_GAP) island = true;
+        if (track.trampA[g] < 0) track.trampA[g] = k;
+        else if (track.trampB[g] < 0) track.trampB[g] = k;
+        else throw new Error(`${def.id}: mehr als zwei Trampoline auf Abschnitt ${g}`);
+      });
+      if (seg < 0) continue;
+      track.trampolines.push({
+        seg,
+        count,
+        lat: wall !== 0 ? wall * wh[seg] : (d.lat ?? 0),
+        halfWidth: wall !== 0 ? TRAMP_WALL_HEIGHT / 2 : d.halfWidth === undefined || d.halfWidth === 0 ? rh[seg] - 0.4 : d.halfWidth,
+        up: wall !== 0 ? 0 : (d.up ?? 0),
+        power: d.power ?? 1,
+        rise: Math.max(0.3, Math.min(TRAMP_RISE_MAX, d.rise ?? TRAMP_RISE)),
+        push: d.push ?? 0,
+        island: wall === 0 && island,
+        wall,
+        tilt: (Math.max(0, Math.min(70, d.tilt ?? 0)) * Math.PI) / 180,
+        aim: wall === 0 && (island || d.aim === true),
+        skin: d.skin ?? '',
+      });
     }
     for (const at of p.f.boxRows ?? []) {
       const seg = segAt(p, at);
@@ -2265,11 +2349,44 @@ export function sideLimit(t: Track, seg: number, side: number): number {
   return t.edge[seg] & (side > 0 ? EDGE_FREE_R : EDGE_FREE_L) ? t.free[seg] : t.wh[seg];
 }
 
+/** Liegt diese seitliche Lage auf dem Tuch dieses Trampolins (eines auf der Fahrbahn, nicht an der Bande)? */
+function onTramp(p: Trampoline, lat: number): boolean {
+  return p.wall === 0 && Math.abs(lat - p.lat) <= p.halfWidth + TRAMP_EDGE;
+}
+
+/** Das Trampolin unter dieser Stelle (Nummer in t.trampolines) – −1, wenn dort keins liegt. */
+export function trampAt(t: Track, seg: number, lat: number): number {
+  const a = t.trampA[seg];
+  if (a < 0) return -1;
+  if (onTramp(t.trampolines[a], lat)) return a;
+  const b = t.trampB[seg];
+  return b >= 0 && onTramp(t.trampolines[b], lat) ? b : -1;
+}
+
+/** Das Trampolin an der Bande dieser Seite (−1 links, 1 rechts) – −1, wenn dort keins hängt. */
+export function trampWallAt(t: Track, seg: number, side: number): number {
+  const a = t.trampA[seg];
+  if (a < 0) return -1;
+  if (t.trampolines[a].wall === side) return a;
+  const b = t.trampB[seg];
+  return b >= 0 && t.trampolines[b].wall === side ? b : -1;
+}
+
+/** Höhe des Tuchs von Trampolin k (in Ruhe) an einer projizierten Stelle. */
+export function trampTop(t: Track, k: number, seg: number, along: number, lat: number): number {
+  return centerHeight(t, seg, along) + lat * bankAt(t, seg, along) + t.trampolines[k].up;
+}
+
 /**
  * Höhe des Bodens an einer projizierten Stelle – oder NO_GROUND, wenn dort
  * eine Lücke ist bzw. das Kart über eine Kante ohne Bande hinaus ist.
+ * (Ein Trampolin ist Boden – auch als Insel mitten in einer Lücke.)
  */
 export function groundAt(t: Track, seg: number, along: number, lat: number): number {
+  if (t.trampA[seg] >= 0) {
+    const k = trampAt(t, seg, lat);
+    if (k >= 0) return trampTop(t, k, seg, along, lat);
+  }
   const e = t.edge[seg];
   if (e !== 0) {
     if (e & EDGE_GAP) return NO_GROUND;

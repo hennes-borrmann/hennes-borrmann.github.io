@@ -33,6 +33,7 @@ import { buildSnow } from './mechanics/snow';
 import { buildStorm } from './mechanics/storm';
 import { buildTide } from './mechanics/tide';
 import { buildTraffic } from './mechanics/traffic';
+import { buildTrampolines } from './mechanics/trampolines';
 import { buildTrain } from './mechanics/train';
 import { buildVolcano } from './mechanics/volcano';
 
@@ -99,6 +100,8 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.portals.length > 0) out.push(buildMirrors(track, detail));
   if (track.sizers.length > 0) out.push(buildSizers(track, detail));
   if (track.rails.length > 0) out.push(buildRails(track, detail));
+  // Trampoline (Standard-Optik oder die der Strecke: registerTrampolineSkin in mechanics/trampolines.ts)
+  if (track.trampolines.length > 0) out.push(buildTrampolines(track, detail, world));
   // Kristallmine: Sprengladungen, die Weiche zum Sprengort mit Signal und Geröll, der Querschlag der Lore
   if (track.def.theme === 'kristall') out.push(buildMine(track, detail));
   if (track.drums.length > 0) out.push(buildDrum(track, detail));

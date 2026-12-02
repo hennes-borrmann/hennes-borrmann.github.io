@@ -1105,3 +1105,114 @@ export function eraSince(e: Era, time: number): number {
 export const LOWG_STEER = 0.5;
 /** Eine Sprungplatte gibt diese Steiggeschwindigkeit (m/s), wenn nichts anderes angegeben ist. */
 export const LAUNCH_SPEED = 9;
+
+// --- Trampoline -------------------------------------------------------------------------
+// Ein Trampolin (PathFeatures.trampolines, Track.trampolines) ist ein gespanntes Sprungtuch: auf der Fahrbahn, als Insel
+// mitten in einer Lücke (dort trägt nur das Tuch) oder an der Bande. Anders als eine Sprungplatte (immer gleich hoch) ist
+// es elastisch:
+//   * Der eigene Hüpfer wächst mit dem Tempo, mit dem man drauffährt (trampOwn).
+//   * Wer aus der Höhe landet, bekommt den Überschuss seiner Fallgeschwindigkeit über diesen Hüpfer zum Teil zurück
+//     (TRAMP_KEEP) – nie mehr, als er hineingefallen ist: Eine Kette klingt ohne Timing auf den eigenen Hüpfer ab.
+//   * Timing: Ein frischer Druck auf Drift höchstens TAP_WINDOW Ticks vor dem Aufprall (oder in seinem Schritt) ist
+//     „perfekt“ – der Hüpfer wird um TRAMP_LIFT höher, der ganze Überschuss kommt zurück, und beim Abheben gibt es Schub
+//     nach vorn (TRAMP_PUSH, TRAMP_BOOST). So wächst eine Kette – bis zur Obergrenze der Steighöhe (Trampoline.rise).
+//     Ein gehaltener Knopf zählt nicht, und wer im Sprung zu früh drückt, hat seinen Versuch für diesen Sprung verschenkt.
+//   * Takt statt Höhe: Bei geringer Schwerkraft (Mond, Mondscheinfahrt) wird alles Steigen mit der Schwerkraft kleiner.
+//     So bleiben Flugzeit und Weite gleich – eine Kette über einer Lücke trägt bei jeder Schwerkraft –, und niedriger
+//     als auf der Erde ist der Sprung dann ohnehin.
+// Die Rechnung steht in sim.ts (stepKart: „Trampolin“), hier nur Maße und Formeln.
+
+/** Ein Trampolin auf der Strecke. */
+export interface Trampoline {
+  /** Erster Abschnitt und Zahl der Abschnitte, die es bedeckt (längs des Wegs, auf dem es liegt). */
+  seg: number;
+  count: number;
+  /** Seitliche Mitte und halbe Breite des Tuchs (Meter; an der Bande: Lage der Bande und halbe Höhe des Tuchs). */
+  lat: number;
+  halfWidth: number;
+  /** Höhe des Tuchs über der Fahrbahn (Meter). Über 0,9 m kommt man nicht hinauf, nur hinab (eine Stufe). */
+  up: number;
+  /** Stärke: Faktor auf den eigenen Hüpfer (1 = gewöhnlich). */
+  power: number;
+  /** Obergrenze der Steighöhe über dem Tuch (Meter) – gegen Decken und Tunnel; auch eine Kette mit Timing endet hier. */
+  rise: number;
+  /** Zusätzlicher Schub nach vorn bei jedem Federn (m/s, auch ohne Timing). */
+  push: number;
+  /** Insel: liegt in einer Lücke (EDGE_GAP) und ist dort der einzige Boden. */
+  island: boolean;
+  /** An der Bande: −1 links, 1 rechts; 0 = liegt auf der Fahrbahn. */
+  wall: number;
+  /** An der Bande: Neigung des Tuchs aus der Senkrechten (Radiant; 0 = senkrecht, wirft nur quer zurück). */
+  tilt: number;
+  /** Die KI steuert es an (Inseln immer). */
+  aim: boolean;
+  /** Optik-Schlüssel (render/mechanics/trampolines.ts: registerTrampolineSkin); '' = Standard. */
+  skin: string;
+}
+
+/** Eigener Hüpfer (m/s nach oben): Grundwert und Zuwachs je m/s Tempo, mit dem man drauffährt. */
+export const TRAMP_BASE = 3;
+export const TRAMP_SPEED = 0.26;
+/** Ohne Timing: dieser Anteil des Überschusses der Fallgeschwindigkeit über den eigenen Hüpfer kommt zurück. */
+export const TRAMP_KEEP = 0.8;
+/** Perfektes Timing: der eigene Hüpfer mal TRAMP_LIFT, dazu der ganze Überschuss. */
+export const TRAMP_LIFT = 1.25;
+/** Perfektes Timing: so viel Schub nach vorn (m/s) beim Abheben – aber nur bis TRAMP_PUSH_TO (m/s, mal Tempo-Faktor). */
+export const TRAMP_PUSH = 2.5;
+export const TRAMP_PUSH_TO = 28.5;
+/** Perfektes Timing: so viele Ticks Schub – er wirkt, sobald wieder Boden unter den Rädern ist; nach einem gewöhnlichen Sprung bleibt etwa so viel wie nach einem Mini-Turbo. */
+export const TRAMP_BOOST = 90;
+/**
+ * Abstoßen in Blickrichtung: Beim Federn dreht die Flugrichtung höchstens so weit (Radiant) zur Nase des Karts. Wer in der
+ * Luft lenkt, springt so beim nächsten Federn dorthin – eine Kette darf Bögen und Haken schlagen.
+ */
+export const TRAMP_TURN = 0.45;
+/** An der Bande: der eigene Rückstoß (m/s) – wie der Hüpfer, nur quer. */
+export const TRAMP_WALL_KICK = 10;
+/** Obergrenze der Steighöhe (m), wenn nichts angegeben ist, und Höchstwert jeder Angabe. */
+export const TRAMP_RISE = 4;
+export const TRAMP_RISE_MAX = 12;
+/** So weit (m) über den Rand des Tuchs hinaus trägt und federt es noch (das Kart ist breiter als ein Punkt). */
+export const TRAMP_EDGE = 0.35;
+/** Länge (m), wenn nichts angegeben ist. */
+export const TRAMP_LENGTH = 6;
+/** Höhe des Tuchs an der Bande (m über der Fahrbahn). */
+export const TRAMP_WALL_HEIGHT = 1.8;
+
+/** KartState.springKind: wie das letzte Federn war. */
+export const SPRING_HOP = 1;
+export const SPRING_PERFECT = 2;
+/** … und ob es an der Bande war. */
+export const SPRING_WALL = 4;
+/** So lange (Ticks) zählt KartState.spring nach dem Federn hoch, dann steht es wieder auf 0. */
+export const SPRING_MEMORY = 240;
+
+/**
+ * Timing (KartState.tap): Bit TAP_HELD = der Drift-Knopf war im vorigen Schritt gedrückt; darunter der Zustand des
+ * Versuchs – 0 offen, 1 … TAP_WINDOW + 1 = so viele Ticks seit einem frischen Druck (+1), TAP_SPENT = verschenkt (in
+ * der Luft zu früh gedrückt; erst die nächste Berührung mit Boden oder Tuch gibt einen neuen Versuch).
+ */
+export const TAP_HELD = 128;
+export const TAP_STATE = 127;
+export const TAP_SPENT = 127;
+/** Ein frischer Druck zählt, wenn er höchstens so viele Ticks vor dem Aufprall kam (0 = im selben Schritt). */
+export const TAP_WINDOW = 12;
+
+/** Eigener Hüpfer (m/s) bei diesem Tempo (m/s), dieser Stärke und diesem Anteil der Schwerkraft (1 = Erde). */
+export function trampOwn(speed: number, power: number, grav: number): number {
+  return power * (TRAMP_BASE + TRAMP_SPEED * Math.max(0, speed)) * grav;
+}
+
+/**
+ * Steiggeschwindigkeit nach dem Federn (m/s): fall = Fallgeschwindigkeit beim Aufprall (m/s, positiv nach unten), own
+ * = eigener Hüpfer (trampOwn), cap = Obergrenze (m/s, aus Trampoline.rise).
+ */
+export function trampOut(fall: number, own: number, perfect: boolean, cap: number): number {
+  const extra = Math.max(0, fall - own);
+  return Math.min(cap, perfect ? own * TRAMP_LIFT + extra : own + TRAMP_KEEP * extra);
+}
+
+/** Obergrenze der Steiggeschwindigkeit (m/s) für die Steighöhe rise (m) bei der Fallbeschleunigung g (m/s²). */
+export function trampCap(rise: number, g: number): number {
+  return Math.sqrt(2 * Math.max(0.1, g) * rise);
+}

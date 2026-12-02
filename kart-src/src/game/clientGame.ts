@@ -24,6 +24,7 @@ import {
 } from '../net/protocol';
 import type { BotContext } from './ai';
 import { plannerHelper } from './plannerHelper';
+import { SPRING_PERFECT } from './mechanics';
 import { AutoPilot, autoPath, obstacles } from './planner';
 import { EntityInterp, lerpState } from './interp';
 import {
@@ -35,6 +36,7 @@ import {
   EV_HIT,
   EV_ITEM_READY,
   EV_LAND,
+  springEvent,
   EV_PAD,
   EV_TURBO,
   EV_USE_BOOST,
@@ -250,6 +252,10 @@ export class ClientGame implements GameView {
     if (ev & EV_ITEM_READY) this.onFx?.('item');
     if (ev & EV_LAND) this.onFx?.('land');
     if (ev & EV_FALL) this.onFx?.('fall');
+    // Trampolin: Federn spürt man – perfekt getimt wie einen Schub.
+    const spring = springEvent(this.predicted);
+    if (spring & SPRING_PERFECT) this.onFx?.('boost');
+    else if (spring !== 0) this.onFx?.('land');
 
     this.stats.pending = this.pending.length;
     const recent = this.pending.slice(-CMD_REDUNDANCY);

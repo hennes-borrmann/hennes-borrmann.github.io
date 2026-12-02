@@ -50,6 +50,11 @@ import {
   ITEM_TIRE,
   ITEM_TOP,
   ITEM_WING,
+  DT,
+  GRAVITY,
+  TRAMP_LIFT_OFF,
+  V_BOOST,
+  V_MAX,
   bankGrip,
   forwardSpeed,
   twistYaw,
@@ -59,9 +64,14 @@ import {
   windPush,
 } from './sim';
 import { CRAWLER_LEG_HALF, CRAWLER_LEG_HALF_WIDTH, CRAWLER_LEG_U, CRAWLER_LEG_W, CRAWLER_SLAB, planUntil, PULSE_AVALANCHE, PULSE_BUBBLE, PULSE_KICK, PULSE_ROD, FLOOD_FROM, floodPeak, gustStrength, gustWarning, planActive, portalOpen, pulseCycle, SIZE_WARN, sizeClass, raftAt, tideLevel, tidePhase, vehicleAt, vehicleSpeed, bandLineLat } from './mechanics';
+import { TAP_HELD, TRAMP_PUSH, TRAMP_PUSH_TO, TRAMP_TURN, trampCap, trampOut, trampOwn } from './mechanics';
+import { MOD_MOON, MOON_GRAVITY } from './mods';
 import { SURFACES } from './surface';
 import {
   EDGE_BAND,
+  NO_GROUND,
+  groundAt,
+  trampAt,
   EDGE_TWIST,
   curvSeen,
   bandMeters,
@@ -158,6 +168,18 @@ export interface BotBrain {
   sd: number;
   sdK: number;
   sdDir: number;
+  /**
+   * Trampoline (siehe trampPlan): die Kette voraus, für die geplant ist (Abschnitt ihres ersten angesteuerten Trampolins;
+   * −1 = keine), das Anlauftempo dafür (m/s; 0 = frei) und ob Timing dort sicher ist.
+   */
+  trampSeg: number;
+  trampV: number;
+  /** … mit welchem Tempo-Faktor geplant ist (botSpeed hält ihn bis hinter die Kette – der Schub hängt an ihm) … */
+  trampSf: number;
+  /** … und bei welchem Federn der Kette sie timt (Bit i = beim i-ten; vorab ausgewürfelt und mit der Vorschau geprüft). */
+  trampMask: number;
+  /** Das nächste Federn: 0 = noch nicht entschieden, 1 = mit Timing, −1 = ohne, 2 = gedrückt. */
+  trampTry: number;
 }
 
 /** Was die KI außer den Kart-Zuständen über das Rennen wissen muss. */
@@ -174,6 +196,8 @@ export interface BotContext {
   leaderSafe?: boolean;
   /** Item-Kisten: Wartezeit je Kiste, bis sie wieder steht (0 = steht da – das sieht jeder Mensch auch); ohne Angabe gelten alle als da. */
   boxes?: Uint16Array;
+  /** Modifikation der Spezialrunde (mods.ts) – die Schwerkraft der Mondscheinfahrt zählt für die Vorhersage am Trampolin. */
+  mod?: number;
 }
 
 const SKILL = [0.95, 0.91, 0.93, 0.89];
@@ -198,6 +222,10 @@ const KICK_DARE = [0.05, 0.15, 0.55, 0.95, 1];
 const TRAIN_DARE = [0.05, 0.1, 0.5, 0.9, 0.95];
 /** So oft fährt die KI durch einen Größenring, um die Abkürzung dahinter zu nehmen. */
 const SIZE_DARE = [0.05, 0.15, 0.55, 0.9, 0.95];
+/** So oft versucht die KI auf einem Trampolin das Timing (der Autopilot immer). */
+export const TRAMP_DARE = [0.05, 0.15, 0.5, 0.8, 0.97];
+/** … so viele Ticks vor dem Aufprall drückt sie dann (mitten im Zeitfenster TAP_WINDOW). */
+const TRAMP_LEAD = 3;
 
 export function newBrain(slot: number, level = AI_MEDIUM): BotBrain {
   const l = cleanAiLevel(level);
@@ -229,6 +257,11 @@ export function newBrain(slot: number, level = AI_MEDIUM): BotBrain {
     sd: 0,
     sdK: 0,
     sdDir: 0,
+    trampSeg: -1,
+    trampV: 0,
+    trampSf: 1,
+    trampMask: 0,
+    trampTry: 0,
   };
 }
 
@@ -635,6 +668,307 @@ function straightForDrift(s: KartState, vf: number, here: number, others: KartSt
   return true;
 }
 
+// --- Trampoline ---------------------------------------------------------------------------------------------------------
+// Eine Kette (die angesteuerten Trampoline, aim – Inseln immer) rechnet die KI vorher durch (previewFrom: dieselben Formeln
+// wie sim.ts, in der Ebene) und wählt das Anlauftempo, mit dem jede Landung auf einem Tuch oder auf festem Boden endet.
+// Bei welchem Federn sie timt, würfelt sie vorab nach Stärke aus (TRAMP_DARE; der Autopilot immer); kostet das zu viel
+// Anlauf oder passt es gar nicht, fährt sie ohne Timing. Im Flug rechnet sie vor jedem Federn vom jetzigen Stand aus nach
+// und korrigiert. Am Boden fährt sie eine Anfahrtslinie (trampApproach), in der Luft stellt sie die Nase auf das nächste
+// Trampolin – beim Federn dreht die Flugrichtung dorthin (TRAMP_TURN).
+
+/** Plan je Kette (siehe trampPlan). */
+export interface TrampPlan {
+  plain: number;
+  timed: number;
+}
+const trampPlans = new WeakMap<Track, Map<string, number>>();
+/** So weit vor dem ersten angesteuerten Trampolin beginnt die Vorschau (m): Ab da steht das Anlauftempo. */
+const TRAMP_RUNUP = 40;
+/** Geprüfte Anlauftempi (m/s): von V_MAX abwärts in diesen Schritten bis TRAMP_V_MIN. */
+const TRAMP_V_STEP = 0.5;
+const TRAMP_V_MIN = 12;
+/** Vorschau: so weit voraus (Abschnitte) höchstens; eine Kette endet, wo so weit (m) kein angesteuertes Trampolin mehr folgt. */
+const TRAMP_PATH = 420;
+const TRAMP_CHAIN_GAP = 40;
+/**
+ * Höher als eine Stufe: dort prallt man ab (sim.ts: STEP_MAX = 0,9 m). Die Vorschau rechnet mit weniger – sie soll nicht
+ * auf Messers Schneide planen, und die KI trifft weder Tempo noch Spur aufs Zehntel.
+ */
+const STEP_HIGH = 0.6;
+const PREVIEW_SEG = new Int32Array(TRAMP_PATH);
+const PREVIEW_LAT = new Float64Array(TRAMP_PATH);
+
+/** Wird das Trampolin k angesteuert? (Inseln immer, auf der Fahrbahn nur mit aim.) */
+function aimed(t: Track, seg: number): number {
+  const a = t.trampA[seg];
+  if (a < 0) return -1;
+  if (t.trampolines[a].aim) return a;
+  const b = t.trampB[seg];
+  return b >= 0 && t.trampolines[b].aim ? b : -1;
+}
+
+/**
+ * Wohin die KI nach dem Federn auf dem Trampolin am Wegpunkt i (PREVIEW_SEG) zielt: auf die Mitte des nächsten angesteuerten
+ * Trampolins dahinter – hinter dem letzten ein Stück geradeaus auf dessen Spur. Ergebnis in AIM_AT (x, z).
+ */
+const AIM_AT = { x: 0, z: 0 };
+/** Letzter Wegpunkt der Kette, die previewFrom gerade rechnet. */
+let PREVIEW_LAST = 0;
+function aimAfter(t: Track, i: number, k: number): void {
+  for (let j = i; j <= PREVIEW_LAST; j++) {
+    const a = aimed(t, PREVIEW_SEG[j]);
+    if (a >= 0 && a !== k) {
+      const g = PREVIEW_SEG[Math.min(TRAMP_PATH - 1, j + (t.trampolines[a].count >> 1))];
+      AIM_AT.x = t.px[g] + rightX(t, g) * t.trampolines[a].lat;
+      AIM_AT.z = t.pz[g] + rightZ(t, g) * t.trampolines[a].lat;
+      return;
+    }
+  }
+  const g = PREVIEW_SEG[Math.min(TRAMP_PATH - 1, i + Math.round(20 / t.step))];
+  AIM_AT.x = t.px[g] + rightX(t, g) * PREVIEW_LAT[Math.min(TRAMP_PATH - 1, i)];
+  AIM_AT.z = t.pz[g] + rightZ(t, g) * PREVIEW_LAT[Math.min(TRAMP_PATH - 1, i)];
+}
+
+/**
+ * Anfahrt einer Kette (Wegpunkte path, erstes angesteuertes Trampolin ab Wegpunkt first) für ein Kart bei (x, z): Beim
+ * Federn behält das Kart seine Richtung (bis auf TRAMP_TURN) – und vor dem ersten Trampolin bleibt in der Luft kaum Zeit,
+ * die Nase zu drehen. Also kommt die KI auf der Linie an, die vom Aufsetzpunkt auf dem ersten (TRAMP_LAND m hinter seinem
+ * Anfang, auf seiner Mitte) zur Mitte des zweiten führt (ohne zweites: geradeaus über das erste): weiter weg als
+ * TRAMP_LINE m zielt sie auf einen Punkt dieser Linie davor, näher auf die Mitte des zweiten. Ergebnis in APPROACH (x, z).
+ */
+const APPROACH = { x: 0, z: 0 };
+const TRAMP_LAND = 2;
+const TRAMP_LINE = 14;
+function trampApproach(t: Track, path: Int32Array, n: number, first: number, x: number, z: number): void {
+  const k1 = aimed(t, path[first]);
+  const p1 = t.trampolines[k1];
+  const g1 = path[Math.min(n - 1, first + Math.round(TRAMP_LAND / t.step))];
+  const lx = t.px[g1] + rightX(t, g1) * p1.lat;
+  const lz = t.pz[g1] + rightZ(t, g1) * p1.lat;
+  let cx: number;
+  let cz: number;
+  if (trampSecond(t, path, n, first) >= 0) {
+    cx = VIA.x;
+    cz = VIA.z;
+  } else {
+    const g = path[Math.min(n - 1, first + p1.count)];
+    cx = t.px[g] + rightX(t, g) * p1.lat;
+    cz = t.pz[g] + rightZ(t, g) * p1.lat;
+  }
+  if (Math.hypot(lx - x, lz - z) <= TRAMP_LINE) {
+    APPROACH.x = cx;
+    APPROACH.z = cz;
+    return;
+  }
+  const d = Math.hypot(cx - lx, cz - lz) || 1;
+  APPROACH.x = lx - ((cx - lx) / d) * (TRAMP_LINE * 0.6);
+  APPROACH.z = lz - ((cz - lz) / d) * (TRAMP_LINE * 0.6);
+}
+
+/** Mitte des zweiten angesteuerten Trampolins ab Wegpunkt first (in VIA) und ihr Wegpunkt – −1, wenn es keins gibt. */
+const VIA = { x: 0, z: 0, lat: 0 };
+function trampSecond(t: Track, path: Int32Array, n: number, first: number): number {
+  const k1 = aimed(t, path[first]);
+  if (k1 < 0) return -1;
+  const end = Math.min(n, first + t.trampolines[k1].count + Math.round(TRAMP_CHAIN_GAP / t.step));
+  for (let i = first + t.trampolines[k1].count; i < end; i++) {
+    const a = aimed(t, path[i]);
+    if (a < 0 || a === k1) continue;
+    const p2 = t.trampolines[a];
+    const i2 = Math.min(n - 1, i + (p2.count >> 1));
+    VIA.x = t.px[path[i2]] + rightX(t, path[i2]) * p2.lat;
+    VIA.z = t.pz[path[i2]] + rightZ(t, path[i2]) * p2.lat;
+    VIA.lat = p2.lat;
+    return i2;
+  }
+  return -1;
+}
+
+/**
+ * Vorschau einer Kette ab (x, z) bei Abschnitt seg auf dem Weg route: Höhe y, Steigen vy, Bewegung (vx, vz) m/s, am Boden oder
+ * in der Luft – das i-te Federn mit Timing, wenn Bit i von mask gesetzt ist –, bis hinter dem letzten angesteuerten Trampolin
+ * wieder fester Boden kommt. Gerechnet wird wie in sim.ts in der Ebene: in der Luft geradeaus (auch wo die Strecke biegt);
+ * am Boden fährt die KI die Anfahrtslinie (trampApproach); beim Federn dreht die Flugrichtung (bis TRAMP_TURN) zum
+ * nächsten Trampolin – so, wie die KI in der Luft die Nase dorthin stellt (botCmd). sf = Tempo-Faktor (für den Schub), ga =
+ * Fallbeschleunigung. true = ohne Sturz und ohne an einer Stufe hängen zu bleiben.
+ */
+function previewFrom(t: Track, x: number, z: number, seg: number, route: number, y: number, vy: number, vx: number, vz: number, air: boolean, mask: number, sf: number, ga: number): boolean {
+  let last = -1;
+  let first = -1;
+  const apart = Math.round(TRAMP_CHAIN_GAP / t.step);
+  for (let i = 0, g = seg; i < TRAMP_PATH; i++) {
+    PREVIEW_SEG[i] = g;
+    // (Nur die erste Kette: Was später kommt, plant die KI, wenn sie dort ist.)
+    if (aimed(t, g) >= 0 && (last < 0 || i - last <= apart)) {
+      last = i;
+      if (first < 0) first = i;
+    }
+    g = walk(t, g, 1, route);
+  }
+  if (last < 0) return true;
+  PREVIEW_LAST = last;
+  let want = Number.NaN;
+  for (let i = TRAMP_PATH - 1; i >= 0; i--) {
+    const a = aimed(t, PREVIEW_SEG[i]);
+    if (a >= 0) want = t.trampolines[a].lat;
+    PREVIEW_LAT[i] = want;
+  }
+  for (let i = last + 1; i < TRAMP_PATH; i++) PREVIEW_LAT[i] = PREVIEW_LAT[last];
+  // Am Boden: auf der Anfahrtslinie (trampApproach), wie botCmd.
+  let h = Math.hypot(vx, vz);
+  let i = 0;
+  let bounce = 0;
+  for (let tick = 0; tick < 900; tick++) {
+    if (!air && i < first) {
+      trampApproach(t, PREVIEW_SEG, TRAMP_PATH, first, x, z);
+      const dx = APPROACH.x - x;
+      const dz = APPROACH.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d > 1) {
+        vx = (dx / d) * h;
+        vz = (dz / d) * h;
+      }
+    }
+    x += vx * DT;
+    z += vz * DT;
+    projectOnTrack(t, x, z, seg);
+    seg = proj.seg;
+    // Wegpunkt nachführen (die Abschnitte kommen der Reihe nach).
+    for (let j = 0; j < 6 && i < TRAMP_PATH - 1 && PREVIEW_SEG[i] !== seg; j++) i++;
+    if (PREVIEW_SEG[i] !== seg) for (let j = 0; j < 6 && i > 0 && PREVIEW_SEG[i] !== seg; j++) i--;
+    if (i >= TRAMP_PATH - 2) return true;
+    const lat = proj.lat;
+    const y0 = y;
+    if (air) {
+      vy -= ga * DT;
+      y += vy * DT;
+    }
+    const g = groundAt(t, seg, proj.along, lat);
+    if (g === NO_GROUND) {
+      if (!air) {
+        air = true;
+        vy = 0;
+      }
+      if (y < t.py[seg] - t.fallDepth) return false;
+      continue;
+    }
+    if (g > y0 + STEP_HIGH) {
+      // Eine Kante höher als eine Stufe: Wer schon darunter ist, fällt weiter (bis er abgestürzt ist); sonst prallt er ab.
+      if (air && y0 < t.py[seg] - STEP_HIGH && y >= t.py[seg] - t.fallDepth) continue;
+      return false;
+    }
+    if (!air || y <= g) {
+      const k = trampAt(t, seg, lat);
+      if (k >= 0) {
+        const p = t.trampolines[k];
+        const own = trampOwn(h, p.power, ga / GRAVITY);
+        const timed = ((mask >>> Math.min(31, bounce++)) & 1) === 1;
+        vy = trampOut(air ? Math.max(0, -vy) : 0.5, own, timed, trampCap(p.rise, ga));
+        let want2 = h + p.push;
+        if (timed) want2 = Math.max(want2, Math.min(h + p.push + TRAMP_PUSH, TRAMP_PUSH_TO * sf + p.push));
+        h = Math.min(want2, Math.max(h, V_BOOST * 1.2));
+        // Abstoßen in Blickrichtung: Die KI hat die Nase schon auf das nächste Trampolin gestellt.
+        aimAfter(t, i, k);
+        const cur = Math.atan2(vx, vz);
+        const turn = Math.max(-TRAMP_TURN, Math.min(TRAMP_TURN, wrapAngle(Math.atan2(AIM_AT.x - x, AIM_AT.z - z) - cur)));
+        vx = Math.sin(cur + turn) * h;
+        vz = Math.cos(cur + turn) * h;
+        y = g + TRAMP_LIFT_OFF;
+        vy = Math.sqrt(Math.max(0, vy * vy - 2 * ga * TRAMP_LIFT_OFF));
+        air = true;
+        continue;
+      }
+      // Fester Boden: hinter der Kette angekommen?
+      if (i > last) return true;
+      air = false;
+      y = g;
+      vy = 0;
+    }
+  }
+  return true;
+}
+
+/** Vorschau ab TRAMP_RUNUP m vor Trampolin first, am Boden mit Tempo v (m/s) – siehe previewFrom. */
+function trampPreview(t: Track, first: number, v: number, mask: number, sf: number): boolean {
+  const k0 = t.trampolines[first];
+  const route = t.branchOf[k0.seg] >= 0 ? 1 << t.branchOf[k0.seg] : 0;
+  let seg = k0.seg;
+  for (let i = 0; i < Math.round(TRAMP_RUNUP / t.step); i++) seg = t.prev[seg];
+  const y = groundAt(t, seg, 0, k0.lat);
+  const x = t.px[seg] + rightX(t, seg) * k0.lat;
+  const z = t.pz[seg] + rightZ(t, seg) * k0.lat;
+  return y !== NO_GROUND && previewFrom(t, x, z, seg, route, y, 0, t.tx[seg] * v, t.tz[seg] * v, false, mask, sf, GRAVITY * t.gravity);
+}
+
+/**
+ * Höchstes sicheres Anlauftempo (m/s; 0 = keins) für die Kette ab Trampolin first, einen Fahrer mit dem Tempo-Faktor sf
+ * (Höchsttempo V_MAX · sf) und das Timing mask (Bit i = beim i-ten Federn): das schnellste, bei dem auch die Nachbarn je
+ * einen Schritt darüber und darunter sicher sind – die KI trifft es nie aufs Zehntel. Je Strecke einmal gerechnet.
+ */
+function trampBest(t: Track, first: number, sf: number, mask: number): number {
+  let map = trampPlans.get(t);
+  if (!map) trampPlans.set(t, (map = new Map()));
+  const key = `${first}:${Math.round(sf * 500)}:${mask >>> 0}`;
+  const have = map.get(key);
+  if (have !== undefined) return have;
+  const top = Math.floor((V_MAX * sf) / TRAMP_V_STEP) * TRAMP_V_STEP;
+  const n = Math.max(0, Math.floor((top - TRAMP_V_MIN) / TRAMP_V_STEP) + 1);
+  // Von oben nach unten, jede Vorschau erst, wenn sie gebraucht wird (meist trägt schon das Höchsttempo).
+  const ok: (boolean | undefined)[] = [];
+  const safe = (i: number): boolean => (ok[i] ??= trampPreview(t, first, top - i * TRAMP_V_STEP, mask, sf));
+  let best = 0;
+  for (let i = 0; i < n && best === 0; i++) if (safe(i) && (i === 0 || safe(i - 1)) && (i === n - 1 || safe(i + 1))) best = top - i * TRAMP_V_STEP;
+  map.set(key, best);
+  return best;
+}
+
+/**
+ * Plan der KI für die Kette ab Trampolin first (Nummer in t.trampolines) bei Tempo-Faktor sf: das höchste sichere
+ * Anlauftempo ohne Timing (plain), mit Timing bei jedem Federn (timed) – je m/s, 0 = keins. Zum Prüfen einer Strecke: Eine
+ * Kette, die die Route verlangt, braucht plain > 0 für jede Stärke (sf etwa 0,78 … 1).
+ */
+export function trampPlan(t: Track, first: number, sf: number): TrampPlan {
+  return { plain: trampBest(t, first, sf, 0), timed: trampBest(t, first, sf, -1) };
+}
+
+/** Vorhersage des nächsten Aufpralls (trampImpact): auf welchem Trampolin (−1 = keins, fester Boden). */
+const IMPACT = { k: -1, seg: 0 };
+
+/**
+ * In wie vielen Schritten setzt das Kart auf (in der Luft) bzw. rollt es auf ein Trampolin (am Boden)? 0 = nicht in limit
+ * Schritten. Wohin, steht in IMPACT. ga = Fallbeschleunigung (m/s²).
+ */
+function trampImpact(t: Track, s: KartState, ga: number, limit: number): number {
+  let x = s.x;
+  let z = s.z;
+  let y = s.y;
+  let vy = s.vy;
+  let seg = s.seg;
+  let air = (s.flags & FLAG_AIR) !== 0;
+  if (!air) vy = 0;
+  for (let n = 1; n <= limit; n++) {
+    x += s.vx * DT;
+    z += s.vz * DT;
+    projectOnTrack(t, x, z, seg);
+    seg = proj.seg;
+    const g = groundAt(t, seg, proj.along, proj.lat);
+    // (Am Boden über eine Kante hinaus: von dort an fällt es.)
+    if (!air && (g === NO_GROUND || g < y - 0.3)) air = true;
+    if (air) {
+      vy -= ga * DT;
+      y += vy * DT;
+      if (g === NO_GROUND || y > g) continue;
+    } else y = g;
+    const k = trampAt(t, seg, proj.lat);
+    if (air || k >= 0) {
+      IMPACT.k = k;
+      IMPACT.seg = seg;
+      return n;
+    }
+  }
+  return 0;
+}
+
 /** Bits aller Kanten-Eigenschaften der nächsten Meter (Lücke, fehlende Bande). */
 function edgesAhead(toM: number): number {
   const t = TRACK;
@@ -776,6 +1110,117 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
   const gapAhead = (edges & EDGE_GAP) !== 0;
   b.runUp = gapAhead && !air;
   const openAhead = (edgesAhead(24) & (EDGE_OPEN_L | EDGE_OPEN_R)) !== 0;
+
+  // --- Trampoline: eine Kette planen (Anlauftempo), die Tücher ansteuern, das Timing ---
+  /** Spur und Abschnitt, auf den gelenkt wird (NaN / −1 = wie sonst), Anlauftempo (0 = frei), jetzt auf Drift drücken. */
+  let trampLat = Number.NaN;
+  let trampSteer = -1;
+  let trampV = 0;
+  let trampPress = false;
+  /** In der Luft über einer Kette: von hier aus (dem vorhergesagten Aufprall) wird gezielt – die Nase zählt erst dort. */
+  let trampFromX = Number.NaN;
+  let trampFromZ = 0;
+  if (t.trampolines.length > 0) {
+    // Das nächste angesteuerte Trampolin voraus (in der Luft erst ein Stück voraus: das unter mir liegt schon hinter mir).
+    let ka = -1;
+    let ia = 0;
+    for (let i = air ? 3 : 0; i < PATH.length; i++) {
+      ka = aimed(t, PATH[i]);
+      if (ka >= 0) {
+        ia = i;
+        break;
+      }
+    }
+    const da = ia * t.step;
+    if (!air && s.springChain === 0) {
+      if (ka >= 0 && da <= TRAMP_RUNUP + 10) {
+        if (b.trampSeg !== t.trampolines[ka].seg) {
+          // Bei welchem Federn will sie timen (nach Stärke ausgewürfelt; der Autopilot immer)? Das passende Anlauftempo
+          // rechnet die Vorschau aus – kostet das Timing zu viel Anlauf oder passt es gar nicht, fährt sie ohne.
+          b.trampSeg = t.trampolines[ka].seg;
+          // (Die sehr leichte KI bekommt vor einer Lücke Anlauf – siehe botSpeed.)
+          b.trampSf = b.level === AI_VERY_EASY && gapAhead ? Math.max(b.skill, RUN_UP) : b.skill;
+          let mask = 0;
+          for (let i = 0; i < 16; i++) if (b.auto || random(b) < TRAMP_DARE[b.level]) mask |= 1 << i;
+          const plain = trampBest(t, ka, b.trampSf, 0);
+          const timed = mask === 0 ? 0 : trampBest(t, ka, b.trampSf, mask);
+          const ok = timed > 0 && timed >= plain - (pro || b.auto ? 2 : 3);
+          b.trampMask = ok ? mask : 0;
+          b.trampV = ok ? timed : plain;
+        }
+        trampV = b.trampV;
+      } else if (ka < 0 || b.trampSeg !== t.trampolines[ka].seg) {
+        b.trampSeg = -1;
+        b.trampV = 0;
+        b.trampMask = 0;
+      }
+    }
+    if (ka >= 0 && (air || da < TRAMP_RUNUP)) {
+      const k = t.trampolines[ka];
+      trampLat = k.lat;
+      trampSteer = PATH[Math.min(PATH.length - 1, ia + (k.count >> 1))];
+      // Am Boden: die Anfahrtslinie (trampApproach) – so liegt der Kurs nach dem ersten Federn schon richtig.
+      if (!air) {
+        trampApproach(t, PATH, PATH.length, ia, s.x, s.z);
+        projectOnTrack(t, APPROACH.x, APPROACH.z, PATH[Math.min(PATH.length - 1, ia)]);
+        trampLat = proj.lat;
+        trampSteer = proj.seg;
+      }
+    }
+    // Timing: Wann setzt das Kart auf einem Tuch auf? Je Federn einmal entscheiden, ob es versucht wird.
+    if (s.spring === 1) b.trampTry = 0;
+    let near = false;
+    const lookN = Math.min(PATH.length, Math.round((air ? 45 : Math.max(8, v * 0.45)) / t.step));
+    for (let i = 0; i < lookN && !near; i++) if (t.trampA[PATH[i]] >= 0) near = true;
+    if (near && s.spin === 0) {
+      const ga = GRAVITY * t.gravity * (ctx.mod === MOD_MOON ? MOON_GRAVITY : 1);
+      // (In der Luft weit voraus – ein Sprung dauert bis zu einer Sekunde, und die Nase braucht Zeit, sich zu drehen.)
+      const n = trampImpact(t, s, ga, air ? 70 : 30);
+      if (n > 0 && IMPACT.k >= 0) {
+        const k = t.trampolines[IMPACT.k];
+        // In der Luft: Beim Federn dreht die Flugrichtung zur Nase (TRAMP_TURN) – also schon jetzt auf das Trampolin danach
+        // zielen (bzw. hinter der Kette auf die Spur dort).
+        if (air && k.aim) {
+          let i0 = 0;
+          while (i0 < PATH.length - 1 && PATH[i0] !== IMPACT.seg) i0++;
+          trampLat = Number.NaN;
+          trampSteer = -1;
+          for (let i = i0; i < PATH.length; i++) {
+            const a = aimed(t, PATH[i]);
+            if (a >= 0 && a !== IMPACT.k) {
+              trampLat = t.trampolines[a].lat;
+              trampSteer = PATH[Math.min(PATH.length - 1, i + (t.trampolines[a].count >> 1))];
+              break;
+            }
+          }
+          // Hinter dem letzten: geradeaus auf die Spur ein Stück dahinter.
+          if (trampSteer < 0) trampSteer = PATH[Math.min(PATH.length - 1, i0 + Math.round(20 / t.step))];
+          trampFromX = s.x + s.vx * n * DT;
+          trampFromZ = s.z + s.vz * n * DT;
+        }
+        if (b.trampTry === 0) {
+          // In einer geplanten Kette wie geplant; ein Trampolin, das sie nicht ansteuert, ist ein Geschenk – nach Laune.
+          const planned = k.aim && b.trampSeg >= 0;
+          let want = planned ? ((b.trampMask >>> Math.min(31, s.springChain)) & 1) === 1 : b.auto || random(b) < TRAMP_DARE[b.level];
+          // Über einer Kette rechnet sie vom jetzigen Stand aus nach (wer daneben liegt, korrigiert): Passt der Rest der Kette
+          // so nicht, dann anders – sonst eben so, wie es kommt.
+          if (k.aim) {
+            projectOnTrack(t, s.x, s.z, s.seg);
+            const rest = b.trampMask >>> Math.min(31, s.springChain + 1);
+            const route = b.route;
+            const go = (w: boolean): boolean => previewFrom(t, s.x, s.z, s.seg, route, s.y, air ? s.vy : 0, s.vx, s.vz, air, (rest << 1) | (w ? 1 : 0), b.trampSf, ga);
+            if (!go(want) && go(!want)) want = !want;
+          }
+          b.trampTry = want ? 1 : -1;
+        }
+        // Ein frischer Druck: Der Knopf war im vorigen Schritt nicht gedrückt.
+        if (b.trampTry === 1 && n - 1 <= TRAMP_LEAD && (s.tap & TAP_HELD) === 0) {
+          trampPress = true;
+          b.trampTry = 2;
+        }
+      }
+    }
+  }
 
   // --- Zielpunkt voraus, in Kurven zur Innenseite versetzt ---
   const look = Math.max(8, Math.min(24, 6 + v * 0.6));
@@ -1267,11 +1712,14 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
       if (open) lat = portalWant;
     }
   }
+  // Trampolin voraus, das die Route verlangt: genau auf seine Mitte zu.
+  const aimAt = trampSteer >= 0 ? trampSteer : target;
+  if (trampLat === trampLat) lat = trampLat;
   AI_TRACE.lat = lat;
   AI_TRACE.jam = jam;
-  const txp = t.px[target] + rightX(t, target) * lat;
-  const tzp = t.pz[target] + rightZ(t, target) * lat;
-  let err = wrapAngle(Math.atan2(txp - s.x, tzp - s.z) - s.heading);
+  const txp = t.px[aimAt] + rightX(t, aimAt) * lat;
+  const tzp = t.pz[aimAt] + rightZ(t, aimAt) * lat;
+  let err = trampFromX === trampFromX ? wrapAngle(Math.atan2(txp - trampFromX, tzp - trampFromZ) - s.heading) : wrapAngle(Math.atan2(txp - s.x, tzp - s.z) - s.heading);
   // In der Böe schräg gegen den Wind stellen, so dass die Fahrt unterm Strich geradeaus geht.
   if (t.winds.length > 0) {
     projectOnTrack(t, s.x, s.z, s.seg);
@@ -1315,6 +1763,13 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
   // Vor einem Sprung zählt nur Anlauf.
   if (gapAhead || v < limit + 0.5) buttons |= BTN_GAS;
   else if (v > limit + (pro ? PRO.brakeOver : 5)) buttons |= BTN_BRAKE;
+  // Vor einer Trampolin-Kette: das geplante Anlauftempo (nie schneller, als die Kurven erlauben).
+  if (trampV > 0) {
+    const want = Math.min(trampV, limit + 0.5);
+    buttons &= ~(BTN_GAS | BTN_BRAKE);
+    if (v < want - 0.1) buttons |= BTN_GAS;
+    else if (v > want + 1.2) buttons |= BTN_BRAKE;
+  }
   // Kein Durchkommen im Verkehr: bremsen, bis sich eine Lücke auftut.
   if (jam && !gapAhead) buttons = (buttons & ~BTN_GAS) | (v > haltSpeed ? BTN_BRAKE : 0);
   // Autopilot hinter einem Kart, an dem kein Platz zum Vorbeifahren ist: dessen Tempo halten.
@@ -1328,8 +1783,9 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
     // Im Gleitflug lenkt es sich weich, aber wirksam.
     steer = Math.max(-1, Math.min(1, -err * 2.6));
   } else if (air) {
-    // In der Luft nur sanft ausrichten.
-    steer = Math.max(-0.5, Math.min(0.5, -err * 2));
+    // In der Luft nur sanft ausrichten (über einer Trampolin-Kette entschlossen: beim Federn zählt die Nase).
+    const most = trampSteer >= 0 ? 1 : 0.5;
+    steer = Math.max(-most, Math.min(most, -err * (trampFromX === trampFromX ? 8 : 2)));
   } else if (s.driftDir !== 0) {
     b.drifting++;
     const stillTurning = near * s.driftDir > 1 / 55;
@@ -1586,6 +2042,11 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
       b.stuck = 0;
     }
   }
+  // Trampolin, Timing: ein kurzer, frischer Druck auf Drift (am Boden kaum gelenkt – sonst begänne ein Drift).
+  if (trampPress) {
+    buttons |= BTN_DRIFT;
+    if (!air) steer = Math.max(-0.19, Math.min(0.19, steer));
+  } else if (b.trampTry === 2) buttons &= ~BTN_DRIFT;
   // Die Taste braucht eine Flanke: nie zwei Schritte hintereinander drücken.
   if (press && !b.itemPressed) buttons |= BTN_ITEM;
   b.itemPressed = (buttons & BTN_ITEM) !== 0;
@@ -1603,6 +2064,9 @@ export const RUN_UP = 0.9;
  * Sprung bekommt sie deshalb mindestens RUN_UP. Die anderen Stufen bleiben, wie sie sind.
  */
 export function botSpeed(b: BotBrain, factor: number): number {
+  // Vor und in einer Trampolin-Kette gilt der Tempo-Faktor, mit dem sie geplant ist (Anlauf und Schub hängen an ihm) – das
+  // Gummiband darf die Vorschau nicht verderben.
+  if (b.trampV > 0) return b.trampSf;
   return b.runUp && b.level === AI_VERY_EASY ? Math.max(factor, RUN_UP) : factor;
 }
 

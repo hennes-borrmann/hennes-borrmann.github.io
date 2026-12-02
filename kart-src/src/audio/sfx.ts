@@ -340,6 +340,10 @@ const LEVEL: Record<SfxName, number> = {
   beep: 1.6,
   liftoff: 3.2,
   crawler: 1.1,
+  // Trampolin: so laut wie eine Landung (der Federschlag kommt bei jedem Hüpfer, in einer Kette dicht hintereinander);
+  // perfekt etwas kräftiger, wie ein Schub.
+  boing: 2.6,
+  'boing-perfect': 3,
   rumble: 1.2,
   charge: 2,
   // Kristallmine: die Sprengung so kräftig wie der Meteorit (sie kommt ortsfest und muss aus 30 m über Motor und Musik
@@ -2149,6 +2153,30 @@ export class SfxPlayer {
           v.noise(f, f * 0.8, 0.04, 0.12, { q: 3, at: i * 0.105 + (k % 2) * 0.02, attack: 0.002 }).tone('triangle', f * 0.5, f * 0.46, 0.03, 0.03, { at: i * 0.105 });
         }
         if (k % 3 === 0) v.tone('sine', 2100, 2180, 0.22, 0.02, { attack: 0.05, at: 0.1 });
+        break;
+      }
+      // --- Trampolin ---
+      case 'boing':
+      case 'boing-perfect': {
+        // Das Kart federt auf einem Sprungtuch: Zuerst der dumpfe Schlag ins gespannte Tuch (tiefer Sinus, der rasch fällt,
+        // und braunes Rauschen als Bauch), dann der „Boing“ – ein runder Ton, der hochschnellt und dabei wackelt wie eine
+        // ausschwingende Feder (Vibrato 11 Hz, das ausklingt), mit leiser Quinte darüber; dazu das kurze, metallische
+        // Klirren der Randfedern (enge Rauschbänder um 3 kHz). Tonhöhe: pitch (stärkeres Federn höher). Perfekt getimt:
+        // derselbe Schlag, heller und kräftiger, danach ein aufsteigender Dreiklang (Dur, im Rechteck) und ein Rauschband,
+        // das nach oben zieht – wie ein Mini-Turbo.
+        const p = this.pitch;
+        const hi = name === 'boing-perfect';
+        v.tone('sine', 120 * p, 55, 0.14, 0.42, { attack: 0.003 })
+          .noise(420, 120, 0.1, 0.22, { type: 'lowpass', brown: true, attack: 0.002 })
+          .tone('sine', 170 * p, 430 * p * (hi ? 1.25 : 1), 0.42, 0.3, { at: 0.03, attack: 0.01, vibHz: 11, vibDepth: 0.09 })
+          .tone('triangle', 255 * p, 640 * p * (hi ? 1.25 : 1), 0.32, 0.07, { at: 0.04, attack: 0.015, vibHz: 11.5, vibDepth: 0.08 })
+          .noise(3200, 2600, 0.05, 0.09, { q: 4, at: 0.02, attack: 0.001 })
+          .noise(2700, 2300, 0.04, 0.06, { q: 4, at: 0.07, attack: 0.001 });
+        if (hi) {
+          v.notes('pulse25', [[79, 0.16, 0.09], [83, 0.23, 0.09], [86, 0.3, 0.2]], 0.09)
+            .notes('triangle', [[91, 0.3, 0.24]], 0.05)
+            .noise(900, 5200, 0.42, 0.14, { q: 1.3, at: 0.12, attack: 0.04 });
+        }
         break;
       }
       case 'cone': {
