@@ -16,7 +16,9 @@
 // genau vorhersagen lässt), danach der beste Verlauf; auf eine Abweichung vom Profi-Verlauf legt er sich erst fest, wenn
 // die Suche mindestens LOOK Schritte weiter ist. Der Profi-Verlauf bleibt immer in der Suche – so wird der Plan nie
 // schlechter als er. Jeden Tick vergleicht er das Kart mit dem, was der Plan erwartet; weicht es ab (Rempler, Treffer,
-// Korrektur durch den Host), plant er vom jetzigen Stand neu.
+// Korrektur durch den Host), plant er vom jetzigen Stand neu. Stürzte der Profi in der Rechenphase, würde er getroffen oder
+// prallte er an die Bande, endet sie früher (Notausgang). Über das Ende des Autopiloten hinaus rechnet die Suche noch
+// kurz mit dem Profi weiter (Nachlauf), damit sie das Kart nicht in einem Stand übergibt, aus dem es gleich stürzt.
 //
 // Rechenzeit: in kleinen Scheiben (budget je Aufruf, im Spiel Millisekunden je Tick); die Breite der Suche passt sich der
 // gemessenen Rechenleistung an. Gerechnet wird auf dem Gerät, das die Eingaben schickt – sie gehen wie jede andere an den
@@ -31,6 +33,8 @@ import {
   BTN_ITEM,
   CHARACTERS,
   EV_FALL,
+  EV_FLAT,
+  EV_HIT,
   EV_WALL,
   FLAG_AIR,
   HAZARD_RADIUS,
@@ -77,6 +81,15 @@ const CATCH_UP = 20;
 /** So viele Schritte fährt beim (Neu-)Start sofort der Profi, während dahinter gesucht wird. */
 const LEAD = 2;
 /**
+ * Nachlauf: So viele Schritte über das Ende des Autopiloten hinaus rechnet die Suche noch mit dem Profi weiter (er steht
+ * für den, der danach fährt) – Stürze, Treffer und Bande dort zählen in der Bewertung mit. Sonst holte der Plan in seinen
+ * letzten Schritten noch Meter heraus, auch wenn das Kart dabei so schnell auf eine Kante zufährt, dass es gleich danach
+ * hinunterfällt.
+ */
+const TAIL = 12;
+/** Nachlauf: So tief unter der Fahrbahn (m) gilt ein Kart in der Luft als abgestürzt (siehe sinking). */
+const SINK = 2;
+/**
  * Breite der Suche: anfangs beam; danach so viel, wie das Gerät schafft (gemessen an den Schritten je Tick, wenn die Suche
  * an die Grenze ihrer Rechenzeit kommt) – zwischen min und max. rate: geschätzte Schritte je Tick, solange nichts gemessen ist.
  */
@@ -120,7 +133,13 @@ const W_SPEED = 0.35;
 const W_BOX = 15;
 /** Gewicht des Werts von Drift-Ladung und Schub (siehe turboValue). */
 const W_TURBO = 0.7;
-const W_WALL = 25;
+const W_WALL = 40;
+/**
+ * Bande im Flug (Sprung, Schweben unter Wasser, geringe Schwerkraft): Dort lässt sich nicht mehr gegensteuern – der Stoß
+ * ist schon beim Absprung entschieden, und die Suche sähe ihn sonst gern als Lenkhilfe (die Bande dreht das Kart in
+ * Fahrtrichtung). Er kostet deshalb mehr.
+ */
+const W_WALL_AIR = 60;
 const W_SPIN = 40;
 const W_FALL = 600;
 const W_NEAR = 15;
@@ -215,6 +234,9 @@ interface Node {
   profiFrom: number;
   /** Stürze bis hierher. */
   falls: number;
+  /** Treffer (Dreher, Plätten) und Bandenstöße bis hierher. */
+  hits: number;
+  walls: number;
   /** Folgt (bis hierher) dem Plan von vor dem letzten Neustart (Warmstart, siehe carry). */
   warm: boolean;
   /** Hat (bis hierher) ein Item bzw. eine Kiste eingesammelt – weitere Kisten zählen nicht mehr. */
@@ -236,6 +258,8 @@ const RESCUE_TICKS = 240;
 /** Notausgang (siehe escape): so viele Schritte je Steuerung, davon so viele mit ihr (danach der Profi). */
 const ESCAPE_STEPS = 15;
 const ESCAPE_HOLD = 3;
+/** Rechenphase: Treffer und Bande des Profis bis so viele Schritte nach ihrem Ende führen zum Notausgang (siehe harmSoon). */
+const HARM_AHEAD = 3;
 
 /** Laufende Nummer der Pläne (über alle Planer hinweg – so passt ein alter Vorschlag nie zu einem neuen Plan). */
 let epochs = 0;
@@ -351,7 +375,7 @@ export class AutoPlanner {
     this.out?.push({ type: 'start', epoch: this.epoch, track: TRACK.index, slot: this.slot, s: copyState(newState(), s), time, hostTick, ticks, speed, calcTicks, carry: this.carry });
     this.suggestedAt = -1;
     this.suggestedScore = -Infinity;
-    this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, falls: 0, warm: this.carry !== null, got: s.item !== 0 || s.roulette > 0, mid: [s.x, s.y, s.z, s.seg] };
+    this.root = { s: copyState(newState(), s), parent: null, depth: 0, act: 2, steer: 0, prog: 0, cost: 0, score: 0, cmds: null, brain: { ...this.brainTpl }, profiFrom: 0, falls: 0, hits: 0, walls: 0, warm: this.carry !== null, got: s.item !== 0 || s.roulette > 0, mid: [s.x, s.y, s.z, s.seg] };
     this.warmActs = this.carry;
     this.carry = null;
     this.refining = null;
@@ -569,6 +593,12 @@ export class AutoPlanner {
             calcOff = true;
           }
         }
+      } else if (leaf && !lost && this.calc > j + 1 && this.harmSoon(leaf, j)) {
+        // (Ebenso, wenn der Profi in der Rechenphase gleich getroffen wird oder an die Bande prallt – bevor die Suche von
+        // ihm abweichen darf: Rechenphase beenden, Notausgang.)
+        this.calc = j + 1;
+        calcOff = true;
+        escape = this.escape(j);
       }
       if (leaf && leaf.depth > j && !lost && !calcOff) {
         let n: Node = leaf;
@@ -649,13 +679,21 @@ export class AutoPlanner {
   /** Ist die Suche weit genug voraus, um ab Stufe j vom Profi abzuweichen (und nicht mehr in der Rechenphase)? */
   private deep(j: number): boolean {
     const fd = this.frontier.length > 0 ? this.frontier[0].depth : 0;
-    return j + 1 > this.calc && fd >= Math.min(Math.ceil(this.end / MACRO), j + 1 + LOOK);
+    return j + 1 > this.calc && fd >= Math.min(this.horizon(), j + 1 + LOOK);
   }
 
   /** Bis zu dieser Stufe soll die Suche jetzt reichen. */
   private maxDepth(): number {
     const j = Math.floor(this.tick / MACRO);
-    return Math.min(Math.ceil(this.end / MACRO), Math.max(this.calc, j + 1) + WINDOW);
+    // (Reicht die Vorausschau bis zum Ende, kommt der Nachlauf ganz dazu – er soll das Nachbessern nicht aufhalten.)
+    const endD = Math.ceil(this.end / MACRO);
+    const d = Math.min(endD, Math.max(this.calc, j + 1) + WINDOW);
+    return d >= endD ? endD + TAIL : d;
+  }
+
+  /** Stufe, bis zu der die Suche höchstens rechnet: Ende des Autopiloten und Nachlauf (TAIL). */
+  private horizon(): number {
+    return Math.ceil(this.end / MACRO) + TAIL;
   }
 
   /** Suche fortsetzen, bis das Budget verbraucht oder die Vorausschau voll ist. */
@@ -664,6 +702,7 @@ export class AutoPlanner {
     let steps = 0;
     let cut = false;
     const maxDepth = this.maxDepth();
+    const endD = Math.ceil(this.end / MACRO);
     // (Zweite Runde: steht der Plan, wird nachgebessert – siehe refine.)
     for (let round = 0; round < 2; round++) {
       if (round === 1 && (cut || !this.refine(maxDepth))) break;
@@ -675,8 +714,11 @@ export class AutoPlanner {
         const parent = this.frontier[this.cursor];
         // (In der Rechenphase fährt der Profi – dort nur seine Fortsetzung. Sonst die des Profis nur für die vorderen
         // PROFI_SHARE der Verläufe: Sie ist teuer.)
-        const withProfi = this.cursor < Math.ceil(this.frontier.length * PROFI_SHARE) || parent.depth < this.calc;
-        for (let a = parent.depth < this.calc ? PROFI : 0; a <= (withProfi ? PROFI : PROFI - 1); a++) {
+        // (Im Nachlauf nach dem Ende des Autopiloten ebenso nur der Profi. Und immer für den Warmstart: Fährt er an dieser
+        // Stelle wie der Profi, risse er sonst ab, sobald er nicht mehr vorn steht.)
+        const only = parent.depth < this.calc || parent.depth >= endD;
+        const withProfi = this.cursor < Math.ceil(this.frontier.length * PROFI_SHARE) || only || parent.warm;
+        for (let a = only ? PROFI : 0; a <= (withProfi ? PROFI : PROFI - 1); a++) {
           this.next.push(this.expand(parent, a));
           steps += a === PROFI ? MACRO * 8 : MACRO;
         }
@@ -726,7 +768,7 @@ export class AutoPlanner {
     const j = Math.floor(this.tick / MACRO);
     const leaf = this.bestLeaf();
     const endD = Math.ceil(this.end / MACRO);
-    if (this.out || this.refining || !leaf || leaf.depth < maxDepth || maxDepth < endD || j + 1 <= this.calc || !this.fixed[j + 1]) return false;
+    if (this.out || this.refining || !leaf || leaf.depth < maxDepth || maxDepth < endD + TAIL || j + 1 <= this.calc || !this.fixed[j + 1]) return false;
     const ahead = Math.ceil((endD - j - 1) * REFINE);
     if (ahead < 3 || endD - (j + 1 + ahead) < 4) return false;
     let root: Node = leaf;
@@ -782,6 +824,8 @@ export class AutoPlanner {
     let prog = parent.prog;
     let cost = parent.cost;
     let falls = parent.falls;
+    let hits = parent.hits;
+    let walls = parent.walls;
     let got = parent.got;
     let cmds: Cmd[] | null = null;
     let brain: BotBrain | null = null;
@@ -791,6 +835,8 @@ export class AutoPlanner {
       brain = { ...(parent.brain ?? this.brainTpl) };
     }
     const t0 = parent.depth * MACRO;
+    const tail = t0 >= this.end;
+    let doom = 0;
     for (let k = 0; k < MACRO; k++) {
       const tick = t0 + k;
       let c: Cmd;
@@ -805,13 +851,23 @@ export class AutoPlanner {
       const falling = s.respawn > 0;
       const ev = this.simStep(s, c, tick);
       prog = addProgress(t, prog, before, s.seg);
-      if (ev & EV_WALL) cost += W_WALL;
+      if (ev & EV_WALL) {
+        const w = (s.flags & FLAG_AIR) !== 0 ? W_WALL_AIR : W_WALL;
+        cost += w;
+        walls++;
+        doom += w;
+      }
       // (Ein Sturz: jedes Neuaufsetzen zählt – nicht jeder meldet EV_FALL, und das Kart steht danach oft weiter vorn.)
       if (((ev & EV_FALL) !== 0 || s.respawn > 0) && !falling) {
         cost += W_FALL;
         falls++;
+        doom += W_FALL;
       }
-      if (ev & HIT_EV) cost += W_SPIN;
+      if (ev & (HIT_EV | EV_HIT | EV_FLAT)) {
+        cost += W_SPIN;
+        hits++;
+        doom += W_SPIN;
+      }
       if (!got && this.boxHere(s)) {
         got = true;
         cost -= W_BOX;
@@ -826,10 +882,25 @@ export class AutoPlanner {
     }
     const steer = cmds ? cmds[MACRO - 1].steer / 127 : ACTIONS[a][0];
     cost += Math.abs(steer - parent.steer) * W_STEER;
-    const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1, falls, warm: a === this.warmAct(parent) && parent.warm, got, mid };
+    const node: Node = { s, parent, depth: parent.depth + 1, act: a, steer, prog, cost, score: 0, cmds, brain, profiFrom: a === PROFI ? parent.profiFrom : parent.depth + 1, falls, hits, walls, warm: a === this.warmAct(parent) && parent.warm, got, mid };
     const v = Math.max(0, forwardSpeed(s));
     const over = Math.max(0, v - safeSpeed(s, v));
     node.score = prog * t.step - cost + v * W_SPEED - over * over * W_OVER - glideShort(s, v) * W_GLIDE + turboValue(s);
+    if (tail) {
+      // Nachlauf: Es zählt der Stand am Ende des Autopiloten – und ob das Kart danach stürzt, getroffen wird oder an die
+      // Bande prallt (gezählt wird das nicht: Der Plan selbst tut es ja nicht; die Meter danach gehören dem, der dann fährt).
+      // (Ein Sturz wird erst gemeldet, wenn das Kart tief genug gefallen ist – fliegt es schon unter der Fahrbahn, zählt er
+      // gleich. Und im Gleitflug, wie viel mehr Höhe bis zur Landung fehlt als am Ende des Plans.)
+      if (s.respawn === 0 && sinking(s) && ((parent.depth - 1) * MACRO < this.end || !sinking(parent.s))) doom += W_FALL;
+      doom += Math.max(0, glideShort(s, v) - glideShort(parent.s, Math.max(0, forwardSpeed(parent.s)))) * W_GLIDE;
+      node.prog = parent.prog;
+      node.cost = parent.cost + doom;
+      node.falls = parent.falls;
+      node.hits = parent.hits;
+      node.walls = parent.walls;
+      node.got = parent.got;
+      node.score = parent.score - doom;
+    }
     return node;
   }
 
@@ -904,7 +975,9 @@ export class AutoPlanner {
     const j = Math.floor(this.tick / MACRO);
     const leaf = j + 1 <= this.calc ? this.bestLeaf() : (this.refining ?? this.choose(j));
     const chain: Node[] = [];
-    for (let n: Node | null = leaf; n && n.depth > j; n = n.parent) chain.push(n);
+    // (Ohne den Nachlauf: Danach fährt nicht mehr der Autopilot.)
+    const endD = Math.ceil(this.end / MACRO);
+    for (let n: Node | null = leaf; n && n.depth > j; n = n.parent) if (n.depth <= endD) chain.push(n);
     // (Das Festgelegte ist ein Teil davon – fehlt die Suche noch dahinter, gilt es allein.)
     if (chain.length === 0) for (let d = this.fixed.length - 1; d > j; d--) chain.push(this.fixed[d]);
     const k = this.tick % MACRO;
@@ -946,6 +1019,7 @@ export class AutoPlanner {
     let best: Node | null = null;
     let bestAt = -2;
     let bestScore = -Infinity;
+    let bestAct = PROFI;
     for (let a = 0; a <= PROFI; a++) {
       const first = this.expand(base, a);
       let n = first;
@@ -958,9 +1032,32 @@ export class AutoPlanner {
         best = first;
         bestAt = at;
         bestScore = n.score;
+        bestAct = a;
       }
     }
+    // Bis die neue Suche weit genug ist, fährt er genau das Probierte weiter (als Warmstart: die Steuerung noch
+    // ESCAPE_HOLD − 1 Schritte, danach der Profi) – nicht gleich wieder den Profi, dem der Notausgang ja ausweichen sollte.
+    const w: number[] = new Array<number>(j + ESCAPE_HOLD).fill(PROFI);
+    for (let d = j + 1; d < j + ESCAPE_HOLD; d++) w[d] = bestAct;
+    this.warmActs = w;
+    best!.warm = true;
     return best!;
+  }
+
+  /**
+   * Wird der Verlauf leaf nach Stufe j getroffen (Dreher, Plätten) oder prallt er an die Bande, bevor die Suche nach der
+   * Rechenphase noch ausweichen kann – bis HARM_AHEAD Schritte nach ihrem Ende, oder später, aber noch in Reichweite des
+   * Notausgangs, wenn auch kein anderer Verlauf der Suche davonkommt (etwa weil der Profi schon zu einem Sprung angesetzt
+   * hat, in dessen Flug sich nichts mehr ändern lässt)?
+   */
+  private harmSoon(leaf: Node, j: number): boolean {
+    let at = Infinity;
+    for (let n: Node | null = leaf; n && n.parent && n.depth > j; n = n.parent) if (n.hits > n.parent.hits || n.walls > n.parent.walls) at = n.depth;
+    if (at <= this.calc + HARM_AHEAD) return true;
+    if (at > j + ESCAPE_STEPS) return false;
+    const base = this.fixed[j];
+    for (const n of this.frontier) if (n.hits + n.walls <= base.hits + base.walls) return false;
+    return true;
   }
 
   /** Der beste Verlauf ohne weiteren Sturz ab Stufe j (null, wenn jeder stürzt). */
@@ -1063,6 +1160,14 @@ function curveEff(t: Track): Float64Array {
   return a;
 }
 
+/** Fliegt das Kart schon mehr als SINK Meter unter der Fahrbahn (es fällt, gemeldet wird der Sturz erst tiefer)? */
+function sinking(s: KartState): boolean {
+  if ((s.flags & FLAG_AIR) === 0 || s.respawn > 0) return false;
+  const t = TRACK;
+  projectOnTrack(t, s.x, s.z, s.seg);
+  return s.y < t.py[proj.seg] + proj.lat * t.bank[proj.seg] - SINK;
+}
+
 /** Je Strecke: wie viele Abschnitte es von hier bis zum Ende der Flugstrecke sind (0 = keine Flugstrecke). */
 const glideCache = new WeakMap<Track, Int16Array>();
 function glideLeft(t: Track): Int16Array {
@@ -1139,8 +1244,8 @@ function turboValue(s: KartState): number {
 /**
  * Die beam besten Verläufe einer Stufe – von gleichartigen (gleiche Stelle, Höhe, Richtung, Tempo, Drift) nur der beste;
  * dazu immer der Verlauf, der seit dem zuletzt festgelegten Schritt (fixedDepth) nur noch wie der Profi fährt, der, der am
- * frühesten in die Fahrweise des Profis übergeht (ein Ausweg, wenn die anderen sich verrennen), der des Warmstarts und
- * der beste auf jeder Abzweigung.
+ * frühesten in die Fahrweise des Profis übergeht (ein Ausweg, wenn die anderen sich verrennen), der des Warmstarts, der
+ * beste mit den wenigsten Stürzen, Treffern und Bandenstößen und der beste auf jeder Abzweigung.
  */
 function select(list: Node[], fixedDepth: number, beam: number): Node[] {
   list.sort((a, b) => b.score - a.score);
@@ -1154,6 +1259,10 @@ function select(list: Node[], fixedDepth: number, beam: number): Node[] {
   let early: Node | null = null;
   let warm: Node | null = null;
   let ext: Node | null = null;
+  // (Der beste Verlauf mit den wenigsten Stürzen, Treffern und Bandenstößen: Fährt die Suche weit voraus in einen Stoß,
+  // der sich lohnt, solange er fern ist, fiele der Weg daran vorbei sonst heraus, bevor die Kosten zählen.)
+  let clean: Node | null = null;
+  const harm = (n: Node): number => n.falls * 100 + n.hits + n.walls;
   // (Je Abzweigung der beste Verlauf darauf: Eine Abkürzung zahlt sich oft erst nach ein paar Sekunden aus – bei schmaler
   // Suche fiele sie sonst heraus, bevor sich das zeigt.)
   const branches: Node[] = [];
@@ -1163,10 +1272,11 @@ function select(list: Node[], fixedDepth: number, beam: number): Node[] {
     if (!early || n.profiFrom < early.profiFrom) early = n;
     if (!warm && n.warm) warm = n;
     if (!ext && n.ext) ext = n;
+    if (!clean || harm(n) < harm(clean)) clean = n;
     const b = n.s.seg < t.total ? t.branchOf[n.s.seg] : -1;
     if (b >= 0 && n.falls <= list[0].falls && !branches.some((x) => t.branchOf[x.s.seg] === b)) branches.push(n);
   }
-  for (const n of [pure, early, warm, ext, ...branches]) {
+  for (const n of [pure, early, warm, ext, clean, ...branches]) {
     if (!n || out.includes(n)) continue;
     out.push(n);
     seen.add(key(n));
