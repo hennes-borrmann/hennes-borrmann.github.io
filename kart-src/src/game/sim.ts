@@ -194,6 +194,7 @@ import {
   pipeAt,
 } from './track';
 import { SURFACES } from './surface';
+import { BALL_HIT_SPEED, ballPose, boardLift, boardPull, newBallPose } from './brett';
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -1616,6 +1617,54 @@ export function twistYaw(t: Track, seg: number, along: number, lat: number, vx: 
   return (u * k * hide) / Math.max(0.3, 1 - k * lat);
 }
 
+const BPOSE = newBallPose();
+
+/**
+ * Kippbrett: die Stahlkugeln (brett.ts). Wer eine berührt, wird aus ihr hinausgeschoben. Liegt sie still (oder rollt sie
+ * langsam), prallt das Kart ab wie an einem Poller; rollt sie auf das Kart zu, wirft sie es aus der Bahn (Treffer wie ein
+ * Hindernis) und stößt es ein Stück mit. Nur, wer unten auf der Platte ist – nicht in der Rutsche unter dem Brett.
+ */
+function stepBalls(t: Track, s: KartState, time: number): number {
+  let ev = 0;
+  for (const ball of t.balls) {
+    const reach = ball.r + KART_RADIUS;
+    const lo = Math.min(ball.ax, ball.bx) - reach;
+    const hi = Math.max(ball.ax, ball.bx) + reach;
+    if (s.x < lo || s.x > hi) continue;
+    if (s.z < Math.min(ball.az, ball.bz) - reach || s.z > Math.max(ball.az, ball.bz) + reach) continue;
+    ballPose(t, ball, time, BPOSE);
+    const dx = s.x - BPOSE.x;
+    const dz = s.z - BPOSE.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= reach * reach || s.y > BPOSE.y + 0.5 || s.y < BPOSE.y - ball.r - 2.5) continue;
+    const d = Math.sqrt(d2) || 1e-3;
+    const nx = dx / d;
+    const nz = dz / d;
+    s.x = BPOSE.x + nx * reach;
+    s.z = BPOSE.z + nz * reach;
+    const push = BPOSE.vx * nx + BPOSE.vz * nz;
+    const rel = (s.vx - BPOSE.vx) * nx + (s.vz - BPOSE.vz) * nz;
+    if (rel < 0) {
+      s.vx -= nx * rel * 1.3;
+      s.vz -= nz * rel * 1.3;
+      const loss = Math.min(0.55, 0.008 - rel * 0.03);
+      s.vx *= 1 - loss;
+      s.vz *= 1 - loss;
+      if (rel < -5) ev |= EV_WALL;
+    }
+    if (push > BALL_HIT_SPEED) {
+      const r = hitKart(s);
+      if (r === HIT_BLOCKED) ev |= EV_BLOCK;
+      else if (r === HIT_SPIN) {
+        ev |= EV_HIT;
+        s.vx += nx * push * 0.5;
+        s.vz += nz * push * 0.5;
+      }
+    }
+  }
+  return ev;
+}
+
 export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   const t = TRACK;
   let ev = 0;
@@ -1691,7 +1740,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     s.vx = 0;
     s.vy = 0;
     s.vz = 0;
-    s.y = t.py[s.seg] + (s.respawn / RESPAWN_TICKS) * RESPAWN_HEIGHT;
+    s.y = t.py[s.seg] + (s.respawn / RESPAWN_TICKS) * RESPAWN_HEIGHT + (t.boards.length > 0 ? boardLift(t, s.seg, 0, 0, env.time) : 0);
     s.flags = (itemBtn ? FLAG_ITEM_HELD : 0) | (s.respawn > 0 ? FLAG_AIR : 0);
     if (s.respawn === 0) ev |= EV_RESPAWNED;
     return ev;
@@ -1735,7 +1784,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
       tlat = side * tlimit;
     }
     // Schwebt eine Armlänge über der Fahrbahn – auch über Lücken hinweg.
-    const hover = centerHeight(t, s.seg, proj.along) + tlat * bankAt(t, s.seg, proj.along) + heaveAt(t, s.seg, proj.along, env.time) + TOW_LIFT;
+    const hover = centerHeight(t, s.seg, proj.along) + tlat * bankAt(t, s.seg, proj.along) + heaveAt(t, s.seg, proj.along, env.time) + boardLift(t, s.seg, proj.along, tlat, env.time) + TOW_LIFT;
     s.y += (hover - s.y) * Math.min(1, 7 * DT);
     // Gedämpft folgt das Kart der Fahrbahn; an steilen Anstiegen (Kettenlift, 46 %) blieb es dabei bis zu 1,6 m unter
     // ihr zurück und flog durch Schienen und Boden. Tiefer als knapp über der Fahrbahn darf es nicht hängen.
@@ -1752,7 +1801,9 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
       }
       // … und nicht auf schwankenden Pontons: dort käme das Kart mit vollem Zug auf schmalem, nassem Stahl an.
       // … und nicht in der Magnettrommel: Dort könnte er es über einer Deckenplatte absetzen, die gerade abgeschaltet ist.
-      if (gapSoon || (t.edge[s.seg] & (EDGE_FLOAT | EDGE_DRUM)) !== 0 || groundAt(t, s.seg, proj.along, tlat) === NO_GROUND) s.tow = Math.max(s.tow, 4);
+      // (Auf einem Kippbrett darf er loslassen – nur nicht über einem Steg ohne Bande oder bei einem Loch.)
+      const onBoard = t.boards.length > 0 && t.boardOf[s.seg] >= 0 && (t.edge[s.seg] & (EDGE_OPEN_L | EDGE_OPEN_R)) === 0 && t.boardHoleAt[s.seg] === t.boardHoleAt[s.seg + 1];
+      if (gapSoon || ((t.edge[s.seg] & (EDGE_FLOAT | EDGE_DRUM)) !== 0 && !onBoard) || groundAt(t, s.seg, proj.along, tlat) === NO_GROUND) s.tow = Math.max(s.tow, 4);
       else {
         s.tow = 0;
         s.boost = Math.max(s.boost, 45);
@@ -2136,6 +2187,18 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
   }
 
+  // Kippbrett: Hangabtrieb – wer auf dem gekippten Brett steht, rutscht zur tiefen Seite (quer zur Fahrbahn, wie in einer
+  // Böe; Gegenlenken hilft). Wer springt, bleibt in der Luft, wo er ist.
+  if (t.boards.length > 0 && !wasAir && t.boardOf[seg0] >= 0) {
+    const pull = boardPull(t, seg0, env.time);
+    if (pull !== 0) {
+      s.x += rightX(t, seg0) * pull * DT;
+      s.z += rightZ(t, seg0) * pull * DT;
+    }
+  }
+  // … und Stahlkugeln: liegend ein Hindernis, rollend ein Treffer.
+  if (t.balls.length > 0) ev |= stepBalls(t, s, env.time);
+
   // --- Strecke: Abschnitt, Bande ---
   projectOnTrack(t, s.x, s.z, s.seg);
   s.seg = proj.seg;
@@ -2143,7 +2206,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   let along = proj.along;
   let flags = itemBtn ? FLAG_ITEM_HELD : 0;
   // Wer schon unter die Fahrbahn gefallen ist, stößt nirgends mehr an.
-  const sunk = y0 < centerHeight(t, s.seg, along) + lat * bankAt(t, s.seg, along) + heaveAt(t, s.seg, along, env.time) - STEP_MAX;
+  const sunk = y0 < centerHeight(t, s.seg, along) + lat * bankAt(t, s.seg, along) + heaveAt(t, s.seg, along, env.time) + boardLift(t, s.seg, along, lat, env.time) - STEP_MAX;
   // (Auf einer pendelnden Hängebrücke pendelt das Geländer mit: gemessen wird gegenüber der Brücke.)
   const shift = t.swaying && t.floatA[s.seg] >= 0 ? swayAt(t, s.seg, along, env.time) : 0;
   const side = lat - shift > 0 ? 1 : -1;
@@ -2427,12 +2490,13 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   }
 
   // --- Absturz ---
-  if (s.y < t.py[s.seg] - (t.edge[s.seg] & EDGE_GLIDE ? GLIDE_FALL : t.fallDepth)) {
+  // (Auf einem Kippbrett gemessen an der Platte, wie sie gerade liegt.)
+  if (s.y < t.py[s.seg] + boardLift(t, s.seg, along, lat, env.time) - (t.edge[s.seg] & EDGE_GLIDE ? GLIDE_FALL : t.fallDepth)) {
     const r = t.respawn[s.seg];
     s.seg = r;
     s.x = t.px[r];
     s.z = t.pz[r];
-    s.y = t.py[r] + RESPAWN_HEIGHT;
+    s.y = t.py[r] + RESPAWN_HEIGHT + boardLift(t, r, 0, 0, env.time);
     s.heading = trackHeading(t, r);
     s.vx = 0;
     s.vy = 0;
@@ -2867,7 +2931,7 @@ function stepHook(s: KartState, cmd: Cmd, env: StepEnv, itemBtn: boolean): numbe
     return ev;
   }
   // Höhe: auf der Fahrbahn (wer im Sprung eingehakt hat, sinkt zügig hinunter) – auch dort, wo gerade keine ist.
-  const road = centerHeight(t, s.seg, proj.along) + lat * bankAt(t, s.seg, proj.along) + heaveAt(t, s.seg, proj.along, env.time);
+  const road = centerHeight(t, s.seg, proj.along) + lat * bankAt(t, s.seg, proj.along) + heaveAt(t, s.seg, proj.along, env.time) + boardLift(t, s.seg, proj.along, lat, env.time);
   s.y = s.y > road ? Math.max(road, s.y - Math.max(5 * DT, (s.y - road) * 9 * DT)) : road;
   s.vy = 0;
   const ground = groundNow(t, s.seg, proj.along, lat, env.time);
