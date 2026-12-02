@@ -44,11 +44,11 @@ function bogen(cx: number, cz: number, r: number, a0: number, a1: number, y0: nu
  */
 export const UHR = { quarter: 15, swing: 5, phase: 15 };
 /** Zifferblatt an der Nordwand des Turms: Mitte (x, Höhe der Zeigerachse, z der Wand), Halbmesser; Zeigerlänge je Seite. */
-export const ZIFFERBLATT = { x: 0, y: 28.6, z: -80, r: 24, hand: 28 };
+export const ZIFFERBLATT = { x: 0, y: 29.5, z: -80, r: 24, hand: 28 };
 /** Das große Pendel in der Pendelhalle: Aufhängung (Höhe), Ausschlag (m) und Schwingdauer (s). */
 export const PENDEL = { top: 64, amp: 5.8, period: 4 };
-/** Die Glocke in der Glockenstube (Nordwestecke): Lage und Höhe des Klöppels. */
-export const GLOCKE = { x: -82, z: -80, y: 44 };
+/** Die Glocke in der Glockenstube (Nordwestecke, über dem Innenrand der Kurve): Lage und Höhe der Aufhängung. */
+export const GLOCKE = { x: -85, z: -73, y: 46 };
 /** Das große Gangrad (Kehre 1), das Hemmungsrad (Kehre 2), die Unruh und das Minutenrad: Mitte und Höhe. */
 export const GANGRAD = { x: 20, z: -50, y: 10 };
 export const HEMMUNGSRAD = { x: -22.5, z: 93, y: 20 };
