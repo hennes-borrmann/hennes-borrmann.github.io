@@ -88,6 +88,7 @@ import {
   vehicleSpeed,
   VEH_STADTBAHN,
   BAND_HOVER,
+  SPRING_PERFECT,
 } from '../game/mechanics';
 import { clearStep, isCareful, markStep, readCrash, skipList } from './gfxGuard';
 import { buildMechanics, type MechanicView } from './mechanics';
@@ -318,7 +319,10 @@ export interface SceneEvent {
      */
     | 'beep'
     | 'liftoff'
-    | 'crawler';
+    | 'crawler'
+    /** Trampolin: ein Kart federt (Tonhöhe nach Stärke, siehe pitch) / perfekt getimt. */
+    | 'boing'
+    | 'boing-perfect';
   slot: number;
   local: boolean;
   /** -1 links … 1 rechts, aus Sicht der Kamera */
@@ -406,6 +410,8 @@ interface KartView {
   chainWait: number;
   slopeWas: number;
   boostWas: number;
+  /** Trampolin: KartState.spring im vorigen Bild (wird es kleiner oder springt es von 0 an, hat das Kart gefedert). */
+  springWas: number;
   /** Magnetwerk: in der Magnettrommel im letzten Bild; Zeit bis zum nächsten Brummen des eigenen Karts. */
   drum: boolean;
   /** Schwebeband: wie weit das Kart gerade schwebt (0 … 1, weich nachgeführt). */
@@ -1053,6 +1059,7 @@ export class RaceScene {
       ['RUMMS!', 'white'],
       ['PLUMPS!', 'white'],
       ['BOING!', 'cool'],
+      ['PERFEKT!', 'warm'],
       ['KLONK!', 'white'],
       ['BZZZT!', 'violet'],
       ['ZIEL!', 'warm'],
@@ -1274,6 +1281,7 @@ export class RaceScene {
       chainWait: 0,
       slopeWas: 0,
       boostWas: 0,
+      springWas: 0,
       drum: false,
       hoverK: 0,
       humWait: 0,
@@ -2605,6 +2613,26 @@ export class RaceScene {
         }
       }
     }
+    // Trampolin: gefedert? (spring springt auf 1 und zählt dann hoch – auch wenn ein Bild dazwischen fehlt, wird es kleiner.)
+    // Boing mit der Tonhöhe der Stärke; perfekt getimt: eigener Klang, „PERFEKT!“ (in einer Kette mit der Zahl), Sterne, Ruck.
+    if (this.track.trampolines.length > 0) {
+      const sp = e.spring;
+      if (!k.fresh && sp > 0 && sp < 30 && (k.springWas === 0 || sp < k.springWas) && e.respawn === 0) {
+        const perfect = (e.springKind & SPRING_PERFECT) !== 0;
+        const pitch = Math.max(0.75, Math.min(1.45, 0.72 + Math.max(0, e.vy) / 22));
+        const gain = local ? 1 : Math.max(0, 1 - k.audio.distance / 70);
+        if (gain > 0.02) this.onEvent?.({ kind: perfect ? 'boing-perfect' : 'boing', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch });
+        k.visual.squash(perfect ? -1 : -0.6);
+        if (perfect) {
+          // (Das Wort nur am eigenen Kart – bei vier Karts auf einer Kette wäre es sonst ein Gewitter; die Sterne sieht man überall.)
+          const n = e.springChain;
+          if (local) this.popAhead(n >= 2 ? `PERFEKT ×${Math.min(9, n)}!` : 'PERFEKT!', e, 'warm', n >= 2 ? 3.6 : 3.3);
+          this.burst(e.x, e.y + 0.3, e.z, 14, 7, 0xffd23a, true, 0.42, 0.5, 5);
+          if (local) this.shake = Math.max(this.shake, 0.18);
+        } else if (local && e.springChain === 1) this.pop('BOING!', e, 'cool', 2.8);
+      }
+      k.springWas = sp;
+    }
     if (!k.fresh) {
       if (dive !== k.dive && e.respawn === 0 && k.respawn === 0) {
         // Durch die Wasseroberfläche: es spritzt – hinein mit einem Platscher, hinaus mit einer Fontäne.
@@ -3734,11 +3762,13 @@ export class RaceScene {
     const follow = Math.min(1, dt * (intro > 0 || done ? 4 : 13));
     this.camPos.x += (px - this.camPos.x) * follow;
     this.camPos.z += (pz - this.camPos.z) * follow;
-    // In der Höhe träger: Sprünge und Kuppen spürt man, weil das Kart im Bild steigt und fällt.
-    this.camPos.y += (py - this.camPos.y) * Math.min(1, dt * (air ? 3.2 : 7));
+    // In der Höhe träger: Sprünge und Kuppen spürt man, weil das Kart im Bild steigt und fällt. (Auf einer Trampolin-Kette
+    // noch ruhiger: Das Kart hüpft im Bild, die Kamera schaukelt nicht jeden Hüpfer mit.)
+    const bouncy = air && me.springChain > 0;
+    this.camPos.y += (py - this.camPos.y) * Math.min(1, dt * (bouncy ? 1.8 : air ? 3.2 : 7));
     this.camLook.x += (me.x + dx * lookAhead - this.camLook.x) * Math.min(1, dt * 14);
     this.camLook.z += (me.z + dz * lookAhead - this.camLook.z) * Math.min(1, dt * 14);
-    this.camLook.y += (me.y + 1.15 + rise * 0.4 - this.camLook.y) * Math.min(1, dt * 9);
+    this.camLook.y += (me.y + 1.15 + rise * 0.4 - this.camLook.y) * Math.min(1, dt * (bouncy ? 3 : 9));
 
     cam.position.copy(this.camPos);
     // Schwebeband an der Fassade: Die Kamera dreht sich mit dem eigenen Kart an die Wand – um die Achse an seiner Stelle,

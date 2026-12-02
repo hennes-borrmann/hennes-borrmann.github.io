@@ -132,6 +132,9 @@ const HEARD_FROM_OTHERS = new Set<SceneEvent['kind']>([
   'beep',
   'liftoff',
   'crawler',
+  // Trampolin: man hört andere federn – und perfekt getimt federn
+  'boing',
+  'boing-perfect',
 ]);
 
 export class Sound {
