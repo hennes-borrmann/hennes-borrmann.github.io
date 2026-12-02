@@ -71,7 +71,8 @@ import {
   EDGE_BAND,
   NO_GROUND,
   groundAt,
-  trampAt,
+  trampLanding,
+  netUnder,
   EDGE_TWIST,
   curvSeen,
   bandMeters,
@@ -96,6 +97,7 @@ import {
   rightZ,
   segDelta,
   walk,
+  routeSeg,
   raftLane,
   crawlerPose,
 } from './track';
@@ -833,9 +835,11 @@ function previewFrom(t: Track, x: number, z: number, seg: number, route: number,
     z += vz * DT;
     projectOnTrack(t, x, z, seg);
     seg = proj.seg;
-    // Wegpunkt nachführen (die Abschnitte kommen der Reihe nach).
-    for (let j = 0; j < 6 && i < TRAMP_PATH - 1 && PREVIEW_SEG[i] !== seg; j++) i++;
-    if (PREVIEW_SEG[i] !== seg) for (let j = 0; j < 6 && i > 0 && PREVIEW_SEG[i] !== seg; j++) i--;
+    // Wegpunkt nachführen (die Abschnitte kommen der Reihe nach; wo an einer Gabelung beide Wege ineinander liegen, zählt
+    // der Abschnitt auf dem gewollten Weg).
+    const ws = routeSeg(t, seg, route);
+    for (let j = 0; j < 6 && i < TRAMP_PATH - 1 && PREVIEW_SEG[i] !== ws; j++) i++;
+    if (PREVIEW_SEG[i] !== ws) for (let j = 0; j < 6 && i > 0 && PREVIEW_SEG[i] !== ws; j++) i--;
     if (i >= TRAMP_PATH - 2) return true;
     const lat = proj.lat;
     const y0 = y;
@@ -858,7 +862,7 @@ function previewFrom(t: Track, x: number, z: number, seg: number, route: number,
       return false;
     }
     if (!air || y <= g) {
-      const k = trampAt(t, seg, lat);
+      const k = trampLanding(t, seg, lat, g);
       if (k >= 0) {
         const p = t.trampolines[k];
         const own = trampOwn(h, p.power, ga / GRAVITY);
@@ -951,7 +955,9 @@ function trampImpact(t: Track, s: KartState, ga: number, limit: number): number 
     z += s.vz * DT;
     projectOnTrack(t, x, z, seg);
     seg = proj.seg;
-    const g = groundAt(t, seg, proj.along, proj.lat);
+    let g = groundAt(t, seg, proj.along, proj.lat);
+    // (Unter die Fahrbahn gefallen: Dort fängt nur noch ein Fangnetz – sim.ts.)
+    if (air && y < g - 0.9 && netUnder(t, seg, proj.lat, y) !== NO_GROUND) g = netUnder(t, seg, proj.lat, y);
     // (Am Boden über eine Kante hinaus: von dort an fällt es.)
     if (!air && (g === NO_GROUND || g < y - 0.3)) air = true;
     if (air) {
@@ -959,7 +965,7 @@ function trampImpact(t: Track, s: KartState, ga: number, limit: number): number 
       y += vy * DT;
       if (g === NO_GROUND || y > g) continue;
     } else y = g;
-    const k = trampAt(t, seg, proj.lat);
+    const k = trampLanding(t, seg, proj.lat, g);
     if (air || k >= 0) {
       IMPACT.k = k;
       IMPACT.seg = seg;

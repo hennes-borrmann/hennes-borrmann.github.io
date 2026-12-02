@@ -1132,6 +1132,11 @@ export interface Trampoline {
   halfWidth: number;
   /** Höhe des Tuchs über der Fahrbahn (Meter). Über 0,9 m kommt man nicht hinauf, nur hinab (eine Stufe). */
   up: number;
+  /**
+   * Fangnetz: hängt waagerecht in dieser Höhe (Meter) unter der Fahrbahn und trägt nur, wo darüber keine Fahrbahn ist – und
+   * jeden, der schon unter die Fahrbahn gefallen ist (track.ts: groundAt, netUnder). null = ein gewöhnliches Tuch.
+   */
+  net: number | null;
   /** Stärke: Faktor auf den eigenen Hüpfer (1 = gewöhnlich). */
   power: number;
   /** Obergrenze der Steighöhe über dem Tuch (Meter) – gegen Decken und Tunnel; auch eine Kette mit Timing endet hier. */
@@ -1178,6 +1183,12 @@ export const TRAMP_EDGE = 0.35;
 export const TRAMP_LENGTH = 6;
 /** Höhe des Tuchs an der Bande (m über der Fahrbahn). */
 export const TRAMP_WALL_HEIGHT = 1.8;
+/**
+ * Fangnetz (Trampoline.net): Es hängt durch wie eine Hängematte – beim Federn wirft es quer zur Mitte des Netzes zurück,
+ * mit NET_PULL m/s je Meter Abstand von der Mitte, höchstens NET_PULL_MAX m/s (der Schwung quer nach außen ist dann weg).
+ */
+export const NET_PULL = 0.8;
+export const NET_PULL_MAX = 8;
 
 /** KartState.springKind: wie das letzte Federn war. */
 export const SPRING_HOP = 1;

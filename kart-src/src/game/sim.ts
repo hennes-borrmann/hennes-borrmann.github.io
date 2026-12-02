@@ -112,6 +112,8 @@ import {
   SPRING_HOP,
   SPRING_MEMORY,
   SHOT_MEMORY,
+  NET_PULL,
+  NET_PULL_MAX,
   cannonAim,
   cannonLift,
   SPRING_PERFECT,
@@ -185,7 +187,8 @@ import {
   walk,
   type Track,
   crawlerPose,
-  trampAt,
+  trampLanding,
+  netUnder,
   trampWallAt,
 } from './track';
 import { SURFACES } from './surface';
@@ -2329,7 +2332,8 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   } else s.draft = 0;
 
   // --- Boden: Stufen, Schwerkraft, Abheben und Landen ---
-  let g = sunk ? NO_GROUND : groundNow(t, s.seg, along, lat, env.time);
+  // (Wer unter die Fahrbahn gefallen ist, fällt weiter – nur ein Fangnetz darunter fängt ihn.)
+  let g = sunk ? (t.trampolines.length > 0 ? netUnder(t, s.seg, lat, y0) : NO_GROUND) : groundNow(t, s.seg, along, lat, env.time);
   if (t.roofed && !sunk) {
     const r = roofUnder(t, s.x, y0, s.z, s.seg, env.time);
     if (r !== NO_GROUND && (r > g || g === NO_GROUND)) g = r;
@@ -2413,9 +2417,10 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
     // Trampolin: Das Tuch federt – auch den Flummi (mechanics.ts „Trampoline“). Sonst ist das hier Boden: Die Kette
     // ist vorbei, und wer in der Luft zu früh gedrückt hat, hat wieder einen Versuch.
-    const tk = t.trampolines.length > 0 ? trampAt(t, s.seg, lat) : -1;
+    const tk = t.trampolines.length > 0 ? trampLanding(t, s.seg, lat, g) : -1;
     if (tk >= 0) {
       trampBounce(s, t.trampolines[tk], -fall, grav, drive, env.speedFactor);
+      if (t.trampolines[tk].net !== null) netSwing(t, s, lat - t.trampolines[tk].lat);
       liftOff(s, g, GRAVITY * grav);
       ev &= ~EV_LAND;
     } else {
@@ -2699,6 +2704,16 @@ function trampBounce(s: KartState, p: Trampoline, fall: number, grav: number, dr
   const own = trampOwn(h, p.power, grav);
   s.vy = trampOut(Math.max(0, fall), own, perfect, trampCap(p.rise, GRAVITY * grav));
   springDone(s, p.push, perfect, false, speedFactor);
+}
+
+/** Fangnetz: Beim Federn wirft es quer zu seiner Mitte zurück (off = Abstand von der Mitte, mechanics.ts NET_PULL). */
+function netSwing(t: Track, s: KartState, off: number): void {
+  const rx = rightX(t, s.seg);
+  const rz = rightZ(t, s.seg);
+  const across = s.vx * rx + s.vz * rz;
+  const want = Math.max(-NET_PULL_MAX, Math.min(NET_PULL_MAX, -off * NET_PULL));
+  s.vx += rx * (want - across);
+  s.vz += rz * (want - across);
 }
 
 /**

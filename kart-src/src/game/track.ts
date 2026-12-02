@@ -188,6 +188,10 @@ export interface PathFeatures {
    * - push: zusätzlicher Schub nach vorn bei jedem Federn in m/s (ohne Angabe 0). Negativ: ein weiches Tuch, das bei
    *   jedem Federn so viel Tempo abfängt (Fangnetz der Zirkuskuppel).
    * - up: Höhe des Tuchs über der Fahrbahn in Metern (ohne Angabe 0). Über 0,9 m kommt man nicht hinauf, nur von oben.
+   * - net: Fangnetz – das Tuch hängt waagerecht in dieser Höhe (Meter, wie die Stützpunkte) unter der Fahrbahn. Es trägt
+   *   nur, wo darüber keine Fahrbahn ist (in einer Lücke, jenseits einer Kante ohne Bande), und jeden, der schon unter die
+   *   Fahrbahn gefallen ist – so fängt es, wer von einem schmalen Steg fällt (Zirkuskuppel: unter dem Hochseil). up gilt
+   *   dann nicht; die KI steuert es nie an. Es teilt seine Abschnitte mit keinem anderen Tuch.
    * - Liegt es in einer Lücke (ramps mit gap), ist es eine Insel: Dort trägt nur das Tuch – wer daneben fällt, stürzt ab.
    *   Höhe der Insel = Höhe der Stützpunkte dort (+ up).
    * - wall: −1 / 1 = an der linken / rechten Bande statt auf der Fahrbahn: Wer hineinfährt, wird quer zurückgeworfen;
@@ -207,6 +211,7 @@ export interface PathFeatures {
     rise?: number;
     push?: number;
     up?: number;
+    net?: number;
     wall?: -1 | 1;
     tilt?: number;
     aim?: boolean;
@@ -1349,14 +1354,15 @@ export function buildTrack(def: TrackDef, index = 0): Track {
         count,
         lat: wall !== 0 ? wall * wh[seg] : (d.lat ?? 0),
         halfWidth: wall !== 0 ? TRAMP_WALL_HEIGHT / 2 : d.halfWidth === undefined || d.halfWidth === 0 ? rh[seg] - 0.4 : d.halfWidth,
-        up: wall !== 0 ? 0 : (d.up ?? 0),
+        up: wall !== 0 || d.net !== undefined ? 0 : (d.up ?? 0),
+        net: wall === 0 && d.net !== undefined ? d.net : null,
         power: d.power ?? 1,
         rise: Math.max(0.3, Math.min(TRAMP_RISE_MAX, d.rise ?? TRAMP_RISE)),
         push: d.push ?? 0,
         island: wall === 0 && island,
         wall,
         tilt: (Math.max(0, Math.min(70, d.tilt ?? 0)) * Math.PI) / 180,
-        aim: wall === 0 && d.aim !== false && (island || d.aim === true),
+        aim: wall === 0 && d.net === undefined && d.aim !== false && (island || d.aim === true),
         skin: d.skin ?? '',
       });
     }
@@ -2407,6 +2413,17 @@ export function trampAt(t: Track, seg: number, lat: number): number {
   return b >= 0 && onTramp(t.trampolines[b], lat) ? b : -1;
 }
 
+/**
+ * Das Tuch, auf dem ein Kart an dieser Stelle aufsetzt, wenn der Boden dort die Höhe g hat (groundAt bzw. netUnder) – −1,
+ * wenn es keins ist. (Ein Fangnetz nur, wenn g seine Höhe ist: Wer auf der Fahrbahn darüber landet, federt nicht.)
+ */
+export function trampLanding(t: Track, seg: number, lat: number, g: number): number {
+  const k = trampAt(t, seg, lat);
+  if (k < 0) return -1;
+  const net = t.trampolines[k].net;
+  return net === null || g === net ? k : -1;
+}
+
 /** Das Trampolin an der Bande dieser Seite (−1 links, 1 rechts) – −1, wenn dort keins hängt. */
 export function trampWallAt(t: Track, seg: number, side: number): number {
   const a = t.trampA[seg];
@@ -2418,7 +2435,8 @@ export function trampWallAt(t: Track, seg: number, side: number): number {
 
 /** Höhe des Tuchs von Trampolin k (in Ruhe) an einer projizierten Stelle. */
 export function trampTop(t: Track, k: number, seg: number, along: number, lat: number): number {
-  return centerHeight(t, seg, along) + lat * bankAt(t, seg, along) + t.trampolines[k].up;
+  const p = t.trampolines[k];
+  return p.net !== null ? p.net : centerHeight(t, seg, along) + lat * bankAt(t, seg, along) + p.up;
 }
 
 /**
@@ -2427,18 +2445,34 @@ export function trampTop(t: Track, k: number, seg: number, along: number, lat: n
  * (Ein Trampolin ist Boden – auch als Insel mitten in einer Lücke.)
  */
 export function groundAt(t: Track, seg: number, along: number, lat: number): number {
+  // (Ein Fangnetz trägt nur, wo darüber keine Fahrbahn ist.)
+  let below = NO_GROUND;
   if (t.trampA[seg] >= 0) {
     const k = trampAt(t, seg, lat);
-    if (k >= 0) return trampTop(t, k, seg, along, lat);
+    if (k >= 0) {
+      const net = t.trampolines[k].net;
+      if (net === null) return trampTop(t, k, seg, along, lat);
+      below = net;
+    }
   }
   const e = t.edge[seg];
   if (e !== 0) {
-    if (e & EDGE_GAP) return NO_GROUND;
-    if (lat < -t.wh[seg] && e & EDGE_OPEN_L) return NO_GROUND;
-    if (lat > t.wh[seg] && e & EDGE_OPEN_R) return NO_GROUND;
+    if (e & EDGE_GAP) return below;
+    if (lat < -t.wh[seg] && e & EDGE_OPEN_L) return below;
+    if (lat > t.wh[seg] && e & EDGE_OPEN_R) return below;
   }
   return centerHeight(t, seg, along) + lat * bankAt(t, seg, along);
 }
+
+/** Fangnetz unter dieser Stelle (seine Höhe), auf das ein Kart in Höhe y noch fallen kann – sonst NO_GROUND. */
+export function netUnder(t: Track, seg: number, lat: number, y: number): number {
+  if (t.trampA[seg] < 0) return NO_GROUND;
+  const k = trampAt(t, seg, lat);
+  const net = k >= 0 ? t.trampolines[k].net : null;
+  return net !== null && y >= net - NET_REACH ? net : NO_GROUND;
+}
+/** So weit (m) unter ein Fangnetz darf ein Kart gesunken sein (ein Schritt), es fängt ihn noch. */
+const NET_REACH = 0.9;
 
 /** Hub des Seegangs an einem Abschnitt (Mitte) zur Rennzeit time. */
 function nodeHeave(t: Track, seg: number, time: number): number {

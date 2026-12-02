@@ -57,11 +57,20 @@ export const STEILWAND = { x: -118, z: 178, r0: 22, r1: 29 };
 export const KANONE = { x: -88, z: 60, y: 16, dir: -38 };
 /** Hauptmanege unter dem Seil und Ostmanege (Gabelung b): Mitte und Halbmesser der Piste. */
 export const MANEGE = { x: 2, z: -12, r: 14 };
-export const OSTMANEGE = { x: 62, z: 44, r: 15 };
+export const OSTMANEGE = { x: 44, z: 60, r: 15 };
 /** Höhen: Seil (und Mastpodest), Fangnetz darunter, Abgangspodest. */
 export const SEIL_Y = 12;
 export const NETZ_TIEFE = 7;
 export const ABGANG_Y = 3.5;
+/** Länge des Fangnetzes (m): vom Ende des Geländers am Mastpodest bis zum Abgangspodest. */
+const NETZ_LAENGE = 88;
+
+/**
+ * Orchestergraben (Gabelung a, Stützpunkt-Einheiten der Abzweigung): Beginn und Länge der Lücke (m), Beginn der drei
+ * Sprungtücher (je 14 m; das erste gut 3 m hinter der Kante, dazwischen 2 m Luft). Die Abzweigung läuft dort schnurgerade –
+ * in der Luft lenkt niemand um, eine Kurve über dem Graben wäre eine Falle.
+ */
+export const GRABEN = { at: 1.29, gap: 50, tuecher: [1.47, 2.183, 2.91] };
 
 const M = [KANONE.x, KANONE.z, KANONE.y];
 const D = KANONE.dir;
@@ -108,22 +117,25 @@ export const ZIRKUS: TrackDef = {
     entlang(M, D, 187, SEIL_Y - NETZ_TIEFE - 0.6),
     entlang(M, D, 192, ABGANG_Y),
     entlang(M, D, 206, ABGANG_Y),
-    // 31–33: Rang-Abfahrt an der Nordostseite
-    [100, -84, 2.5],
-    [126, -60, 1.5],
-    [140, -24, 0.5],
-    // 34–36: Ostseite nach Süden (Gabelung a: Orchestergraben)
-    [140, 16, 0.5],
-    [128, 52, 0.5],
-    [100, 76, 0.5],
-    // 37–39: Ringgang außen um die Ostmanege (Gabelung b)
-    [60, 84, 0.5],
-    [20, 70, 0.5],
-    [-15, 52, 0.5],
-    // 40–41: durch den Artisteneingang hinaus
-    [-30, 80, 0.5],
-    [-20, 120, 0.5],
-    // 42–46: um die Wagenburg zurück zum Start
+    // 31–32: Rang-Abfahrt an der Nordostseite (Gabelung a: Orchestergraben)
+    [116, -82, 2.5],
+    [124, -58, 1.2],
+    // 33–36: an der Ostwand entlang nach Süden, um die Bühne herum
+    [142, -30, 0.5],
+    [148, 4, 0.5],
+    [137, 34, 0.5],
+    [122, 58, 0.5],
+    // 37–41: nach Westen; Gabelung b: der Ringgang macht einen Bogen an der Südwand, außen um die Ostmanege
+    [100, 68, 0.5],
+    [80, 64, 0.5],
+    [56, 88, 0.5],
+    [20, 90, 0.5],
+    [-4, 70, 0.5],
+    // 42–44: Kehre und durch den Artisteneingang hinaus
+    [-26, 64, 0.5],
+    [-34, 92, 0.5],
+    [-20, 122, 0.5],
+    // 45–49: um die Wagenburg zurück zum Start
     [15, 150, 0.5],
     [70, 165, 0.5],
     [120, 170, 0.5],
@@ -146,12 +158,12 @@ export const ZIRKUS: TrackDef = {
     [W1 + 0.3, K - 0.9, 5.2, 0.6],
     [K - 0.9, K, 3.6, 0.4],
     // Mastpodest (breit), Hochseil (schmal), Abgangspodest (breit: dort landet auch, wer im Netz war)
-    [K + 2.4, K + 3.86, 9.5, 0.5],
-    [K + 3.95, K + 8, 2.4, 0.3],
+    [K + 2.4, K + 3.75, 9.5, 0.5],
+    [K + 3.75, K + 9.6, 2.4, 0.3],
     [K + 10.2, K + 12.6, 11, 0.6],
   ],
   // Das Seil: ohne Geländer
-  open: [[K + 3.95, K + 8, 0]],
+  open: [[K + 4.25, K + 8, 0]],
   banks: [
     // Steilwand: rechts herum, gut 38° nach innen geneigt
     [W0 + 0.4, W1 - 0.2, -0.8],
@@ -162,7 +174,7 @@ export const ZIRKUS: TrackDef = {
     // Steilwand, Hochsteg, Mastpodest, Seil, Abgangspodest: Holz
     [W0, K + 13, 'wood'],
     // in der Kuppel: Bohlen des Ringgangs
-    [K + 15, 40.6, 'wood'],
+    [K + 15, 43.6, 'wood'],
   ],
   // Lücke hinter der Mündung (über sie schießt die Kanone) und Absprung vom Seil
   ramps: [
@@ -170,14 +182,12 @@ export const ZIRKUS: TrackDef = {
     { at: K + 8, length: 1, height: 0, gap: 10 },
   ],
   trampolines: [
-    // Netz hinter der Kanone: zwei Felder über die ganze Breite, nur mit dem kurzen Schuss erreicht
-    { at: K + 1.05, length: 17.1, halfWidth: 10, power: 0.8, rise: 3, aim: false, skin: 'zirkus-netz' },
-    { at: K + 1.62, length: 20.3, halfWidth: 10, power: 0.8, rise: 3, aim: false, skin: 'zirkus-netz' },
-    // Fangnetz unter dem Hochseil (links, rechts), 7 m tiefer – in der Lücke des Absprungs auf derselben Höhe weiter
-    { at: K + 3.95, length: 86.5, lat: -7.5, halfWidth: 4.35, up: -NETZ_TIEFE, power: 0.7, rise: 9, push: -1.5, aim: false, skin: 'zirkus-netz' },
-    { at: K + 3.95, length: 86.5, lat: 7.5, halfWidth: 4.35, up: -NETZ_TIEFE, power: 0.7, rise: 9, push: -1.5, aim: false, skin: 'zirkus-netz' },
-    { at: K + 9, length: 6.5, lat: -7.5, halfWidth: 4.35, power: 0.7, rise: 9, push: -1.5, aim: false, skin: 'zirkus-netz' },
-    { at: K + 9, length: 6.5, lat: 7.5, halfWidth: 4.35, power: 0.7, rise: 9, push: -1.5, aim: false, skin: 'zirkus-netz' },
+    // Netz hinter der Kanone: zwei Felder über die ganze Breite, nur mit dem kurzen Schuss erreicht. Es fängt Tempo ab:
+    // Der Umweg übers Netz kostet gut eine halbe Sekunde gegenüber dem Volltreffer.
+    { at: K + 1.05, length: 17.1, halfWidth: 10, power: 0.8, rise: 3, push: -3, aim: false, skin: 'zirkus-netz' },
+    { at: K + 1.62, length: 20.3, halfWidth: 10, power: 0.8, rise: 3, push: -3, aim: false, skin: 'zirkus-netz' },
+    // Fangnetz unter dem Hochseil, 7 m tiefer, über die Lücke des Absprungs hinweg bis zum Abgangspodest
+    { at: K + 4.25, length: NETZ_LAENGE, halfWidth: 12, net: SEIL_Y - NETZ_TIEFE, power: 0.7, rise: 9, push: -1.5, skin: 'zirkus-netz' },
   ],
   cannon: {
     at: K,
@@ -191,15 +201,52 @@ export const ZIRKUS: TrackDef = {
       { at: K + 1.35, lat: -5, time: 1.4, hold: 0.9 },
       // mitten aufs Podest
       { at: K + 3.2, lat: 0, time: 2.6, hold: 1.6 },
-      // rechts ins Netz (weiter hinten)
-      { at: K + 1.9, lat: 5, time: 1.7, hold: 0.9 },
+      // rechts ins Netz (weiter hinten, ein hoher, langsamer Bogen)
+      { at: K + 1.9, lat: 5, time: 2.2, hold: 0.9 },
     ],
   },
   pads: [
     { at: 0.4, lat: 0 },
     { at: K + 5.6, lat: 0, halfWidth: 0 },
-    { at: 42.5, lat: 0 },
+    { at: 45.5, lat: 0 },
   ],
-  boxRows: [1.3, W1 + 1.6, K + 12.5, 43.5],
-  tunnels: [[40.45, 41]],
+  boxRows: [1.3, W1 + 1.6, K + 12.5, 46.5],
+  tunnels: [[43.45, 44]],
+  branches: [
+    // a) Orchestergraben: innen an der Bühne vorbei und über den Graben davor – drei Sprungtücher, dazwischen je 2 m Luft.
+    {
+      from: 32,
+      to: 35.8,
+      points: [
+        [125, -36, 1],
+        [123, -14, 0.5],
+        [123, 8, 0.5],
+        [125, 28, 0.5],
+      ],
+      roadHalf: 5.2,
+      shoulder: 0.6,
+      surface: 'wood',
+      ramps: [{ at: GRABEN.at, length: 1, height: 0, gap: GRABEN.gap }],
+      trampolines: GRABEN.tuecher.map((at, i) => ({ at, length: 14, lat: i % 2 === 0 ? -1 : 1, halfWidth: 3.5, rise: 2, skin: 'zirkus-tuch' })),
+    },
+    // b) Ostmanege: mitten durch die Sägespäne; quer pendeln zwei Paradewagen, ein Sprungtuch davor trägt über sie hinweg.
+    {
+      from: 37.5,
+      to: 41.6,
+      points: [
+        [66, 62, 0.5],
+        [44, 60, 0.5],
+        [22, 62, 0.5],
+      ],
+      roadHalf: 6,
+      shoulder: 0.8,
+      surface: 'wood',
+      surfaces: [[1.32, 2.68, 'sand']],
+      trampolines: [{ at: 1.34, length: 6, power: 1.3, rise: 3, skin: 'zirkus-tuch' }],
+      hazards: [
+        { at: 1.9, amp: 6.6, period: 3.6, phase: 0 },
+        { at: 2.12, amp: 6.6, period: 3.6, phase: Math.PI },
+      ],
+    },
+  ],
 };
