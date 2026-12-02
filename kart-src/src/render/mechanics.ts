@@ -27,6 +27,7 @@ import { buildMine } from './mechanics/mine';
 import { buildCanopy } from './mechanics/canopy';
 import { buildAltstadt } from './mechanics/altstadt';
 import { buildRampe } from './mechanics/rampe';
+import { buildKippbrett } from './mechanics/kippbrett';
 import { buildRails } from './mechanics/rails';
 import { buildSeife } from './mechanics/seife';
 import { buildSizers } from './mechanics/sizers';
@@ -82,6 +83,8 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.def.theme === 'daecher') out.push(buildAltstadt(track, detail, world));
   // Startrampe: Startsockel, Rakete, Flammengraben, Kriechweg mit Raupentransporter, Serviceturm, Magnetring, Countdown-Tafeln
   if (track.def.theme === 'rampe') out.push(buildRampe(track, detail, world));
+  // Kippbrett: das Brett samt Löchern, Gängen, Rutsche und Kugeln, Gestell und Antrieb, Neigungszeiger, der Holztrichter
+  if (track.def.theme === 'kippbrett') out.push(buildKippbrett(track, detail, world));
   // Seifenwerk: Düsenfelder, Blasen um die Karts, Pusteringe, Schaumberge, Laugenbecken, Trockenregale, Siedekessel, Strudel,
   // die Strömung in der Wanne (dazu die Optik der Schwamm-Trampoline)
   if (track.def.theme === 'seife') out.push(buildSeife(track, detail, world));

@@ -68,6 +68,7 @@ import { TAP_HELD, TRAMP_PUSH, TRAMP_PUSH_TO, TRAMP_TURN, trampCap, trampOut, tr
 import { MOD_MOON, MOON_GRAVITY } from './mods';
 import { BLASE_INDEX, BLASE_RING_BIT, BLASE_RING_HALF, BLASE_STEER, blaseMeters } from './blasen';
 import { SURFACES } from './surface';
+import { ballPose, boardPull, branchLean, holeAcross, newBallPose } from './brett';
 import {
   EDGE_BAND,
   NO_GROUND,
@@ -418,6 +419,7 @@ export const PRO_ROUTE: Record<string, number> = {
   baum: 3,
   daecher: 3,
   rampe: 1,
+  kippbrett: 1,
   seife: 2,
 };
 
@@ -572,6 +574,10 @@ function aimForPickups(s: KartState, lat: number, ctx: BotContext, look: number)
 // ihrer jetzigen Lage am nächsten liegt.
 
 const BLOCK_LO = new Float64Array(24);
+/** Kippbrett: schon gesperrte Löcher und der Querschnitt eines Lochs (botCmd). */
+const HOLE_SEEN: number[] = [];
+const HOLE_SPAN = { lo: 0, hi: 0 };
+const BALL = newBallPose();
 const BLOCK_HI = new Float64Array(24);
 /** 1 = gleich da (unbedingt meiden), kleiner = noch ein Stück weg (nur ungern). */
 const BLOCK_W = new Float64Array(24);
@@ -1060,6 +1066,12 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
             if (wet > 0.6) take = true;
             else if (wet < 0.15) take = false;
           }
+          // Kippbrett: Ein Steg, der zu einer Seite offen ist (Randsteg), ist sicher, wenn das Brett bei der Ankunft von dieser
+          // Seite weg kippt – dann ist er der bessere Weg (auf dem anderen zieht es zu den Löchern); sonst der andere.
+          if (t.boards.length > 0 && cut === undefined) {
+            const lean = branchLean(t, k, ctx.time + ((DECIDE_AT + 40) * t.step * 60) / Math.max(v, 18));
+            if (lean !== 0) take = lean < 0;
+          }
         }
         // Ein Tor auf einem der beiden Wege: Ist es bei der Ankunft zu, bleibt nur der andere.
         // (Das sieht jeder – auch die leichte KI fährt nicht vor eine Wand.)
@@ -1380,7 +1392,7 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
   let haltSpeed = 13;
   /** Ein Fahrzeug ist gleich neben mir: jetzt nicht driften. */
   let close = false;
-  if ((t.vehicles.length > 0 || t.crawler !== null || t.pulses.length > 0 || t.belts.length > 0 || t.tide || t.holes.length > 0 || t.gates.length > 0 || t.rivers.length > 0 || t.portals.length > 0 || t.sizers.length > 0) && !air) {
+  if ((t.vehicles.length > 0 || t.crawler !== null || t.pulses.length > 0 || t.belts.length > 0 || t.tide || t.holes.length > 0 || t.gates.length > 0 || t.rivers.length > 0 || t.portals.length > 0 || t.sizers.length > 0 || t.balls.length > 0 || t.boardHoleIdx.length > 0) && !air) {
     blocks = 0;
     projectOnTrack(t, s.x, s.z, s.seg);
     const here = proj.lat;
@@ -1584,6 +1596,52 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
         else block(h.lat0 - KART_HALF - 0.7, h.lat1 + KART_HALF + 0.7, d <= holeNear + 6 ? 1 : 0.6);
       }
     }
+    // Kippbrett: Löcher in der Platte sind gesperrt – das nächste hart, die weiteren nur ungern (Lochslalom).
+    if (t.boards.length > 0 && t.boardHoleIdx.length > 0) {
+      let first = Infinity;
+      let seen = 0;
+      for (let k = 0; k < PATH.length && k * t.step <= range + 12 && seen < 6; k++) {
+        const g = PATH[k];
+        for (let i = t.boardHoleAt[g]; i < t.boardHoleAt[g + 1]; i++) {
+          const id = t.boardHoleIdx[i];
+          let dup = false;
+          for (let q = 0; q < seen; q++) if (HOLE_SEEN[q] === id) dup = true;
+          if (dup) continue;
+          if (!holeAcross(t, g, id, HOLE_SPAN)) continue;
+          HOLE_SEEN[seen++] = id;
+          const d = k * t.step;
+          first = Math.min(first, d);
+          block(HOLE_SPAN.lo - KART_HALF - 0.6, HOLE_SPAN.hi + KART_HALF + 0.6, d <= first + 7 ? 1 : 0.5);
+          if (seen >= 6) break;
+        }
+      }
+    }
+    // Kippbrett: Stahlkugeln – wo sind sie, wenn ich dort ankomme (etwas davor und danach)? Daran vorbei.
+    for (const ball of t.balls) {
+      const reach = range + ball.r + 30;
+      if (Math.abs(s.x - (ball.ax + ball.bx) / 2) > reach + ball.len / 2 || Math.abs(s.z - (ball.az + ball.bz) / 2) > reach + ball.len / 2) continue;
+      for (let k = 1; k < PATH.length && k * t.step <= range; k += 2) {
+        const g = PATH[k];
+        if (t.boardOf[g] !== ball.board) continue;
+        const eta = ((k * t.step) / Math.max(v, 8)) * 60;
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (let dt = -18; dt <= 18; dt += 18) {
+          ballPose(t, ball, ctx.time + eta + dt, BALL);
+          if (Math.abs(BALL.y - ball.r - s.y) > 3) continue;
+          const dx = BALL.x - t.px[g];
+          const dz = BALL.z - t.pz[g];
+          if (Math.abs(dx * t.tx[g] + dz * t.tz[g]) > ball.r + KART_HALF + 1.4) continue;
+          const bl = dx * rightX(t, g) + dz * rightZ(t, g);
+          lo = Math.min(lo, bl);
+          hi = Math.max(hi, bl);
+        }
+        if (lo > hi) continue;
+        if (eta < 70) close = true;
+        block(lo - ball.r - KART_HALF - 0.8, hi + ball.r + KART_HALF + 0.8, eta < 110 ? 1 : 0.6);
+        break;
+      }
+    }
     // Portale: Was mich bei der Ankunft zurückwürfe, ist gesperrt. Was vorwärts führt, ist ein Ziel – für den,
     // der es wagt (je Anfahrt einmal entschieden). Kurz vor und nach einem Wechsel gilt ein Rahmen als unsicher.
     let portalWant = Number.NaN;
@@ -1734,6 +1792,11 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
     projectOnTrack(t, s.x, s.z, s.seg);
     const blow = windPush(t, proj.seg, proj.along, proj.lat, ctx.time);
     if (blow !== 0) err += Math.atan2(blow * (air ? 1.4 : 1), Math.max(v, 10)) * (b.level >= AI_MEDIUM ? 1 : 0.7);
+  }
+  // Kippbrett: ebenso gegen den Hangabtrieb.
+  if (t.boards.length > 0 && !air && t.boardOf[s.seg] >= 0) {
+    const pull = boardPull(t, s.seg, ctx.time);
+    if (pull !== 0) err += Math.atan2(pull, Math.max(v, 10)) * (b.level >= AI_MEDIUM ? 1 : 0.85);
   }
   // Rechts lenken verkleinert die Blickrichtung → Vorzeichen umdrehen. (Auf dem Schwebeband an der Wand dreht das Band
   // selbst mit – den Teil muss die Lenkung nicht mehr leisten.)

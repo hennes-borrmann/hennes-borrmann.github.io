@@ -95,6 +95,46 @@ export interface Theme {
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
+  // Kippbrett: ein Spielepark am späten Nachmittag – hoher, klarer Himmel mit Haufenwolken, warmes, tief stehendes Licht von
+  // Westen, sattes Wiesengrün. Alles Gebaute ist Holz: helles Ahorn (das Brett), Buche und Nussbaum (Gestell, Bahnen),
+  // dazu das Rot und Blau der Drehknöpfe und Messing an der Mechanik. Die Start- und Zielgerade ist eine rote Tartanbahn.
+  kippbrett: {
+    sky: [0x2f6fc4, 0x86b8e6, 0xf7dfb0],
+    fog: 0xe9dcbc,
+    fogNear: 220,
+    fogFar: 900,
+    sunDir: [-0.7, 0.5, 0.35],
+    sunColor: 0xffe2b0,
+    sunIntensity: 2.4,
+    hemiSky: 0xd6e6f4,
+    hemiGround: 0x8aa04a,
+    hemiIntensity: 1.35,
+    disc: 0xfff0c8,
+    discSize: 30,
+    clouds: 0xfffaf0,
+    cloudShade: 0xc8c4d8,
+    stars: false,
+    road: 0xb8503a,
+    roadAlt: 0xad4a35,
+    line: 0xf6f0e2,
+    kerbA: 0x2f6fc4,
+    kerbB: 0xf6f0e2,
+    shoulder: 0x9c4a36,
+    wallA: 0xe8c890,
+    wallB: 0xc8402e,
+    wallCap: 0x6a4428,
+    deck: 0xd8a868,
+    deckDark: 0x8a5c34,
+    pillar: 0x8a5c34,
+    ground: [0x7cb048, 0x6a9c3e, 0x8a8a5a, 0x9cc45a],
+    liquidY: null,
+    liquid: [0x3f8fbf, 0x6fb8d8, 0xdff4ff],
+    clear: 0.5,
+    liquidGlow: false,
+    farY: 0,
+    rough: 0.5,
+    snowLine: 200,
+  },
   // Seifenwerk: eine bunte Seifensiederei an einem hellen, duftigen Vormittag – zartblauer Himmel, der zum Horizont rosa
   // wird, weiche, fast weiße Wolken. Weiße Kacheln und lavendelgraue Hallenböden, Kupfer an den Siedekesseln, Stahl an den
   // Leitungen, dazu die Farben der Seifen: Lavendel, Minze, Rosa, Zitrone, Pfirsich. Alles glänzt ein wenig feucht.

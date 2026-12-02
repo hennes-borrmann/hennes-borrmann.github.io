@@ -32,6 +32,7 @@ import { buildKristallLife } from './life/kristall';
 import { buildBaumLife } from './life/baum';
 import { buildDaecherLife } from './life/daecher';
 import { buildRampeLife } from './life/rampe';
+import { buildKippbrettLife } from './life/kippbrett';
 import type { World } from './world';
 
 export interface Life {
@@ -98,6 +99,8 @@ export function buildLife(world: World): Life | null {
       return buildDaecherLife(world);
     case 'rampe':
       return buildRampeLife(world);
+    case 'kippbrett':
+      return buildKippbrettLife(world);
     default:
       return null;
   }
