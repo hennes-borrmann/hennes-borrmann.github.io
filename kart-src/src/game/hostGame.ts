@@ -541,6 +541,7 @@ export class HostGame implements GameView {
         this.botCtx.place = k.place;
         this.botCtx.smoke = this.inSmoke(k.state);
         this.botCtx.boxes = this.boxTimers;
+        this.botCtx.mod = this.mod;
         // (Der Bohrer prallt am Führenden ab, solange der einen Stoßfänger hat oder gold ist.)
         const lead = this.drillTarget(k.slot);
         this.botCtx.leaderSafe = !!lead && (lead.state.guard > 0 || lead.state.gold > 0);

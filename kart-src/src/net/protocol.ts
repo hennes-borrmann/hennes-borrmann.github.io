@@ -6,7 +6,7 @@
 import { type Cmd, type KartState } from '../game/sim';
 
 /** Wird bei jeder inkompatiblen Änderung erhöht; steckt auch in den Peer-Kennungen. */
-export const PROTOCOL_VERSION = 33;
+export const PROTOCOL_VERSION = 34;
 const ID_PREFIX = `hbkart${PROTOCOL_VERSION}`;
 
 export const roomPeerId = (code: string): string => `${ID_PREFIX}-r-${code}`;
@@ -314,7 +314,7 @@ export const THING_TOP = 3;
 export const THING_SMOKE = 4;
 export const THING_DRILL = 5;
 
-const STATE_SIZE = 84;
+const STATE_SIZE = 88;
 const SNAP_HEADER = 22;
 const SNAP_KART_SIZE = 9 + STATE_SIZE + 7;
 const SNAP_THING_SIZE = 29;
@@ -418,6 +418,11 @@ function writeState(v: DataView, o: number, s: KartState): void {
   v.setUint8(o + 79, ((s.item >> 4) & 1) | (((s.nextItem >> 4) & 1) << 1));
   v.setUint16(o + 80, s.auto);
   v.setUint16(o + 82, s.autoLen);
+  // Trampolin: Zeit seit dem Federn, wie, Kette, Drift-Druck (alle 0 … 255)
+  v.setUint8(o + 84, s.spring);
+  v.setUint8(o + 85, s.springKind);
+  v.setUint8(o + 86, s.springChain);
+  v.setUint8(o + 87, s.tap);
 }
 
 function readState(v: DataView, o: number): KartState {
@@ -467,6 +472,10 @@ function readState(v: DataView, o: number): KartState {
     aimV: v.getFloat32(o + 75),
     auto: v.getUint16(o + 80),
     autoLen: v.getUint16(o + 82),
+    spring: v.getUint8(o + 84),
+    springKind: v.getUint8(o + 85),
+    springChain: v.getUint8(o + 86),
+    tap: v.getUint8(o + 87),
   };
 }
 

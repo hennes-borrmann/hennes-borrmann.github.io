@@ -109,6 +109,23 @@ import {
   BAND_LINE_PULL,
   bandLineLat,
   metroFront,
+  SPRING_HOP,
+  SPRING_MEMORY,
+  SPRING_PERFECT,
+  SPRING_WALL,
+  TAP_HELD,
+  TAP_SPENT,
+  TAP_STATE,
+  TAP_WINDOW,
+  TRAMP_BOOST,
+  TRAMP_PUSH,
+  TRAMP_PUSH_TO,
+  TRAMP_TURN,
+  TRAMP_WALL_KICK,
+  trampCap,
+  trampOut,
+  trampOwn,
+  type Trampoline,
 } from './mechanics';
 import {
   BOUNCE_BACK,
@@ -165,6 +182,8 @@ import {
   walk,
   type Track,
   crawlerPose,
+  trampAt,
+  trampWallAt,
 } from './track';
 import { SURFACES } from './surface';
 
@@ -404,6 +423,18 @@ export interface KartState {
    * Umlaufzeit zurück, und ohne das käme seine Vorhersage zu früh „an“.
    */
   aimV: number;
+  /**
+   * Trampolin: Ticks seit dem letzten Federn (1 = in diesem Schritt; zählt bis SPRING_MEMORY, dann 0 = keins in letzter
+   * Zeit). Zusammen mit springKind ist das das Ereignis „gefedert“ bzw. „perfekt gefedert“ (springEvent) – Bild und Ton
+   * erkennen es am Zustand, auch wenn sie einen Schritt verpasst haben (dann ist spring kleiner als zuvor).
+   */
+  spring: number;
+  /** Trampolin: wie das letzte Federn war – SPRING_HOP oder SPRING_PERFECT, dazu SPRING_WALL an der Bande (mechanics.ts). */
+  springKind: number;
+  /** Trampolin: so viele Trampoline in Folge ohne Bodenberührung dazwischen (0 = keine Kette). */
+  springChain: number;
+  /** Trampolin, Timing: der Drift-Druck – TAP_HELD, darunter der Zustand des Versuchs (mechanics.ts: TAP_WINDOW, TAP_SPENT). */
+  tap: number;
 }
 
 // --- Ereignisse eines Schritts (Rückgabewert von stepKart) -------------------
@@ -777,6 +808,10 @@ export function newState(): KartState {
     autoLen: 0,
     hookAim: -1,
     aimV: 0,
+    spring: 0,
+    springKind: 0,
+    springChain: 0,
+    tap: 0,
   };
 }
 
@@ -824,6 +859,10 @@ export function copyState(dst: KartState, src: KartState): KartState {
   dst.autoLen = src.autoLen;
   dst.hookAim = src.hookAim;
   dst.aimV = src.aimV;
+  dst.spring = src.spring;
+  dst.springKind = src.springKind;
+  dst.springChain = src.springChain;
+  dst.tap = src.tap;
   return dst;
 }
 
@@ -1576,6 +1615,14 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   // Mondscheinfahrt: dieselbe Physik wie auf der Mondbasis, nur überall (und dort noch leichter).
   const grav = t.gravity * (mod === MOD_MOON ? MOON_GRAVITY : 1);
 
+  // --- Trampolin: Zeit seit dem letzten Federn und der Drift-Druck fürs Timing ---
+  // (Vor allen Sonderfällen – auch am Drachen oder im Neuaufsetzen gilt ein gehaltener Knopf nie als frisch.)
+  if (s.spring > 0 && ++s.spring > SPRING_MEMORY) {
+    s.spring = 0;
+    s.springKind = 0;
+  }
+  stepTap(s, (cmd.buttons & BTN_DRIFT) !== 0);
+
   // --- Zeitgeber ---
   if (s.boost > 0) s.boost--;
   if (s.shield > 0) s.shield--;
@@ -2095,7 +2142,17 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   const limit = sideLimit(t, s.seg, side) - KART_RADIUS;
   if (!sunk && Math.abs(lat - shift) > limit) {
     const open = (t.edge[s.seg] & (side > 0 ? EDGE_OPEN_R : EDGE_OPEN_L)) !== 0;
-    if (!open) {
+    // Trampolin an der Bande: Es ist dort die Bande – und wirft zurück (mechanics.ts „Trampoline“).
+    const wk = t.trampolines.length > 0 ? trampWallAt(t, s.seg, side) : -1;
+    if (wk >= 0) {
+      const nx = rightX(t, s.seg) * side;
+      const nz = rightZ(t, s.seg) * side;
+      const over = Math.abs(lat - shift) - limit;
+      s.x -= nx * over;
+      s.z -= nz * over;
+      lat = shift + side * limit;
+      if (trampWall(s, t.trampolines[wk], nx, nz, grav, drive, env.speedFactor) && s.y < y0 + TRAMP_LIFT_OFF) liftOff(s, y0, GRAVITY * grav);
+    } else if (!open) {
       const nx = rightX(t, s.seg) * side;
       const nz = rightZ(t, s.seg) * side;
       const over = Math.abs(lat - shift) - limit;
@@ -2342,6 +2399,17 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
       else if (bounceNow(env.time, s.char)) s.vy = Math.max(s.vy, BOUNCE_UP);
       if (s.vy > 2) s.y = g + AIR_EPS * 1.5;
     }
+    // Trampolin: Das Tuch federt – auch den Flummi (mechanics.ts „Trampoline“). Sonst ist das hier Boden: Die Kette
+    // ist vorbei, und wer in der Luft zu früh gedrückt hat, hat wieder einen Versuch.
+    const tk = t.trampolines.length > 0 ? trampAt(t, s.seg, lat) : -1;
+    if (tk >= 0) {
+      trampBounce(s, t.trampolines[tk], -fall, grav, drive, env.speedFactor);
+      liftOff(s, g, GRAVITY * grav);
+      ev &= ~EV_LAND;
+    } else {
+      s.springChain = 0;
+      if ((s.tap & TAP_STATE) === TAP_SPENT) s.tap &= TAP_HELD;
+    }
   }
   // Abheben erst ab einer Handbreit über dem Boden; wer einmal fliegt, fliegt bis zur Berührung.
   const air = s.y > g + AIR_EPS || (wasAir && s.y > g);
@@ -2369,6 +2437,8 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     s.stall = 0;
     s.wing = 0;
     s.robot = 0;
+    s.springChain = 0;
+    s.tap &= TAP_HELD;
     dropHook(s);
     s.shield = RESPAWN_TICKS + 70;
     s.flags = FLAG_AIR | (itemBtn ? FLAG_ITEM_HELD : 0);
@@ -2510,6 +2580,112 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
 
   s.flags = flags;
   return ev;
+}
+
+// --- Trampolin ------------------------------------------------------------------------------------------------------
+
+/**
+ * Timing (KartState.tap), jeden Schritt: Ein frischer Druck auf Drift (im vorigen Schritt nicht gedrückt) beginnt einen
+ * Versuch, sofern keiner offen und keiner verschenkt ist; ein offener Versuch altert und verfällt nach TAP_WINDOW Ticks –
+ * in der Luft ist er dann verschenkt (bis zur nächsten Berührung), am Boden einfach vorbei.
+ */
+function stepTap(s: KartState, held: boolean): void {
+  let st = s.tap & TAP_STATE;
+  if (st > 0 && st < TAP_SPENT && ++st > TAP_WINDOW + 1) st = (s.flags & FLAG_AIR) !== 0 ? TAP_SPENT : 0;
+  if (held && (s.tap & TAP_HELD) === 0 && st === 0) st = 1;
+  s.tap = st | (held ? TAP_HELD : 0);
+}
+
+/** So weit (m) über dem Tuch hebt das Kart beim Federn ab (über AIR_EPS: es ist in der Luft). */
+export const TRAMP_LIFT_OFF = AIR_EPS + 0.01;
+
+/**
+ * Abheben vom Tuch (Höhe g): eine Handbreit darüber – und genau so viel langsamer steigend, dass der Sprung so hoch geht
+ * und so lange dauert, als höbe es auf dem Tuch ab. (Sonst brächte jede Landung die Handbreit als Fallhöhe mit, und eine
+ * Kette schaukelte sich auf.) ga = Fallbeschleunigung (m/s²).
+ */
+function liftOff(s: KartState, g: number, ga: number): void {
+  s.y = g + TRAMP_LIFT_OFF;
+  s.vy = Math.sqrt(Math.max(0, s.vy * s.vy - 2 * ga * TRAMP_LIFT_OFF));
+}
+
+/** Zählt der Drift-Druck gerade als perfektes Timing? */
+export function tapReady(s: KartState): boolean {
+  const st = s.tap & TAP_STATE;
+  return st > 0 && st <= TAP_WINDOW + 1;
+}
+
+/**
+ * Was nach dem Federn für beide Arten (Tuch auf der Fahrbahn, an der Bande) gleich ist: Schub nach vorn (push des
+ * Trampolins, mit perfektem Timing dazu TRAMP_PUSH bis TRAMP_PUSH_TO und TRAMP_BOOST Ticks Schub), Buchführung.
+ */
+function springDone(s: KartState, push: number, perfect: boolean, wall: boolean, speedFactor: number): void {
+  const h = Math.hypot(s.vx, s.vz);
+  let want = h + push;
+  if (perfect) want = Math.max(want, Math.min(h + push + TRAMP_PUSH, TRAMP_PUSH_TO * speedFactor + push));
+  want = Math.min(want, Math.max(h, V_BOOST * 1.2));
+  if (want > h + 1e-6) {
+    // In Fahrtrichtung – wer (fast) steht, in Blickrichtung.
+    const dx = h > 1 ? s.vx / h : Math.sin(s.heading);
+    const dz = h > 1 ? s.vz / h : Math.cos(s.heading);
+    s.vx += dx * (want - h);
+    s.vz += dz * (want - h);
+  }
+  if (perfect) s.boost = Math.max(s.boost, TRAMP_BOOST);
+  s.spring = 1;
+  s.springKind = (perfect ? SPRING_PERFECT : SPRING_HOP) | (wall ? SPRING_WALL : 0);
+  s.springChain = Math.min(255, s.springChain + 1);
+  // Der Versuch ist genutzt (oder es gab keinen): Für den nächsten Sprung gibt es einen neuen.
+  s.tap &= TAP_HELD;
+}
+
+/**
+ * Trampolin auf der Fahrbahn: Das Kart setzt mit der Fallgeschwindigkeit fall (m/s, positiv nach unten) auf dem Tuch p
+ * auf und federt (mechanics.ts: trampOwn, trampOut). grav = Anteil der Schwerkraft; drive = darf fahren (sonst kein Timing).
+ */
+function trampBounce(s: KartState, p: Trampoline, fall: number, grav: number, drive: boolean, speedFactor: number): void {
+  const perfect = drive && tapReady(s);
+  const h = Math.hypot(s.vx, s.vz);
+  // Abstoßen in Blickrichtung (nicht im Schleudern): Die Flugrichtung dreht bis TRAMP_TURN zur Nase.
+  if (s.spin === 0 && h > 1) {
+    const turn = Math.max(-TRAMP_TURN, Math.min(TRAMP_TURN, wrapAngle(s.heading - Math.atan2(s.vx, s.vz))));
+    const dir = Math.atan2(s.vx, s.vz) + turn;
+    s.vx = Math.sin(dir) * h;
+    s.vz = Math.cos(dir) * h;
+  }
+  const own = trampOwn(h, p.power, grav);
+  s.vy = trampOut(Math.max(0, fall), own, perfect, trampCap(p.rise, GRAVITY * grav));
+  springDone(s, p.push, perfect, false, speedFactor);
+}
+
+/**
+ * Trampolin an der Bande (nach außen zeigt (nx, nz)): Das Tuch ist um p.tilt nach hinten geneigt, seine Normale zeigt also
+ * zur Fahrbahn und um tilt nach oben. Was in das Tuch hineinläuft (quer zur Bande und, bei geneigtem Tuch, von oben),
+ * federt wie auf der Fahrbahn zurück – entlang der Bande bleibt das Tempo. true = es hebt ab.
+ */
+function trampWall(s: KartState, p: Trampoline, nx: number, nz: number, grav: number, drive: boolean, speedFactor: number): boolean {
+  const c = Math.cos(p.tilt);
+  const sn = Math.sin(p.tilt);
+  const vin = (s.vx * nx + s.vz * nz) * c - s.vy * sn;
+  if (vin <= 0.5) return false;
+  const perfect = drive && tapReady(s);
+  const out = trampOut(vin, p.power * TRAMP_WALL_KICK, perfect, Infinity);
+  const d = vin + out;
+  s.vx -= nx * d * c;
+  s.vz -= nz * d * c;
+  s.vy = Math.min(s.vy + d * sn, trampCap(p.rise, GRAVITY * grav));
+  // Die Nase dreht halb mit in die neue Richtung – geworfen wird man dorthin, gelenkt bleibt beim Fahrer.
+  const h = Math.hypot(s.vx, s.vz);
+  if (h > 3) s.heading = wrapAngle(s.heading + wrapAngle(Math.atan2(s.vx, s.vz) - s.heading) * 0.5);
+  s.driftDir = 0;
+  s.driftCharge = 0;
+  springDone(s, p.push, perfect, true, speedFactor);
+  return s.vy > 1;
+}
+
+/** Ereignis des letzten Schritts: SPRING_HOP (gefedert), SPRING_PERFECT (perfekt gefedert) oder 0 – dazu SPRING_WALL. */
+export function springEvent(s: KartState): number {
+  return s.spring === 1 ? s.springKind : 0;
 }
 
 /**
