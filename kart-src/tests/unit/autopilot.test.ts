@@ -14,7 +14,6 @@ import {
   AUTO_TICKS,
   ITEM_SUPER,
   SUPER_TICKS,
-  ITEM_TOP,
   BTN_GAS,
   BTN_ITEM,
   BOX_RADIUS,
