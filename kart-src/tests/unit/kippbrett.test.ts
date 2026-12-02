@@ -152,6 +152,25 @@ describe('Kippbrett', () => {
     }
   });
 
+  it('Bild = Physik: Hinter jeder offenen Kante auf dem Brett fehlt auch im Bild die Platte (Grube oder Rand des Bretts)', () => {
+    const [X0, Z0, X1, Z1] = b.extent;
+    const shownSolid = (x: number, z: number): boolean => x > X0 && x < X1 && z > Z0 && z < Z1 && !b.voids.some(([a, c, d, e]) => x > a && x < d && z > c && z < e);
+    let open = 0;
+    for (let i = 0; i < t.total; i++) {
+      if (t.boardOf[i] < 0) continue;
+      for (const side of [-1, 1]) {
+        if ((t.edge[i] & (side < 0 ? 1 : 2)) === 0) continue;
+        open++;
+        for (const d of [0.6, 1.5, 2.5]) {
+          const lat = side * (t.wh[i] + d);
+          expect(groundNow(t, i, 0, lat, 100)).toBe(NO_GROUND);
+          expect(shownSolid(t.px[i] + rightX(t, i) * lat, t.pz[i] + rightZ(t, i) * lat), `Abschnitt ${i}, ${d} m hinter der Kante`).toBe(false);
+        }
+      }
+    }
+    expect(open).toBeGreaterThan(100);
+  });
+
   it('Hangabtrieb: quer zur Achse rutscht ein stehendes Kart zur tiefen Seite, längs der Achse nicht', () => {
     setTrack(KIPP);
     // Nordgang (läuft nach Osten, quer zur Neigung): rechts ist Süden

@@ -44,6 +44,11 @@ export interface BoardDef {
   /** Löcher in der Platte: [x, z, Halbmesser] (Meter). */
   holes?: [number, number, number][];
   /**
+   * Gruben: Rechtecke [x0, z0, x1, z1] im Grundriss, in denen die Platte fehlt – nur für die Darstellung. Sie liegen hinter
+   * offenen Kanten (dort hat die Physik ohnehin keinen Boden); ein Steg darüber zeichnet seine Fahrbahn selbst.
+   */
+  voids?: [number, number, number, number][];
+  /**
    * Stahlkugeln: Rinne von a nach b ([x, z] im Grundriss); radius in Metern (ohne Angabe BALL_RADIUS); lag = so viele
    * Sekunden nach Beginn einer Drehung rollt sie los (ohne Angabe 0,6), roll = so lange braucht sie bis ans andere Ende
    * (ohne Angabe 2,6). Zu Rennbeginn liegt sie am tieferen Ende.
@@ -92,6 +97,7 @@ export interface Board {
   period: number;
   phase: number;
   holes: BoardHole[];
+  voids: [number, number, number, number][];
 }
 
 /** Länge des Übergangs an jedem Ende eines Brettstücks (Meter). */
@@ -335,6 +341,7 @@ export function buildBoards(t: Track, defs: BoardDef[], scale: number): void {
       period: period * d.tilts.length,
       phase: Math.round((d.phase ?? 0) * 60),
       holes: (d.holes ?? []).map(([x, z, r]) => ({ x: x * scale, z: z * scale, r })),
+      voids: (d.voids ?? []).map(([x0, z0, x1, z1]) => [x0 * scale, z0 * scale, x1 * scale, z1 * scale]),
     });
   }
   // Übergänge: Die Wirkung wächst über BOARD_LINK Meter vom Ende des Brettstücks her (weich, ohne Knick).

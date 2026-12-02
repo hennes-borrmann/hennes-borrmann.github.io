@@ -48,8 +48,9 @@ export const RUTSCHE = 8;
 export const GANG = { w: -66, e: 66, n: -50, s: 40 };
 /** Das Zielloch: ein Langloch in der Platte (x0 … x1 längs der Achse, halbe Breite), darunter die Rutsche. */
 export const ZIELLOCH = { x0: 0, x1: 17, half: 7.2 };
-/** Die Lochgrube unter dem Lochsteg (Grundriss [x0, z0, x1, z1]). */
-export const LOCHGRUBE: [number, number, number, number] = [-52, -22.4, 40, -9.6];
+/** Die Lochgrube unter dem Lochsteg und der Abgrund hinter dem Randsteg (Grundriss [x0, z0, x1, z1]): dort fehlt die Platte. */
+export const LOCHGRUBE: [number, number, number, number] = [-50, -24, 38, -9];
+export const RANDGRUBE: [number, number, number, number] = [-10, 52.3, 27, 60];
 /** Der Holztrichter: Mitte und Halbmesser der Fahrbahn. */
 export const TRICHTER = { x: 160, z: -30, r: 30 };
 
@@ -77,6 +78,7 @@ export const BRETT: BoardDef = {
     [-19, 3.8, 2.5],
     [-10, -3.8, 2.5],
   ],
+  voids: [LOCHGRUBE, RANDGRUBE],
   balls: [
     // Nordgang: zwei Querkugeln, je in einer Rinne quer über den Gang
     { a: [-22, GANG.n - 4.1], b: [-22, GANG.n + 4.1], lag: 0.5, roll: 1.8 },
@@ -239,7 +241,9 @@ export const KIPPBRETT: TrackDef = {
       roadHalf: 2.8,
       shoulder: 0.4,
       surface: 'wood',
-      open: [[1.85, 4.95, 0]],
+      open: [[2.05, 4.95, 0]],
+      // hinter der Grube wird der Steg breiter: die Kurve in den Ostgang
+      widths: [[5.2, 9, 4.6, 0.6]],
       tilts: [[0, 10, 0]],
     },
     // b) Randsteg: außen am Südrand des Bretts – nach Süden ohne Bande.
@@ -247,14 +251,14 @@ export const KIPPBRETT: TrackDef = {
       from: I.suedgang - 0.7,
       to: I.suedgang + 4.4,
       points: [
-        [25, 46.4, Y],
-        [10, 47.4, Y],
-        [-8, 46.4, Y],
+        [25, 47, Y],
+        [10, 47, Y],
+        [-8, 47, Y],
       ],
       roadHalf: 4.8,
       shoulder: 0.5,
       surface: 'wood',
-      open: [[0.9, 3.4, -1]],
+      open: [[1, 3, -1]],
       tilts: [[0, 5, 0]],
     },
   ],

@@ -3,14 +3,15 @@
 // Laubbäume mit runden Kronen und Hecken auf der Wiese; an der Start- und Zielgeraden eine hölzerne Zuschauertribüne mit
 // bunten Zuschauern und Wimpelketten; riesige Glasmurmeln liegen in der Wiese verstreut und auf einer Murmelpyramide; zwei
 // Kugelbahn-Türme, an denen im Zickzack unablässig Kugeln hinabrollen und unten vom Aufzug wieder hinaufgetragen werden;
-// ein Kreisel aus Holz, der sich dreht, und Wimpel auf den Eckpfosten des Gestells, die im Wind flattern.
+// ein Kreisel aus Holz, der sich dreht, Wimpel auf den Eckpfosten des Gestells, die im Wind flattern, und in der Lücke unter
+// der Murmelschanze eine Grube voller bunter Murmeln.
 //
 // Reine Kulisse: nichts steht auf einer Fahrbahn (world.clearance) oder unter dem Brett, alles mit festem Zufall.
 // Zeichenaufrufe: Bauten und Bäume (Toon) + Kontur, Murmeln (Toon), rollende Kugeln (eine Instanzgruppe), Wimpel (Toon,
 // Ecken je Bild) = 5. Dreiecke: niedrig ≈ 9 000, hoch ≈ 16 000.
 
 import * as THREE from 'three';
-import type { Track } from '../../game/track';
+import { EDGE_GAP, EDGE_GLIDE, type Track } from '../../game/track';
 import { TRICHTER } from '../../game/tracks/kippbrett';
 import { MeshBuilder, seeded, shade, type RGB, type V3 } from '../build';
 import type { Life } from '../life';
@@ -171,6 +172,17 @@ export function buildKippbrettLife(world: World): Life {
       const off = ((k - 1) * r * 2) / 2;
       for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) murmel(px - off + i * r * 2, y0 + 1.2 + lvl * r * 1.42, pz - off + j * r * 2, r, MURMEL[(i + j * 3 + lvl) % MURMEL.length]);
       lvl++;
+    }
+  }
+
+  // --- Kugelgrube unter der Murmelschanze: bunte Murmeln in der Lücke ---------------------------------------
+  for (let i = 0; i < t.n; i++) {
+    if ((t.edge[i] & EDGE_GAP) === 0 || (t.edge[i] & EDGE_GLIDE) !== 0 || i % 2 !== 0) continue;
+    for (let l = -t.wh[i] + 1; l < t.wh[i] - 0.5; l += 1.9) {
+      const r = 0.8 + rnd() * 0.35;
+      const x = t.px[i] + -t.tz[i] * l + (rnd() - 0.5) * 0.6;
+      const z = t.pz[i] + t.tx[i] * l + (rnd() - 0.5) * 0.6;
+      murmel(x, ground(x, z) - 1.2 + rnd() * 0.5, z, r, MURMEL[Math.floor(rnd() * MURMEL.length)]);
     }
   }
 

@@ -1774,6 +1774,12 @@ export class HostGame implements GameView {
       } else if (th.kind === THING_OIL) {
         radius = OIL_RADIUS;
         reach = 0.6;
+        // (Auf einem Kippbrett hebt und senkt sich der Fleck mit der Platte.)
+        if (t.boards.length > 0 && th.seg < t.total && t.boardOf[th.seg] >= 0) {
+          projectOnTrack(t, th.x, th.z, th.seg);
+          const g = groundNow(t, proj.seg, proj.along, proj.lat, this.tick - this.goTick);
+          if (g !== NO_GROUND) th.y = g;
+        }
       } else if (th.kind === THING_TOP) {
         // Brummkreisel: der Strecke folgen, seitlich auf das Ziel zuhalten
         const target = th.target >= 0 ? this.karts.get(th.target) : undefined;

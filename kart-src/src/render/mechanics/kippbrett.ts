@@ -13,9 +13,10 @@
 // die Drehknöpfe (rot im Süden, blau im Westen; drehen sich mit der Neigung), die Neigungszeiger mit Warnlampen (gelb blinkend
 // vor einer Drehung, rot während sie läuft) und der große Holztrichter um die Bahn, die an seiner Wand hinabführt.
 //
-// Keine eigenen Shader, keine Lichtquelle, keine Texturen. Zeichenaufrufe: Brett (Toon) + Farbe (unbeleuchtet) + Banden
-// (Toon) mit Kontur, Übergänge (Toon), Kugeln (Toon + Kontur, je Kugel), Gestell (Toon) + Kontur, Bewegliches am Gestell
-// (Toon), Lampen (unbeleuchtet) ≈ 15.
+// Keine eigenen Shader, keine Lichtquelle, keine Texturen. Zeichenaufrufe: Brett (Platte und Gänge, Toon) + Farbe
+// (unbeleuchtet) + Banden (Toon) mit Kontur, Übergänge (Toon), Kugeln (Instanzen, Toon) mit Kontur und ihre Schatten,
+// Zahnräder und Zeiger (je eine Instanzgruppe), zwei Drehknöpfe mit Kontur, Lampen (unbeleuchtet), Gestell und Trichter
+// (Toon) mit Kontur = 17.
 
 import * as THREE from 'three';
 import { ballPose, boardLiftXZ, boardMatrix, boardSlope, boardTurning, boardWarning, newBallPose, type Board } from '../../game/brett';
@@ -220,31 +221,14 @@ export function buildKippbrett(t: Track, detail: boolean, world: World): Mechani
   const lipX = lipSeg >= 0 ? (t.px[lipSeg] + t.px[t.next[lipSeg]]) / 2 : 0;
   /** Das Zielloch: von der Kante bis dahin, wo man sicher unter der Platte ist; so breit wie der Gang samt Banden. */
   const SLOT = { x0: lipX, x1: lipX + 17, z0: -7.4, z1: 7.4 };
-  const openSegs: { i: number; side: number }[] = [];
-  for (let i = 0; i < t.total; i++) {
-    if (!onBoard(i)) continue;
-    if (t.edge[i] & EDGE_OPEN_L) openSegs.push({ i, side: -1 });
-    if (t.edge[i] & EDGE_OPEN_R) openSegs.push({ i, side: 1 });
-  }
   const inHole = (x: number, z: number, pad: number): boolean => {
     for (const h of holes) if ((x - h.x) ** 2 + (z - h.z) ** 2 < (h.r + pad) ** 2) return true;
     return false;
   };
   const inSlot = (x: number, z: number): boolean => x > SLOT.x0 && x < SLOT.x1 && z > SLOT.z0 && z < SLOT.z1;
-  /** Liegt der Punkt hinter einer offenen Kante (dort hat die Physik keinen Boden)? */
-  const pastEdge = (x: number, z: number): boolean => {
-    for (const o of openSegs) {
-      const dx = x - t.px[o.i];
-      const dz = z - t.pz[o.i];
-      if (Math.abs(dx) > 12 || Math.abs(dz) > 12) continue;
-      const al = dx * t.tx[o.i] + dz * t.tz[o.i];
-      if (Math.abs(al) > t.step * 0.6) continue;
-      const lat = (dx * rightX(t, o.i) + dz * rightZ(t, o.i)) * o.side;
-      if (lat > t.wh[o.i] - 0.3 && lat < t.wh[o.i] + 9) return true;
-    }
-    return false;
-  };
-  const solidAt = (x: number, z: number): boolean => !inHole(x, z, RAND * 0.5) && !inSlot(x, z) && !pastEdge(x, z);
+  /** In einer Grube (hinter einer offenen Kante: dort hat auch die Physik keinen Boden)? */
+  const inVoid = (x: number, z: number): boolean => b.voids.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
+  const solidAt = (x: number, z: number): boolean => !inHole(x, z, RAND * 0.5) && !inSlot(x, z) && !inVoid(x, z);
 
   // =======================================================================================================
   // Das Brett (bewegt sich mit der Matrix)
@@ -508,7 +492,10 @@ export function buildKippbrett(t: Track, detail: boolean, world: World): Mechani
   // =======================================================================================================
   // Stahlkugeln
   // =======================================================================================================
-  const balls: { mesh: THREE.Mesh; shadow: THREE.Mesh; axis: THREE.Vector3; len: number; r: number }[] = [];
+  // (eine Instanzgruppe für die Kugeln samt Kontur, eine für ihre Schatten)
+  const balls: { axis: THREE.Vector3; len: number; r: number }[] = [];
+  let ballMesh: THREE.InstancedMesh;
+  let shadowMesh: THREE.InstancedMesh;
   {
     const geo = new THREE.IcosahedronGeometry(1, detail ? 3 : 2);
     const pos = geo.getAttribute('position');
@@ -529,17 +516,18 @@ export function buildKippbrett(t: Track, detail: boolean, world: World): Mechani
     const shadowGeo = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
     const shadowMat = new THREE.MeshBasicMaterial({ color: 0x2a1a10, transparent: true, opacity: 0.35, depthWrite: false });
     disposables.push(geo, shadowGeo, shadowMat);
+    ballMesh = new THREE.InstancedMesh(geo, toon, Math.max(1, t.balls.length));
+    withOutline(ballMesh, 0.03);
+    shadowMesh = new THREE.InstancedMesh(shadowGeo, shadowMat, Math.max(1, t.balls.length));
+    for (const m of [ballMesh, shadowMesh]) {
+      m.frustumCulled = false;
+      group.add(m);
+    }
+    disposables.push(ballMesh, shadowMesh);
     for (const ball of t.balls) {
-      const mesh = new THREE.Mesh(geo, toon);
-      mesh.scale.setScalar(ball.r);
-      withOutline(mesh, 0.03);
-      const shadow = new THREE.Mesh(shadowGeo, shadowMat);
-      shadow.scale.setScalar(ball.r * 0.9);
       const dx = ball.bx - ball.ax;
       const dz = ball.bz - ball.az;
-      const axis = new THREE.Vector3(dz, 0, -dx).normalize();
-      group.add(mesh, shadow);
-      balls.push({ mesh, shadow, axis, len: ball.len, r: ball.r });
+      balls.push({ axis: new THREE.Vector3(dz, 0, -dx).normalize(), len: ball.len, r: ball.r });
     }
   }
   const pose = newBallPose();
@@ -602,14 +590,15 @@ export function buildKippbrett(t: Track, detail: boolean, world: World): Mechani
   }
   const gearG = gearGeo.build();
   disposables.push(gearG);
-  const gears: { mesh: THREE.Mesh; rack: (typeof RACKS)[number] }[] = [];
+  // (eine Instanzgruppe: Lage fest, Drehung je Bild)
+  const gearMesh = new THREE.InstancedMesh(gearG, toon, RACKS.length);
+  gearMesh.frustumCulled = false;
+  group.add(gearMesh);
+  disposables.push(gearMesh);
+  const gears: { pos: THREE.Vector3; rack: (typeof RACKS)[number] }[] = [];
   for (const r of RACKS) {
-    const mesh = new THREE.Mesh(gearG, toon);
     const gy = ground(r.x, r.z) + 4;
-    mesh.position.set(r.x - 3.4, gy, r.z);
-    mesh.rotation.y = 0;
-    group.add(mesh);
-    gears.push({ mesh, rack: r });
+    gears.push({ pos: new THREE.Vector3(r.x - 3.4, gy, r.z), rack: r });
     // Lagerbock des Zahnrads
     frame.box(r.x - 3.4, (ground(r.x, r.z) + gy) / 2, r.z + (r.z < 0 ? -1.6 : 1.6), 1.6, gy - ground(r.x, r.z), 1, NUSS_D);
   }
@@ -646,7 +635,7 @@ export function buildKippbrett(t: Track, detail: boolean, world: World): Mechani
   knobAt(0, Y - 2, Z1 + 10, 0, knobRed);
   knobAt(X0 - 9, Y - 4, -30, -Math.PI / 2, knobBlue);
   // Neigungszeiger: Halbkreis-Skala mit Zeiger und Lampen – an der Einwurfklappe, am Nordgang, am Südgang
-  const dials: { needle: THREE.Mesh; lampWarn: number; lampMove: number }[] = [];
+  const dials: { pos: THREE.Vector3; rotY: number }[] = [];
   const needleGeo = new MeshBuilder();
   needleGeo.box(0, 2.6, 0, 0.5, 5.2, 0.3, LINIE);
   disc(needleGeo, [0, 0, 0], 0, 1, 0.7, 0.5, MESSING_D, MESSING, 12);
@@ -679,17 +668,17 @@ export function buildKippbrett(t: Track, detail: boolean, world: World): Mechani
       frame.quad(p(a1, R0), p(a0, R0), p(a0, R1), p(a1, R1), WEISS);
     }
     frame.box(x, cy - 0.4, z, 13, 0.8, 1.2, NUSS, rotY, NUSS_H);
-    const needle = new THREE.Mesh(needleG, toon);
-    needle.position.set(x + fx * 1.4, cy, z + fz * 1.4);
-    needle.rotation.order = 'YXZ';
-    needle.rotation.y = rotY;
-    group.add(needle);
-    dials.push({ needle, lampWarn: lampPos.length, lampMove: lampPos.length + 1 });
+    dials.push({ pos: new THREE.Vector3(x + fx * 1.4, cy, z + fz * 1.4), rotY });
     lampPos.push({ x: x - ux * 5, y: cy - 2, z: z - uz * 5, rotY }, { x: x + ux * 5, y: cy - 2, z: z + uz * 5, rotY });
   };
   dialAt(X0 - 12, 14, -Math.PI / 2);
   dialAt(0, Z0 - 10, Math.PI);
   dialAt(64, Z1 + 12, 0);
+  // (die Zeiger: eine Instanzgruppe)
+  const needleMesh = new THREE.InstancedMesh(needleG, toon, dials.length);
+  needleMesh.frustumCulled = false;
+  group.add(needleMesh);
+  disposables.push(needleMesh);
 
   // --- Der Holztrichter: Die Bahn läuft an seiner Wand hinab. Innen fällt die Trichterwand von ihrer Kante zum Auslauf,
   //     außen reicht eine Schürze aus Dauben bis zum Boden. -----------------------------------------------------------
@@ -763,6 +752,9 @@ export function buildKippbrett(t: Track, detail: boolean, world: World): Mechani
   const M = new THREE.Matrix4();
   const m16: number[] = [];
   const q = new THREE.Quaternion();
+  const vec = new THREE.Vector3();
+  const scl = new THREE.Vector3();
+  const eul = new THREE.Euler();
   return {
     group,
     update(time: number, seconds: number) {
@@ -796,26 +788,45 @@ export function buildKippbrett(t: Track, detail: boolean, world: World): Mechani
       }
       dyn.end();
 
-      // Kugeln
+      // Kugeln (rollen: Drehung um die Achse quer zur Rinne, so weit, wie sie gerollt sind)
       t.balls.forEach((ball, k) => {
         ballPose(t, ball, time, pose);
         const v = balls[k];
-        v.mesh.position.set(pose.x, pose.y, pose.z);
+        vec.set(pose.x, pose.y, pose.z);
         q.setFromAxisAngle(v.axis, (pose.u * v.len) / v.r);
-        v.mesh.quaternion.copy(q);
-        v.shadow.position.set(pose.x, pose.y - ball.r + 0.06, pose.z);
+        scl.setScalar(v.r);
+        M.compose(vec, q, scl);
+        ballMesh.setMatrixAt(k, M);
+        vec.set(pose.x, pose.y - ball.r + 0.06, pose.z);
+        q.identity();
+        scl.setScalar(v.r * 0.9);
+        M.compose(vec, q, scl);
+        shadowMesh.setMatrixAt(k, M);
       });
+      ballMesh.instanceMatrix.needsUpdate = true;
+      shadowMesh.instanceMatrix.needsUpdate = true;
 
-      // Zahnräder und Drehknöpfe: drehen mit dem Hub bzw. der Neigung
+      // Zahnräder, Drehknöpfe und Zeiger: drehen mit dem Hub bzw. der Neigung
       const k = boardSlope(b, time);
-      for (const g of gears) {
-        const lift = boardLiftXZ(b, g.rack.x, g.rack.z, time);
-        g.mesh.rotation.z = lift / 3.7;
-      }
+      gears.forEach((g, n) => {
+        eul.set(0, 0, boardLiftXZ(b, g.rack.x, g.rack.z, time) / 3.7);
+        q.setFromEuler(eul);
+        scl.setScalar(1);
+        M.compose(g.pos, q, scl);
+        gearMesh.setMatrixAt(n, M);
+      });
+      gearMesh.instanceMatrix.needsUpdate = true;
       for (const m of knobs) m.rotation.z = -Math.atan(k) * 9;
       const warn = boardWarning(b, time);
       const turning = boardTurning(b, time) > 0;
-      for (const d of dials) d.needle.rotation.z = Math.atan(k) * 6;
+      dials.forEach((d, n) => {
+        eul.set(0, d.rotY, Math.atan(k) * 6, 'YXZ');
+        q.setFromEuler(eul);
+        scl.setScalar(1);
+        M.compose(d.pos, q, scl);
+        needleMesh.setMatrixAt(n, M);
+      });
+      needleMesh.instanceMatrix.needsUpdate = true;
       lampDyn.begin();
       lampPos.forEach((p, idx) => {
         const isWarn = idx % 2 === 0;
