@@ -21,19 +21,37 @@ export function cleanCupRaces(n: unknown): number {
 }
 
 /**
- * Neues Turnier. Eines seiner Rennen – ausgelost – ist die Spezialrunde (siehe game/mods.ts); verraten wird das erst
+ * Neues Turnier. Ausgeloste Rennen sind Spezialrunden (3 Rennen: 1, 5: 2, 10: 3) (siehe game/mods.ts); verraten wird das erst
  * bei dessen Auslosung.
- * @param rnd Zufall 0 ≤ x < 1 (für die Spezialrunde)
+ * @param rnd Zufall 0 ≤ x < 1 (für die Spezialrunden)
  */
 export function newCup(races: number, rnd: () => number = Math.random): CupState {
   const zero = (): number[] => new Array<number>(SLOTS).fill(0);
-  const special = races > 0 ? Math.min(races - 1, Math.floor(rnd() * races)) : -1;
-  return { races, done: 0, stars: zero(), wins: zero(), last: zero(), played: [], draw: null, special, vote: null, mod: 0 };
+  return { races, done: 0, stars: zero(), wins: zero(), last: zero(), played: [], draw: null, specials: pickSpecials(races, rnd), vote: null, mod: 0 };
 }
 
-/** Ist das nächste Rennen des Turniers die Spezialrunde? */
+/** Ist das nächste Rennen des Turniers eine Spezialrunde? */
 export function nextIsSpecial(cup: CupState): boolean {
-  return !cupOver(cup) && cup.special === cup.done;
+  return !cupOver(cup) && cup.specials.includes(cup.done);
+}
+
+/** So viele Spezialrunden hat ein Turnier: 3 Rennen → 1, 5 → 2, 10 → 3. */
+export function specialCount(races: number): number {
+  if (races >= 10) return 3;
+  if (races >= 5) return 2;
+  return races > 0 ? 1 : 0;
+}
+
+/** Lost aus, welche Rennen (ab 0 gezählt) Spezialrunden sind – aufsteigend, nie zwei direkt hintereinander. */
+export function pickSpecials(races: number, rnd: () => number): number[] {
+  let free = [...Array(Math.max(0, Math.floor(races))).keys()];
+  const out: number[] = [];
+  for (let k = specialCount(races); k > 0 && free.length > 0; k--) {
+    const t = free[Math.min(free.length - 1, Math.floor(rnd() * free.length))];
+    out.push(t);
+    free = free.filter((f) => Math.abs(f - t) > 1);
+  }
+  return out.sort((a, b) => a - b);
 }
 
 export function cupOver(cup: CupState): boolean {
@@ -95,30 +113,56 @@ export function resetSlot(cup: CupState, slot: number): CupState {
 }
 
 /**
- * Würfelt die nächste Strecke: keine zweimal, bevor nicht alle dran waren, und nie dieselbe
- * zweimal hintereinander (sofern es mehr als eine gibt).
- * @param offered so viele Strecken (0 … offered−1) stehen zur Wahl
- * @param rnd     Zufall 0 ≤ x < 1
+ * Wo die Strecken-Reihum über Turniere hinweg steht: welche Strecken in der laufenden Runde schon dran waren und
+ * welche zuletzt. Eine Runde ist voll, wenn jede angebotene Strecke einmal dran war; dann beginnt die nächste.
  */
-export function pickTrack(cup: CupState, offered: number, rnd: () => number): number {
+export interface TrackCycle {
+  round: number[];
+  /** Zuletzt gefahrene Strecke, −1 = keine. */
+  last: number;
+}
+
+export const NO_CYCLE: TrackCycle = { round: [], last: -1 };
+
+/**
+ * Schreibt die Reihum fort: `tracks` sind nacheinander gefahren worden.
+ * Ungültige Einträge (außerhalb 0 … offered−1) werden übergangen.
+ */
+export function advanceCycle(cycle: TrackCycle, tracks: readonly number[], offered: number): TrackCycle {
   const n = Math.max(1, Math.floor(offered));
-  const valid = cup.played.filter((t) => t >= 0 && t < n);
-  // Was im laufenden Durchgang durch alle Strecken schon dran war
-  const round = valid.slice(Math.floor(valid.length / n) * n);
-  let pool: number[] = [];
-  for (let t = 0; t < n; t++) if (!round.includes(t)) pool.push(t);
-  const before = valid[valid.length - 1];
-  if (pool.length > 1) pool = pool.filter((t) => t !== before);
-  return pool[Math.min(pool.length - 1, Math.floor(rnd() * pool.length))];
+  const ok = (t: number): boolean => Number.isInteger(t) && t >= 0 && t < n;
+  let round = [...new Set(cycle.round.filter(ok))];
+  if (round.length >= n) round = [];
+  let last = ok(cycle.last) ? cycle.last : -1;
+  for (const t of tracks) {
+    if (!ok(t)) continue;
+    last = t;
+    round = round.includes(t) ? [t] : [...round, t];
+    if (round.length >= n) round = [];
+  }
+  return { round, last };
 }
 
 /**
- * Baut die Auslosung: einen Streifen aus zufälligen Strecken, in dem nie zwei gleiche
- * nebeneinanderliegen, mit der ausgelosten an der Haltestelle.
+ * Würfelt die nächste Strecke: keine zweimal, bevor nicht alle dran waren, und nie dieselbe
+ * zweimal hintereinander (sofern es mehr als eine gibt). Das gilt auch über Turniere hinweg, wenn `before` den
+ * Stand vom Beginn dieses Turniers mitbringt.
+ * @param offered so viele Strecken (0 … offered−1) stehen zur Wahl
+ * @param rnd     Zufall 0 ≤ x < 1
+ * @param before  Reihum-Stand aus früheren Turnieren
  */
-export function makeDraw(cup: CupState, offered: number, rnd: () => number, id: number): CupDraw {
+export function pickTrack(cup: CupState, offered: number, rnd: () => number, before: TrackCycle = NO_CYCLE): number {
   const n = Math.max(1, Math.floor(offered));
-  const pick = pickTrack(cup, n, rnd);
+  const cycle = advanceCycle(before, cup.played, n);
+  let pool: number[] = [];
+  for (let t = 0; t < n; t++) if (!cycle.round.includes(t)) pool.push(t);
+  if (pool.length > 1) pool = pool.filter((t) => t !== cycle.last);
+  return pool[Math.min(pool.length - 1, Math.floor(rnd() * pool.length))];
+}
+
+export function makeDraw(cup: CupState, offered: number, rnd: () => number, id: number, before: TrackCycle = NO_CYCLE): CupDraw {
+  const n = Math.max(1, Math.floor(offered));
+  const pick = pickTrack(cup, n, rnd, before);
   const strip = new Array<number>(STRIP_LENGTH).fill(pick);
   const other = (a: number, b: number): number => {
     if (n === 1) return 0;

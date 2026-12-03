@@ -23,7 +23,8 @@ import {
 import { MAX_PLAYERS } from '../game/sim';
 import { cleanMod, pickVoteOptions, tallyVotes, VOTE_OPTIONS } from '../game/mods';
 import { cleanLook, NO_LOOK, sameLook } from '../progress/cosmetics';
-import { cleanCupRaces, cupOver, makeDraw, newCup, resetSlot, scoreRace } from './cup';
+import { NO_CYCLE, advanceCycle, cleanCupRaces, cupOver, makeDraw, newCup, resetSlot, scoreRace, type TrackCycle } from './cup';
+import { loadCycle, saveCycle } from './cupCycle';
 
 /** Abstimmung der Spezialrunde: so lange (ms) darf gewählt werden; haben alle gewählt, endet sie nach VOTE_SETTLE_MS. */
 export const VOTE_MS = 15_000;
@@ -105,6 +106,10 @@ export class HostLobby {
   cupRaces = 0;
   /** Das laufende (oder gerade beendete) Turnier. */
   cup: CupState | null = null;
+  /** Strecken-Reihum aus früheren Turnieren, Stand bei Beginn des laufenden. */
+  private cycleStart: TrackCycle = NO_CYCLE;
+  /** So viele Strecken standen bei der letzten Auslosung zur Wahl. */
+  private offered = 0;
   /** Turnier: Platzierungen des zuletzt gewerteten Rennens (nur beim Host) – daraus die gespiegelte Startaufstellung. */
   lastStandings: { slot: number; place: number }[] | null = null;
   readonly localSlot: number;
@@ -144,9 +149,16 @@ export class HostLobby {
       if (typeof saved.laps === 'number') this.laps = cleanLaps(saved.laps);
       this.cupRaces = cleanCupRaces(saved.cupRaces);
       if (saved.cup && Array.isArray(saved.cup.stars) && cleanCupRaces(saved.cup.races) > 0) {
-        // (Ein Turnier aus einer älteren Fassung hat keine Spezialrunde; eine Abstimmung beginnt nach dem Neuladen von vorn.)
-        const special = typeof saved.cup.special === 'number' ? saved.cup.special : -1;
-        this.cup = { ...saved.cup, draw: null, vote: null, mod: 0, special };
+        // (Ein Turnier aus einer älteren Fassung hat eine oder keine Spezialrunde; eine Abstimmung beginnt nach dem
+        // Neuladen von vorn.)
+        const old = saved.cup as { special?: unknown; specials?: unknown };
+        const specials = Array.isArray(old.specials)
+          ? old.specials.filter((t): t is number => Number.isInteger(t))
+          : typeof old.special === 'number' && old.special >= 0
+            ? [old.special]
+            : [];
+        const { special: _drop, ...rest } = saved.cup as CupState & { special?: number };
+        this.cup = { ...rest, draw: null, vote: null, mod: 0, specials };
       }
       // Nach einem Neuladen des Host-Bildschirms: Plätze wiederherstellen,
       // damit die anderen beim automatischen Wiederverbinden ihren Platz finden.
@@ -244,6 +256,7 @@ export class HostLobby {
   startCup(rnd: () => number = Math.random): void {
     if (this.cupRaces <= 0) return;
     this.cup = newCup(this.cupRaces, rnd);
+    this.cycleStart = loadCycle();
     this.cupRaceOpen = false;
     this.lastStandings = null;
     this.changed();
@@ -255,7 +268,8 @@ export class HostLobby {
    */
   beginDraw(offered: number, rnd: () => number): number {
     if (!this.cup || cupOver(this.cup)) return -1;
-    const draw = makeDraw(this.cup, offered, rnd, ++this.drawId);
+    this.offered = offered;
+    const draw = makeDraw(this.cup, offered, rnd, ++this.drawId, this.cycleStart);
     this.cup = { ...this.cup, draw };
     this.changed();
     return draw.strip[draw.stop];
@@ -357,6 +371,7 @@ export class HostLobby {
     if (!this.cup || !this.cupRaceOpen) return;
     this.cupRaceOpen = false;
     this.cup = scoreRace(this.cup, this.track, standings);
+    if (this.offered > 0) saveCycle(advanceCycle(this.cycleStart, this.cup.played, this.offered));
     this.lastStandings = standings.map((s) => ({ slot: s.slot, place: s.place }));
     this.changed();
   }

@@ -122,22 +122,38 @@ describe('Modifikationen und Abstimmung', () => {
 });
 
 describe('Spezialrunde im Turnier', () => {
-  it('genau ein Rennen je Turnier ist die Spezialrunde – nur dessen Auslosung ist golden', () => {
+  it('ein gespeichertes Turnier aus der älteren Fassung behält seine eine Spezialrunde', () => {
+    (globalThis as unknown as { window: unknown }).window ??= globalThis;
+    const lobby = new HostLobby('ABCD', 'token-host', 'Anna');
+    lobby.setCupRaces(5);
+    lobby.startCup(() => 0);
+    const saved = lobby.toSave();
+    lobby.close();
+    const { specials: _s, ...old } = saved.cup!;
+    const again = new HostLobby('ABCD', 'token-host', 'Anna', { ...saved, cup: { ...old, special: 3 } as never });
+    expect(again.cup?.specials).toEqual([3]);
+    expect('special' in again.cup!).toBe(false);
+    again.close();
+  });
+
+  it('3 Rennen: 1 Spezialrunde, 5: 2, 10: 3 – nie zwei hintereinander, nur deren Auslosung ist golden', () => {
+    const want: Record<number, number> = { 3: 1, 5: 2, 10: 3 };
     for (const races of [3, 5, 10]) {
-      for (let k = 0; k < 6; k++) {
+      for (let k = 0; k < 40; k++) {
         let cup = newCup(races, seeded(k + races));
-        expect(cup.special).toBeGreaterThanOrEqual(0);
-        expect(cup.special).toBeLessThan(races);
+        expect(cup.specials).toHaveLength(want[races]);
+        for (const s of cup.specials) expect(s >= 0 && s < races).toBe(true);
+        for (let i = 1; i < cup.specials.length; i++) expect(cup.specials[i] - cup.specials[i - 1]).toBeGreaterThan(1);
         let golden = 0;
         while (!cupOver(cup)) {
           const draw = makeDraw(cup, 25, seeded(cup.done + 1), cup.done + 1);
-          expect(draw.special).toBe(cup.done === cup.special);
+          expect(draw.special).toBe(cup.specials.includes(cup.done));
           if (draw.special) golden++;
           cup = scoreRace(cup, draw.strip[draw.stop], [{ slot: 0, place: 1 }]);
           expect(cup.mod).toBe(0);
           expect(cup.vote).toBeNull();
         }
-        expect(golden).toBe(1);
+        expect(golden).toBe(want[races]);
         expect(nextIsSpecial(cup)).toBe(false);
       }
     }
@@ -156,7 +172,7 @@ describe('Spezialrunde im Turnier', () => {
       open.push(lobby);
       lobby.setCupRaces(3);
       lobby.startCup(() => 0);
-      expect(lobby.cup?.special).toBe(0);
+      expect(lobby.cup?.specials[0]).toBe(0);
       expect(lobby.beginDraw(25, seeded(3))).toBeGreaterThanOrEqual(0);
       expect(lobby.state().cup?.draw?.special).toBe(true);
       return lobby;
@@ -204,7 +220,7 @@ describe('Spezialrunde im Turnier', () => {
       expect(saved.cup?.vote).toBeNull();
       const again = new HostLobby('ABCD', 'token-host', 'Anna', saved);
       open.push(again);
-      expect(again.cup?.special).toBe(0);
+      expect(again.cup?.specials).toEqual(lobby.cup?.specials);
       expect(again.raceMod()).toBe(0);
       expect(again.beginDraw(25, seeded(4))).toBeGreaterThanOrEqual(0);
       expect(again.state().cup?.draw?.special).toBe(true);
