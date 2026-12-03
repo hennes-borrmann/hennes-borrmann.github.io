@@ -1,19 +1,31 @@
-// Kulisse des Orgelwerks: das Innere einer haushohen Orgel an einem Konzertabend.
+// Kulisse des Orgelwerks: das Innere einer haushohen Kirchenorgel an einem Konzertabend.
 //
-// Rundum das Gehäuse aus dunklem Nussholz mit goldenen Gesimsen und Pilastern; davor, auf dem Boden und auf einer
-// umlaufenden Galerie, die Pfeifen der Register – Pfeifentürme (die längsten in der Mitte) im Wechsel mit Flachfeldern.
-// Ihre Münder leuchten warm und pulsen auf jedem Schlag des Takts (TAKT, aus der Rennzeit). In der Mitte der Steilkurve
-// steht die 32-Fuß-Pfeife (GROSSE_PFEIFE), im Pfeifenwald stehen große Pfeifen links und rechts der Slalomstrecke, auf der
-// Windlade (dem Tunnel vor der Empore) ein Pfeifenstock. Hinter der Empore der riesige Spieltisch: drei Manuale,
-// Registerknöpfe, das Notenpult mit dem Thema der Tastenbrücke (game/orgel.ts THEMA), die Orgelbank, das Pedal. Daneben
-// heben und senken sich zwei Blasebälge im Takt (je zwei Takte ein Hub, gegenläufig). Unter der Decke schwingen drei
-// Kronleuchter mit Kerzen; Staub tanzt im Licht. Auf dem Boden der Halle ein Tafelparkett mit Fries und Rauten,
-// Windkanäle aus Eichenholz und Böcke mit Ersatzpfeifen.
+// Rundum das Gehäuse aus dunklem Nussholz mit goldenen Gesimsen und Pilastern. Zwischen je zwei Pilastern ein Prospekt:
+// unten ein Pfeifenfeld, nach Länge gestaffelt (ein Turm – die längste Pfeife in der Mitte – im Wechsel mit einem
+// Harfenfeld, außen die längsten), vor einem fast schwarzen Feldgrund, darüber vergoldete Schleierbretter und ein
+// Gesims; auf der umlaufenden Galerie kleinere Felder, einige aus Kupfer oder Gold. Darüber hohe Kirchenfenster aus
+// farbigem Glas, in der Nordwand eine Fensterrose; durch die Fenster der Ost- und Südwand fallen warme Lichtbahnen schräg
+// in die Halle.
+//
+// Die Pfeifen sind aus Orgelmetall: hell silbrig mit kühlem Glanz (ein eigenes Material mit bläulichem Schimmer, damit
+// das warme Licht der Halle sie nicht beige färbt, dazu ein Glanzstreif und eine dunkle Spiegelung), auf einem langen
+// Kegelfuß; am Ansatz des Körpers das Labium – der dunkle Aufschnitt mit der leuchtenden Kernspalte, darüber das spitze
+// Oberlabium, darunter das Unterlabium. In einem Feld stehen alle Münder auf einer Linie. Die Münder pulsen auf jedem
+// Schlag des Takts (TAKT, aus der Rennzeit).
+//
+// In der Mitte der Steilkurve steht die 32-Fuß-Pfeife (GROSSE_PFEIFE). Den Pfeifenwald säumen Gehäusetürme: auf der
+// Nordseite der Slalomstrecke hohe Türme mit Schleierwerk und Krone, auf der Südseite niedrige Felder auf Pfeifenstöcken;
+// die Münder zeigen zur Fahrbahn. Auf der Windlade (dem Tunnel vor der Empore) ein Pfeifenstock. Hinter der Empore der
+// riesige Spieltisch: drei Manuale, Registerknöpfe, das Notenpult mit dem Thema der Tastenbrücke (game/orgel.ts THEMA),
+// die Orgelbank, das Pedal. Daneben heben und senken sich zwei Blasebälge im Takt (je zwei Takte ein Hub, gegenläufig).
+// Unter der Decke schwingen drei Kronleuchter mit Kerzen; Staub tanzt im Licht. Auf dem Boden der Halle ein Tafelparkett
+// mit Fries und Rauten, Windkanäle aus Eichenholz und Böcke mit Ersatzpfeifen.
 //
 // Reine Kulisse: nichts steht auf einer Fahrbahn (world.clearance). Alles mit festem Zufall.
 //
-// Zeichenaufrufe: Wände des Gehäuses, Pfeifen und Spieltisch (Toon), Pfeifenmünder und Kerzen (unbeleuchtet), zwei
-// Blasebälge, je Kronleuchter Körper und Flammen = 11 (mit Kontur an den Pfeifen 12).
+// Zeichenaufrufe: Wände des Gehäuses, Zinnpfeifen, Holz und Gold samt Spieltisch (Toon), Pfeifenmünder und Kerzen
+// (unbeleuchtet), Fenster und Lichtbahnen (additiv), zwei Blasebälge, je Kronleuchter Körper und Flammen = 13 (mit Kontur
+// an Pfeifen und Holz 15). Auf niedriger Stufe weniger Pfeifen, keine Galeriefelder und keine Lichtbahnen.
 
 import * as THREE from 'three';
 import { EDGE_GAP, EDGE_TUNNEL, rightX, rightZ, type Track } from '../../game/track';
@@ -26,15 +38,15 @@ import { cylT, face, type Xform } from '../mechanics/machineKit';
 import { rgb, toonMaterial, withOutline } from '../toon';
 import { TUNNEL_H, type World } from '../world';
 
-const NUSS = rgb(0x4a2a1a);
-const NUSS_2 = rgb(0x3e2416);
+const NUSS = rgb(0x4e2c1a);
+const NUSS_2 = rgb(0x42261a);
 const NUSS_D = rgb(0x2a180e);
+/** Der Grund hinter einem Pfeifenfeld: fast schwarz, damit das Metall davor leuchtet. */
+const FELDGRUND = rgb(0x170d08);
 const EICHE = rgb(0x8a5a34);
 const GOLD = rgb(0xe0b04a);
 const GOLD_D = rgb(0xa8782a);
-const ZINN = rgb(0xc8ccd2);
-const ZINN_2 = rgb(0xb4b8c0);
-const ZINN_D = rgb(0x8a8e96);
+const GOLD_H = rgb(0xffd77a);
 const MUND = rgb(0x1c1416);
 const ELFENBEIN = rgb(0xf4ead2);
 const EBENHOLZ = rgb(0x231a16);
@@ -47,10 +59,76 @@ const SAMT = rgb(0x6a1a22);
 const MUND_GLUT = rgb(0xffc06a);
 const FLAMME = rgb(0xffd890);
 const KERZE = rgb(0xfff4dc);
-/** Tafelparkett: heller Fries um jedes Feld, eine Raute in der Mitte; Deckel der Windkanäle. */
-const FRIES = rgb(0x6a4428);
-const RAUTE = rgb(0x5a3820);
+/** Tafelparkett: heller Fries um jedes Feld, eine dunkle Raute in der Mitte; Deckel der Windkanäle. */
+const FRIES = rgb(0x9a683a);
+const RAUTE = rgb(0x2e1a10);
 const KANAL_D = rgb(0x6c4426);
+
+/**
+ * Metall einer Pfeife: Glanzstreif, heller Ton, Mittelton, dunkle Spiegelung, Labien. kalt: Zinn – es kommt in das
+ * eigene Material mit kühlem Schimmer; Gold und Kupfer zum Holz. goldLabium: vergoldete Labien auf Zinn.
+ */
+interface Metall {
+  glanz: RGB;
+  hell: RGB;
+  mitte: RGB;
+  dunkel: RGB;
+  lippe: RGB;
+  kalt: boolean;
+  goldLabium?: boolean;
+}
+const ZINN: Metall = { glanz: rgb(0xf6f9ff), hell: rgb(0xccd4e0), mitte: rgb(0xa6b0be), dunkel: rgb(0x566072), lippe: rgb(0xeef2f8), kalt: true };
+const ZINN_GL: Metall = { ...ZINN, lippe: rgb(0xf6c858), goldLabium: true };
+const GOLDPF: Metall = { glanz: rgb(0xfff4c0), hell: rgb(0xf2c860), mitte: rgb(0xd6a442), dunkel: rgb(0x8a5c1c), lippe: rgb(0xffe49a), kalt: false };
+const KUPFERPF: Metall = { glanz: rgb(0xffd6b0), hell: rgb(0xe8945a), mitte: rgb(0xc8723c), dunkel: rgb(0x70341a), lippe: rgb(0xf8b488), kalt: false };
+/** Kühler Schimmer des Zinns (Eigenleuchten seines Materials). */
+const ZINN_SCHIMMER = 0x3e6a8e;
+
+/** Farbiges Glas der Kirchenfenster: Rubin, Kobalt, Gold, Smaragd, Violett. */
+const GLAS: RGB[] = [rgb(0xb8182e), rgb(0x1e3cc0), rgb(0xe0a020), rgb(0x1a8a48), rgb(0x7a2aa8)];
+/** Warme Lichtbahn am Fenster (additiv; sie läuft nach unten ins Dunkle aus). */
+const LICHTBAHN = rgb(0x5a4020);
+/** Richtung der Lichtbahnen: von hoch oben aus Südost schräg in die Halle. */
+const LICHT_DIR: V3 = [-0.62, -0.5, -0.6];
+
+const sub3 = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+/** Dreieck, sichtbar von der Seite out; entartete fallen weg. */
+function triOut(mb: MeshBuilder, a: V3, b: V3, c: V3, out: V3, col: RGB): void {
+  const u = sub3(b, a);
+  const v = sub3(c, a);
+  const n: V3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-12) return;
+  if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] >= 0) mb.tri(a, b, c, col);
+  else mb.tri(a, c, b, col);
+}
+
+/** Viereck a→b→c→d, sichtbar von der Seite out (auch mit einer entarteten Ecke, etwa einer Spitze). */
+function quadOut(mb: MeshBuilder, a: V3, b: V3, c: V3, d: V3, out: V3, col: RGB): void {
+  triOut(mb, a, b, c, out, col);
+  triOut(mb, a, c, d, out, col);
+}
+
+/**
+ * Ton einer Fläche des Pfeifenkörpers, phi in Grad vom Mund aus: vorn hell, rechts daneben der Glanzstreif, links zum Rand
+ * hin erst der Mittelton, dann die dunkle Spiegelung – ein runder Körper, keine Klinge.
+ */
+function ton(m: Metall, phi: number): RGB {
+  if (phi >= -20 && phi <= 14) return m.hell;
+  if (phi > 14 && phi <= 62) return m.glanz;
+  if (phi > 62 && phi <= 100) return m.hell;
+  if (phi >= -100 && phi <= -62) return m.dunkel;
+  return m.mitte;
+}
+
+/** Ein Rahmen für Felder und Gehäuse: s längs, d nach vorn (zur Seite der Münder), y Höhe. */
+type Frame = (s: number, d: number, y: number) => V3;
+/** Form eines Pfeifenfelds: Turm – die längste in der Mitte; Harfe – außen die längsten; flach – sacht fallend. */
+type Form = 'turm' | 'harfe' | 'flach';
+interface Top {
+  s: number;
+  top: number;
+}
 
 /** Kegelstumpf um die senkrechte Achse durch (x, z) von y0 (Halbmesser r0) bis y1 (r1). */
 function frustum(mb: MeshBuilder, x: number, z: number, y0: number, y1: number, r0: number, r1: number, col: RGB, sides: number, cap?: RGB): void {
@@ -96,35 +174,249 @@ export function buildOrgelLife(world: World): Life {
   group.name = 'Orgelwerk – Kulisse';
   const rnd = seeded(2626);
   const disposables: { dispose(): void }[] = [];
+  /** Holz, Gold, Kupfer, Spieltisch. */
   const mb = new MeshBuilder();
+  /** Zinnpfeifen (eigenes Material mit kühlem Schimmer). */
+  const metal = new MeshBuilder();
   /** Wände des Gehäuses (ohne Kontur: Von außen – in der Übersicht von oben – sieht man durch sie hindurch). */
   const wall = new MeshBuilder();
   const glow = new MeshBuilder();
+  /** Fenster und Lichtbahnen: additiv, mit Farben je Ecke (die Bahnen laufen ins Dunkle aus). */
+  const lichtPos: number[] = [];
+  const lichtCol: number[] = [];
+  const licht = (a: V3, ca: RGB, b: V3, cb: RGB, c: V3, cc: RGB): void => {
+    lichtPos.push(...a, ...b, ...c);
+    lichtCol.push(...ca, ...cb, ...cc);
+  };
   const sides = lo ? 6 : 8;
   const free = (x: number, z: number, r: number): boolean => world.clearance(x, z) > r + 1.5;
 
-  /** Eine Orgelpfeife: Fuß (Kegel), Körper aus Zinn, oben offen; der Mund (leuchtend) zeigt nach (nx, nz). */
-  const pfeife = (x: number, z: number, y0: number, r: number, h: number, nx: number, nz: number, col: RGB = ZINN): void => {
-    // (Ein kurzer, breiter Fuß – ein langer spitzer sähe aus wie ein Bleistift.)
-    const foot = Math.min(h * 0.1, 0.8 + r * 0.9);
-    frustum(mb, x, z, y0, y0 + foot, r * 0.55, r, ZINN_D, sides);
-    cylT(mb, (a, b, c) => [a, b, c], x, z, r, y0 + foot, y0 + h, col, MUND, sides, 'top');
-    if (r > 1.6) frustum(mb, x, z, y0 + h - r * 0.4, y0 + h, r * 1.06, r * 1.06, GOLD, sides);
-    // Mund vorn am Körper, knapp über dem Fuß: der dunkle Aufschnitt, unten die leuchtende Kernspalte, darüber das
-    // spitze Oberlabium.
-    const w = r * 0.62;
-    const mh = r * 0.7;
-    const cx = x + nx * (r + 0.02);
-    const cz = z + nz * (r + 0.02);
-    const ox = -nz * w;
-    const oz = nx * w;
-    const yb = y0 + foot + r * 0.25;
-    const slit = Math.max(0.12, mh * 0.2);
-    face(glow, [cx - ox, yb, cz - oz], [cx + ox, yb, cz + oz], [cx + ox, yb + slit, cz + oz], [cx - ox, yb + slit, cz - oz], [nx, 0, nz], MUND_GLUT);
-    face(mb, [cx - ox, yb + slit, cz - oz], [cx + ox, yb + slit, cz + oz], [cx + ox, yb + mh, cz + oz], [cx - ox, yb + mh, cz - oz], [nx, 0, nz], MUND);
-    const lx = cx + nx * 0.02;
-    const lz = cz + nz * 0.02;
-    face(mb, [lx - ox, yb + mh, lz - oz], [lx + ox, yb + mh, lz + oz], [lx, yb + mh + w * 1.3, lz], [lx, yb + mh + w * 1.3, lz], [nx, 0, nz], ZINN_D);
+  /**
+   * Das Labium einer Pfeife (Halbmesser r), deren Fuß bei yj in den Körper übergeht; der Mund zeigt nach (nx, nz).
+   * Oberlabium, Mund und Unterlabium liegen als gebogene Schilde auf dem Körper bzw. dem Fuß (footR: dessen Halbmesser
+   * in der Höhe y).
+   */
+  const labium = (x: number, z: number, yj: number, r: number, nx: number, nz: number, m: Metall, footR: (y: number) => number): void => {
+    const out = m.kalt && !m.goldLabium ? metal : mb;
+    const w = r * 0.72;
+    const mh = Math.max(0.2, r * 0.46);
+    const up = w * 1.75;
+    const dn = w * 1.1;
+    const fs = hi && r > 1.3 ? [-1, -0.5, 0, 0.5, 1] : [-1, 0, 1];
+    const L = 0.03 + r * 0.02;
+    const sx = -nz;
+    const sz = nx;
+    const P = (f: number, y: number, rr: number, lift: number): V3 => {
+      const q = f * w;
+      const d = Math.sqrt(Math.max(rr * rr - q * q, 0)) + lift;
+      return [x + nx * d + sx * q, y, z + nz * d + sz * q];
+    };
+    const pk = (f: number): number => Math.pow(1 - Math.abs(f), 0.75);
+    const yb = yj + mh;
+    const slit = Math.max(0.08, mh * 0.32);
+    const low = shade(m.lippe, 0.86);
+    for (let i = 0; i + 1 < fs.length; i++) {
+      const f0 = fs[i];
+      const f1 = fs[i + 1];
+      const fm = (f0 + f1) / 2;
+      const o: V3 = [nx + sx * fm * 0.7, 0, nz + sz * fm * 0.7];
+      // Oberlabium: ein Spitzbogen über dem Mund
+      quadOut(out, P(f0, yb, r, L), P(f1, yb, r, L), P(f1, yb + up * pk(f1), r, L), P(f0, yb + up * pk(f0), r, L), o, m.lippe);
+      // Unterlabium: die Spitze zeigt nach unten in den Fuß
+      const ya = yj - dn * pk(f0);
+      const yc = yj - dn * pk(f1);
+      quadOut(out, P(f0, yj, footR(yj), L), P(f1, yj, footR(yj), L), P(f1, yc, footR(yc), L), P(f0, ya, footR(ya), L), o, low);
+      // Mund: der dunkle Aufschnitt, unten die leuchtende Kernspalte
+      const g0 = f0 * 0.88;
+      const g1 = f1 * 0.88;
+      const lm = L * 1.6;
+      quadOut(mb, P(g0, yj + slit, r, lm), P(g1, yj + slit, r, lm), P(g1, yb, r, lm), P(g0, yb, r, lm), o, MUND);
+      quadOut(glow, P(g0, yj, r, lm), P(g1, yj, r, lm), P(g1, yj + slit, r, lm), P(g0, yj + slit, r, lm), o, MUND_GLUT);
+    }
+  };
+
+  /**
+   * Eine Orgelpfeife auf (x, y0, z), h lang: ein langer Kegelfuß (foot), darauf der Körper, oben offen; am Übergang das
+   * Labium, der Mund zeigt nach (nx, nz). Je Fläche ein fester Ton (Glanzstreif, Spiegelung) – so glänzt das Metall
+   * auch in Comic-Stufen.
+   */
+  const pfeife = (x: number, z: number, y0: number, r: number, h: number, nx: number, nz: number, m: Metall = ZINN, foot = Math.min(h * 0.18, 0.4 + r * 2), n = lo ? 6 : hi && r > 1.7 ? 12 : 8): void => {
+    const out = m.kalt ? metal : mb;
+    const yj = y0 + foot;
+    const y1 = y0 + h;
+    const rb = r * 0.5;
+    const a0 = Math.atan2(nz, nx);
+    const ring = (a: number, y: number, rr: number): V3 => [x + Math.cos(a) * rr, y, z + Math.sin(a) * rr];
+    for (let k = 0; k < n; k++) {
+      const am = a0 + (k / n) * Math.PI * 2;
+      const aL = am - Math.PI / n;
+      const aR = am + Math.PI / n;
+      const deg = (k / n) * 360;
+      const c = ton(m, deg > 180 ? deg - 360 : deg);
+      const o: V3 = [Math.cos(am), 0, Math.sin(am)];
+      quadOut(out, ring(aL, yj, r), ring(aR, yj, r), ring(aR, y1, r), ring(aL, y1, r), o, c);
+      quadOut(out, ring(aL, y0, rb), ring(aR, y0, rb), ring(aR, yj, r), ring(aL, yj, r), o, shade(c, 0.86));
+      // oben offen: das dunkle Innere
+      triOut(mb, [x, y1, z], ring(aL, y1, r), ring(aR, y1, r), [0, 1, 0], MUND);
+    }
+    labium(x, z, yj, r, nx, nz, m, (y) => rb + (r - rb) * Math.min(1, Math.max(0, (y - y0) / foot)));
+  };
+
+  /**
+   * Ein Pfeifenfeld im Rahmen P: n Pfeifen von s0 bis s1 in der Tiefe d, auf y0; nach Länge gestaffelt (form), alle
+   * mit demselben Fuß – so stehen die Münder auf einer Linie. Gibt je Pfeife Lage und Oberkante zurück.
+   */
+  const feld = (P: Frame, nx: number, nz: number, s0: number, s1: number, d: number, y0: number, n: number, hLo: number, hHi: number, rLo: number, rHi: number, form: Form, m: Metall, foot = rLo * 2 + 0.4): Top[] => {
+    const sp = (s1 - s0) / n;
+    const tops: Top[] = [];
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n;
+      const e = n > 1 ? Math.abs(2 * u - 1) / (1 - 1 / n) : 0;
+      const g = form === 'turm' ? 1 - e : form === 'harfe' ? e : 1 - 0.3 * e;
+      const h = hLo + (hHi - hLo) * Math.pow(g, 1.15);
+      const r = Math.min(sp * 0.42, rLo + (rHi - rLo) * g);
+      const s = s0 + u * (s1 - s0);
+      const [x, , z] = P(s, d, 0);
+      pfeife(x, z, y0, r, h, nx, nz, m, foot);
+      tops.push({ s, top: y0 + h });
+    }
+    return tops;
+  };
+
+  /**
+   * Schleierbretter: vergoldetes Schnitzwerk über den Pfeifen eines Felds, in der Tiefe d vor den Pfeifen (sichtbar von
+   * (nx, nz) aus). Es folgt den Oberkanten: über jeder Pfeife ein Bogen, dazwischen hängt es in Spitzen herab; unten
+   * eine helle Kante, oben eine goldene Leiste und ein dunkles Gesims, auf einem Turm eine Krone. Gibt die Oberkante
+   * des Gesimses zurück: an den Enden (a, b) und die höchste (top).
+   */
+  const schleier = (P: Frame, nx: number, nz: number, tops: Top[], s0: number, s1: number, d: number, crown: boolean): { a: number; b: number; top: number } => {
+    const o: V3 = [nx, 0, nz];
+    const n = tops.length;
+    const sp = (s1 - s0) / n;
+    const band = 1.6 + sp * 0.42;
+    const arc = (i: number): number => tops[Math.max(0, Math.min(n - 1, i))].top + sp * 0.3;
+    const tip = (i: number): number => Math.min(tops[Math.max(0, i - 1)].top, tops[Math.min(n - 1, i)].top) - sp * (i === 0 || i === n ? 0.12 : 0.42);
+    const upGap = (i: number): number => Math.max(arc(i - 1), arc(i)) + band * 0.62;
+    const upMid = (i: number): number => arc(i) + band;
+    // die Kante unten und oben als Linienzug: Lücke, Pfeife, Lücke, …
+    const lowPts: [number, number][] = [];
+    const upPts: [number, number][] = [];
+    for (let i = 0; i <= n; i++) {
+      lowPts.push([s0 + i * sp, tip(i)]);
+      upPts.push([s0 + i * sp, upGap(i)]);
+      if (i < n) {
+        lowPts.push([s0 + (i + 0.5) * sp, arc(i)]);
+        upPts.push([s0 + (i + 0.5) * sp, upMid(i)]);
+      }
+    }
+    let top = -Infinity;
+    for (let j = 0; j + 1 < lowPts.length; j++) {
+      const [sa, la] = lowPts[j];
+      const [sb, lb] = lowPts[j + 1];
+      const ua = upPts[j][1];
+      const ub = upPts[j + 1][1];
+      top = Math.max(top, ua + 2.4, ub + 2.4);
+      quadOut(mb, P(sa, d, la), P(sb, d, lb), P(sb, d, ub), P(sa, d, ua), o, GOLD_D);
+      quadOut(mb, P(sa, d + 0.04, la), P(sb, d + 0.04, lb), P(sb, d + 0.04, lb + 0.5), P(sa, d + 0.04, la + 0.5), o, GOLD_H);
+      quadOut(mb, P(sa, d + 0.2, ua), P(sb, d + 0.2, ub), P(sb, d + 0.2, ub + 1), P(sa, d + 0.2, ua + 1), o, GOLD);
+      quadOut(mb, P(sa, d + 0.35, ua + 1), P(sb, d + 0.35, ub + 1), P(sb, d + 0.35, ub + 2.4), P(sa, d + 0.35, ua + 2.4), o, NUSS_D);
+    }
+    // ein Durchbruch im Schnitzwerk über jeder Pfeife
+    if (hi) {
+      for (let i = 0; i < n; i++) {
+        const mid = s0 + (i + 0.5) * sp;
+        const hy = arc(i) + 0.5 + (band - 0.5) / 2;
+        const q = Math.min(sp * 0.16, (band - 0.5) * 0.28);
+        if (q > 0.3) quadOut(mb, P(mid - q, d + 0.06, hy), P(mid, d + 0.06, hy - q * 1.4), P(mid + q, d + 0.06, hy), P(mid, d + 0.06, hy + q * 1.4), o, NUSS_D);
+      }
+    }
+    if (crown) {
+      const i = n >> 1;
+      const sc = s0 + (i + 0.5) * sp;
+      const y = upMid(i) + 2.4;
+      const wc = Math.max(sp * 0.9, (s1 - s0) * 0.16);
+      quadOut(mb, P(sc - wc, d + 0.35, y), P(sc + wc, d + 0.35, y), P(sc, d + 0.35, y + wc * 1.2), P(sc, d + 0.35, y + wc * 1.2), o, GOLD);
+      quadOut(mb, P(sc - wc * 0.5, d + 0.45, y + 0.5), P(sc + wc * 0.5, d + 0.45, y + 0.5), P(sc, d + 0.45, y + 0.5 + wc * 0.66), P(sc, d + 0.45, y + 0.5 + wc * 0.66), o, NUSS_D);
+      top = Math.max(top, y + wc * 1.2);
+    }
+    return { a: upPts[0][1] + 2.4, b: upPts[upPts.length - 1][1] + 2.4, top };
+  };
+
+  /** Quader im Rahmen P: s0…s1 längs, d0…d1 in der Tiefe, y0…y1; oben die Farbe top. */
+  const kasten = (P: Frame, ux: number, uz: number, nx: number, nz: number, s0: number, s1: number, d0: number, d1: number, y0: number, y1: number, col: RGB, top: RGB = col): void => {
+    quadOut(mb, P(s0, d1, y0), P(s1, d1, y0), P(s1, d1, y1), P(s0, d1, y1), [nx, 0, nz], col);
+    quadOut(mb, P(s0, d0, y0), P(s1, d0, y0), P(s1, d0, y1), P(s0, d0, y1), [-nx, 0, -nz], shade(col, 0.85));
+    quadOut(mb, P(s0, d0, y0), P(s0, d1, y0), P(s0, d1, y1), P(s0, d0, y1), [-ux, 0, -uz], shade(col, 0.92));
+    quadOut(mb, P(s1, d0, y0), P(s1, d1, y0), P(s1, d1, y1), P(s1, d0, y1), [ux, 0, uz], shade(col, 0.92));
+    quadOut(mb, P(s0, d0, y1), P(s1, d0, y1), P(s1, d1, y1), P(s0, d1, y1), [0, 1, 0], top);
+    quadOut(mb, P(s0, d0, y0), P(s1, d0, y0), P(s1, d1, y0), P(s0, d1, y0), [0, -1, 0], NUSS_D);
+  };
+
+  /** Ein Kirchenfenster (Lanzette) in der Wand: Scheiben aus farbigem Glas, oben ein Spitzbogen; im Rahmen P, d = 0.4. */
+  const lanzette = (P: Frame, nx: number, nz: number, sc: number, W: number, yb: number, yt: number, k: number): void => {
+    const o: V3 = [nx, 0, nz];
+    const cols = 4;
+    const rows = Math.max(4, Math.round((yt - yb) / 7.5));
+    const gap = 0.32;
+    const innen = [2, 0, 1, 2, 3, 0, 1, 2, 4, 0];
+    const aussen = [1, 1, 0, 1, 1, 0, 1, 1, 0, 1];
+    for (let c = 0; c < cols; c++) {
+      for (let r = 0; r < rows; r++) {
+        const s0 = sc - W / 2 + (c * W) / cols + gap;
+        const s1 = sc - W / 2 + ((c + 1) * W) / cols - gap;
+        const y0 = yb + (r * (yt - yb)) / rows + gap;
+        const y1 = yb + ((r + 1) * (yt - yb)) / rows - gap;
+        const pal = c === 0 || c === cols - 1 ? aussen : innen;
+        const col = GLAS[pal[(r + k) % pal.length]];
+        const a = P(s0, 0.4, y0);
+        const b = P(s1, 0.4, y0);
+        const cc = P(s1, 0.4, y1);
+        const dd = P(s0, 0.4, y1);
+        licht(a, col, b, col, cc, col);
+        licht(a, col, cc, col, dd, col);
+      }
+    }
+    // Spitzbogen: zwei goldene Hälften, dazwischen ein Steg
+    const ya = yt + W * 0.55;
+    for (const side of [-1, 1]) {
+      const e = sc + side * (W / 2 - gap);
+      const m = sc + side * gap;
+      licht(P(e, 0.4, yt + gap), GLAS[2], P(m, 0.4, yt + gap), GLAS[2], P(m, 0.4, ya - gap * 2), GLAS[2]);
+    }
+    // Laibung: ein goldener Rahmen in der Wand
+    const fr = 1.1;
+    const W2 = W / 2;
+    quadOut(wall, P(sc - W2 - fr, 0.3, yb - fr), P(sc - W2, 0.3, yb - fr), P(sc - W2, 0.3, yt), P(sc - W2 - fr, 0.3, yt), o, GOLD_D);
+    quadOut(wall, P(sc + W2, 0.3, yb - fr), P(sc + W2 + fr, 0.3, yb - fr), P(sc + W2 + fr, 0.3, yt), P(sc + W2, 0.3, yt), o, GOLD_D);
+    quadOut(wall, P(sc - W2, 0.3, yb - fr), P(sc + W2, 0.3, yb - fr), P(sc + W2, 0.3, yb), P(sc - W2, 0.3, yb), o, EICHE);
+    for (const side of [-1, 1]) {
+      quadOut(wall, P(sc + side * (W2 + fr), 0.3, yt), P(sc + side * W2, 0.3, yt), P(sc, 0.3, ya), P(sc, 0.3, ya + fr * 1.6), o, GOLD_D);
+    }
+  };
+
+  /** Eine Lichtbahn aus einem Fenster (Mitte sc, yb … yt, Breite W) in Richtung LICHT_DIR: zwei gekreuzte, weiche Bänder. */
+  const lichtbahn = (P: Frame, sc: number, W: number, yb: number, yt: number): void => {
+    const ym = (yb + yt) / 2;
+    const len = (ym / -LICHT_DIR[1]) * 0.95;
+    const at = (p: V3, f: number): V3 => [p[0] + LICHT_DIR[0] * len * f, p[1] + LICHT_DIR[1] * len * f, p[2] + LICHT_DIR[2] * len * f];
+    const C = LICHTBAHN;
+    const C2 = shade(LICHTBAHN, 0.6);
+    const Z: RGB = [0, 0, 0];
+    for (const [e0, mid, e1] of [
+      [P(sc, 0.6, yt - 2), P(sc, 0.6, ym), P(sc, 0.6, yb + 2)],
+      [P(sc - W / 2, 0.6, ym), P(sc, 0.6, ym), P(sc + W / 2, 0.6, ym)],
+    ]) {
+      // Querschnitt: am Rand dunkel, in der Mitte hell; längs: am Fenster hell, nach 45 % noch 60 %, am Ende dunkel.
+      for (const [a, b, ca, cb] of [
+        [0, 0.45, C, C2],
+        [0.45, 1, C2, Z],
+      ] as [number, number, RGB, RGB][]) {
+        for (const e of [e0, e1]) {
+          licht(at(e, a), Z, at(mid, a), ca, at(mid, b), cb);
+          licht(at(e, a), Z, at(mid, b), cb, at(e, b), Z);
+        }
+      }
+    }
   };
 
   // --- Grenzen der Halle ---
@@ -146,7 +438,8 @@ export function buildOrgelLife(world: World): Life {
   const H = 150;
   const GAL = 48;
 
-  // --- Gehäuse: vier Wände mit Paneelen, Pilastern, Galerie und Gesims; davor die Pfeifen ---
+  // --- Gehäuse: vier Wände mit Paneelen, Pilastern, Galerie und Gesims; davor die Prospekte, darüber Fenster ---
+  // (Reihenfolge: Nord, Ost, Süd, West. Lichtbahnen fallen durch die Fenster der Ost- und Südwand.)
   const walls: [number, number, number, number][] = [
     [X0, Z0, X1, Z0],
     [X1, Z0, X1, Z1],
@@ -155,7 +448,8 @@ export function buildOrgelLife(world: World): Life {
   ];
   const cx0 = (X0 + X1) / 2;
   const cz0 = (Z0 + Z1) / 2;
-  for (const [ax, az, bx, bz] of walls) {
+  for (let wi = 0; wi < walls.length; wi++) {
+    const [ax, az, bx, bz] = walls[wi];
     const len = Math.hypot(bx - ax, bz - az);
     const ux = (bx - ax) / len;
     const uz = (bz - az) / len;
@@ -197,20 +491,79 @@ export function buildOrgelLife(world: World): Life {
     // Pfeifenstöcke: ein Holzsockel unten an der Wand, auf dem die Pfeifen stehen
     face(wall, at(0, 12, 3), at(len, 12, 3), at(len, 12, -2), at(0, 12, -2), [nx, 0, nz], NUSS_D);
     face(wall, at(0, 12, 3), at(len, 12, 3), at(len, 0, 3), at(0, 0, 3), [0, 1, 0], EICHE);
-    // Pfeifen: unten Türme und Flachfelder im Wechsel, auf der Galerie kleinere Felder
-    const step = lo ? 9 : 5.5;
-    for (let s = 8; s < len - 8; s += step) {
-      const bayPos = (s % bay) / bay;
-      const tower = Math.floor(s / bay) % 2 === 0;
-      const arch = Math.sin(bayPos * Math.PI);
-      const r = tower ? 1.6 + arch * 1.3 : 1.1 + 0.4 * rnd();
-      const h = tower ? 34 + arch * 40 : 18 + 10 * (1 - arch) + 4 * rnd();
-      const [x, , z] = at(s, 6 + r, 0);
-      if (world.clearance(x, z) > r + 2) pfeife(x, z, 3, r, Math.min(h, GAL - 9), nx, nz, tower ? ZINN : ZINN_2);
+    // Prospekte: je Feld zwischen zwei Pilastern unten ein Pfeifenfeld (Turm und Harfe im Wechsel) vor dunklem
+    // Feldgrund mit Schleierbrettern und Gesims; auf der Galerie ein kleineres Feld in der Gegenform. In jedem zweiten
+    // Feld darüber ein Kirchenfenster, in der Mitte der Nordwand die Fensterrose.
+    const P: Frame = (s, d, y) => at(s, d, y);
+    const edges = [0];
+    for (let s = bay; s < len - 10; s += bay) edges.push(s);
+    edges.push(len);
+    const rose = wi === 0 ? Math.floor((edges.length - 1) / 2) : -1;
+    for (let k = 0; k + 1 < edges.length; k++) {
+      const s0 = edges[k] + 5.5;
+      const s1 = edges[k + 1] - 5.5;
+      if (s1 - s0 < 18) continue;
+      const sc = (s0 + s1) / 2;
+      const fenster = k % 2 === 0 || k === rose;
+      // unten: Turm (vergoldete Labien) oder Harfe
+      const form: Form = fenster ? 'turm' : 'harfe';
+      const rHi = form === 'turm' ? 1.85 : 1.6;
+      const hHi = form === 'turm' ? 34 : 31;
+      const n = 2 * Math.floor((s1 - s0) / (lo ? 7 : hi ? 4.6 : 5.2) / 2) + 1;
+      const dp = 6 + rHi;
+      const ok = [s0, sc, s1].every((s) => {
+        const [x, , z] = P(s, dp, 0);
+        return world.clearance(x, z) > rHi + 2;
+      });
+      if (ok) {
+        const tops = feld(P, nx, nz, s0, s1, dp, 3, n, form === 'turm' ? 15 : 17, hHi, 1.15, rHi, form, form === 'turm' ? ZINN_GL : ZINN);
+        const sch = schleier(P, nx, nz, tops, s0, s1, dp + rHi + 0.6, false);
+        face(wall, at(s0 - 1, 0.5, 3), at(s1 + 1, 0.5, 3), at(s1 + 1, 0.5, sch.top + 1), at(s0 - 1, 0.5, sch.top + 1), [nx, 0, nz], FELDGRUND);
+      }
+      // Galerie: kleinere Felder, einige aus Kupfer oder Gold; unter einem Fenster ein niedriges Harfenfeld ohne Schleier
       if (!lo) {
-        const g = 0.8 + 0.5 * Math.abs(Math.sin(s * 0.11));
-        const [gx, , gz] = at(s, 5, 0);
-        pfeife(gx, gz, GAL, g, 14 + 22 * arch * (tower ? 1 : 0.5) + 6 * rnd(), nx, nz, ZINN_2);
+        const gForm: Form = fenster ? 'harfe' : 'turm';
+        const gn = 2 * Math.floor((s1 - s0) / (hi ? 6 : 7) / 2) + 1;
+        const gm = k % 4 === 1 ? KUPFERPF : k % 4 === 3 ? GOLDPF : ZINN;
+        const ghHi = fenster ? 24 : 32;
+        const tops = feld(P, nx, nz, s0, s1, 5, GAL, gn, fenster ? 8 : 11, ghHi, 0.75, 1.25, gForm, gm);
+        if (!fenster) {
+          const sch = schleier(P, nx, nz, tops, s0, s1, 5 + 1.25 + 0.6, true);
+          face(wall, at(s0 - 1, 0.5, GAL), at(s1 + 1, 0.5, GAL), at(s1 + 1, 0.5, sch.top), at(s0 - 1, 0.5, sch.top), [nx, 0, nz], FELDGRUND);
+        }
+      }
+      // Fenster: Lanzette (bzw. die Rose); durch die Fenster der Ost- und Südwand fällt Licht
+      if (k === rose) {
+        const R = Math.min(22, (s1 - s0) / 2 - 2);
+        const yR = 102;
+        const ring = (a: number, rr: number, d = 0.4): V3 => P(sc + Math.cos(a) * rr, d, yR + Math.sin(a) * rr);
+        // Mitte aus Gold, ein Kranz aus acht Blättern, außen sechzehn Felder; dazwischen bleibt die Wand (Bleiruten)
+        const segs: [number, number, number, (j: number) => RGB][] = [
+          [0, R * 0.17, 12, () => GLAS[2]],
+          [R * 0.21, R * 0.55, 8, (j) => GLAS[j % 2 ? 1 : 0]],
+          [R * 0.59, R * 0.95, 16, (j) => GLAS[[1, 2, 1, 0, 1, 3, 1, 4][j % 8]]],
+        ];
+        for (const [r0, r1, m, colOf] of segs) {
+          const g = r0 > 0 ? 0.035 : 0;
+          for (let j = 0; j < m; j++) {
+            const a0 = (j / m) * Math.PI * 2 + g;
+            const a1 = ((j + 1) / m) * Math.PI * 2 - g;
+            const col = colOf(j);
+            licht(ring(a0, r0), col, ring(a1, r0), col, ring(a1, r1), col);
+            licht(ring(a0, r0), col, ring(a1, r1), col, ring(a0, r1), col);
+          }
+        }
+        for (let j = 0; j < 32; j++) {
+          const a0 = (j / 32) * Math.PI * 2;
+          const a1 = ((j + 1) / 32) * Math.PI * 2;
+          quadOut(wall, ring(a0, R, 0.3), ring(a1, R, 0.3), ring(a1, R + 2, 0.3), ring(a0, R + 2, 0.3), [nx, 0, nz], j % 2 ? GOLD : GOLD_D);
+        }
+      } else if (fenster) {
+        const W = 16;
+        const yb = GAL + 18;
+        const yt = H - 32;
+        lanzette(P, nx, nz, sc, W, yb, yt, k + wi);
+        if (!lo && (wi === 1 || wi === 2)) lichtbahn(P, sc, W, yb, yt);
       }
     }
   }
@@ -220,37 +573,96 @@ export function buildOrgelLife(world: World): Life {
     const { x, z } = GROSSE_PFEIFE;
     const y0 = world.groundY(x, z);
     const r = 8;
-    const s = lo ? 12 : 18;
-    frustum(mb, x, z, y0, y0 + 16, 3, r, ZINN_D, s);
-    cylT(mb, (a, b, c) => [a, b, c], x, z, r, y0 + 16, y0 + 112, ZINN, MUND, s, 'top');
-    for (const y of [y0 + 44, y0 + 78, y0 + 108]) frustum(mb, x, z, y, y + 2.5, r * 1.05, r * 1.05, GOLD, s);
-    // Der Mund zeigt nach Osten, zur Halle hin; darüber das Labium
-    for (const [nx, nz] of [
-      [1, 0],
-      [-1, 0],
-    ]) {
-      const w = 5.2;
-      const cx = x + nx * (r + 0.05);
-      face(glow, [cx, y0 + 19, z - w * nx], [cx, y0 + 19, z + w * nx], [cx, y0 + 27, z + w * nx], [cx, y0 + 27, z - w * nx], [nx, 0, nz], MUND_GLUT);
-      face(mb, [cx + nx * 0.1, y0 + 27, z - w * nx], [cx + nx * 0.1, y0 + 27, z + w * nx], [cx + nx * 0.1, y0 + 33, z], [cx + nx * 0.1, y0 + 33, z], [nx, 0, nz], ZINN_D);
-    }
+    const foot = 22;
+    const n = lo ? 12 : 20;
+    // Zwei Münder, nach Osten und nach Westen, mit vergoldeten Labien; oben zwei goldene Ringe
+    pfeife(x, z, y0, r, 112, 1, 0, ZINN_GL, foot, n);
+    labium(x, z, y0 + foot, r, -1, 0, ZINN_GL, (y) => r * 0.5 + r * 0.5 * Math.min(1, Math.max(0, (y - y0) / foot)));
+    for (const y of [y0 + 70, y0 + 106]) frustum(mb, x, z, y, y + 2.5, r * 1.04, r * 1.04, GOLD, n);
   }
 
-  // --- Pfeifenwald: große Pfeifen links und rechts der Slalomstrecke ---
+  // --- Pfeifenwald: Gehäusetürme links und rechts der Slalomstrecke ---
+  // Auf der Nordseite hohe Türme (Turm und Harfe im Wechsel) mit Pfosten, Schleierwerk vorn und hinten, Gesims und
+  // Krone; auf der Südseite niedrige Felder auf Pfeifenstöcken, einige aus Kupfer oder Gold. Die Münder zeigen zur
+  // Fahrbahn. (Eigener Zufall: Die Kulisse dahinter bleibt, wie sie war.)
   {
-    let placed = 0;
-    for (let i = 0; i < t.n && placed < (lo ? 14 : 28); i += 9) {
-      if (t.px[i] < 0 || t.px[i] > 175 || t.pz[i] < 40 || t.pz[i] > 80) continue;
-      for (const side of [-1, 1]) {
-        const r = 1.4 + rnd() * 1.4;
-        const lat = side * (t.wh[i] + r + 2 + rnd() * 7);
-        const x = t.px[i] + rightX(t, i) * lat;
-        const z = t.pz[i] + rightZ(t, i) * lat;
-        if (!free(x, z, r)) continue;
-        const nx = -rightX(t, i) * side;
-        const nz = -rightZ(t, i) * side;
-        pfeife(x, z, world.groundY(x, z), r, 22 + rnd() * 30, nx, nz);
-        placed++;
+    const rw = seeded(2628);
+    const kinds = [
+      { form: 'turm' as Form, n: 5, sp: 5.4, hLo: 28, hHi: 50, rLo: 1.5, rHi: 2.3, foot: 3.6, m: ZINN_GL, big: true },
+      { form: 'harfe' as Form, n: hi ? 7 : 5, sp: 3.8, hLo: 22, hHi: 38, rLo: 1.2, rHi: 1.6, foot: 3, m: ZINN, big: true },
+      { form: 'turm' as Form, n: 5, sp: 2.8, hLo: 9, hHi: 19, rLo: 0.75, rHi: 1.15, foot: 1.9, m: ZINN, big: false },
+    ];
+    const smallMetal = [ZINN, KUPFERPF, ZINN, GOLDPF];
+    const lastEnd = [-Infinity, -Infinity];
+    const placed = [0, 0];
+    let run = 0;
+    for (let i = 1; i < t.n; i++) {
+      run += Math.hypot(t.px[i] - t.px[i - 1], t.pz[i] - t.pz[i - 1]);
+      if (t.px[i] < 12 || t.px[i] > 175 || t.pz[i] < 40 || t.pz[i] > 80) continue;
+      for (let si = 0; si < 2; si++) {
+        const side = si === 0 ? 1 : -1;
+        const rx = rightX(t, i) * side;
+        const rz = rightZ(t, i) * side;
+        const big = rz < 0;
+        const kind = big ? kinds[placed[si] % 2] : kinds[2];
+        const L = kind.n * kind.sp;
+        if (run - L / 2 < lastEnd[si] + (big ? 7 : 10)) continue;
+        const D = 2 * kind.rHi + 3;
+        const ux = t.tx[i];
+        const uz = t.tz[i];
+        // Münder zur Fahrbahn: vorn (d > 0) ist die Seite zur Strecke
+        const nx = -rx;
+        const nz = -rz;
+        let frame: Frame | null = null;
+        for (let j = 0; j < 4 && !frame; j++) {
+          const lat = t.wh[i] + 3 + D / 2 + j * 3.5 + rw() * 2;
+          const cx = t.px[i] + rx * lat;
+          const cz = t.pz[i] + rz * lat;
+          const F: Frame = (s, d, y) => [cx + ux * s + nx * d, y, cz + uz * s + nz * d];
+          let ok = true;
+          for (const s of [-L / 2 - 2, -L / 4, 0, L / 4, L / 2 + 2]) {
+            for (const d of [-D / 2, 0, D / 2]) {
+              const [x, , z] = F(s, d, 0);
+              if (world.clearance(x, z) < 1.5) ok = false;
+            }
+          }
+          if (ok) frame = F;
+        }
+        if (!frame) continue;
+        const F = frame;
+        const [gx, , gz] = F(0, 0, 0);
+        const y0 = world.groundY(gx, gz);
+        const s0 = -L / 2;
+        const s1 = L / 2;
+        const plinth = kind.big ? 3.5 : 2.2;
+        const m = kind.big ? kind.m : smallMetal[placed[si] % smallMetal.length];
+        const form: Form = kind.big ? kind.form : placed[si] % 2 ? 'harfe' : 'turm';
+        // Pfeifenstock: dunkler Kasten mit goldener Leiste vorn und hinten
+        kasten(F, ux, uz, nx, nz, s0 - 1, s1 + 1, -D / 2, D / 2, y0, y0 + plinth, NUSS, EICHE);
+        for (const d of [D / 2 + 0.05, -D / 2 - 0.05]) {
+          quadOut(mb, F(s0 - 1, d, y0 + plinth - 0.6), F(s1 + 1, d, y0 + plinth - 0.6), F(s1 + 1, d, y0 + plinth), F(s0 - 1, d, y0 + plinth), [nx * Math.sign(d), 0, nz * Math.sign(d)], GOLD);
+        }
+        const hHi = kind.hHi + (kind.big ? rw() * 6 : rw() * 4);
+        const tops = feld(F, nx, nz, s0, s1, 0, y0 + plinth, kind.n, kind.hLo, hHi, kind.rLo, kind.rHi, form, m, kind.foot);
+        if (kind.big) {
+          // Gehäuse: Schleierwerk in der Ebene der Pfeifen, nach vorn und nach hinten (es folgt den Pfeifen, auf dem Turm
+          // eine Krone; zwei Bretter hintereinander zeigten schräg von vorn das hintere als dunkle Kontur), an den Enden je
+          // ein Pfosten bis unter das Gesims, oben ein goldener Knauf
+          const dS = 0.03;
+          const sch = schleier(F, nx, nz, tops, s0, s1, dS, form === 'turm');
+          schleier((s, d, y) => F(-s, -d, y), -nx, -nz, [...tops].reverse().map((q) => ({ s: -q.s, top: q.top })), s0, s1, dS, form === 'turm');
+          for (const [a, b, y1] of [
+            [s0 - 2.2, s0 - 0.4, sch.a],
+            [s1 + 0.4, s1 + 2.2, sch.b],
+          ]) {
+            kasten(F, ux, uz, nx, nz, a, b, -D / 2 + 0.4, D / 2 - 0.4, y0 + plinth, y1 + 0.6, NUSS_D, GOLD);
+            quadOut(mb, F(a + 0.3, D / 2 - 0.35, y0 + plinth), F(b - 0.3, D / 2 - 0.35, y0 + plinth), F(b - 0.3, D / 2 - 0.35, y1), F(a + 0.3, D / 2 - 0.35, y1), [nx, 0, nz], GOLD_D);
+            const [px, , pz] = F((a + b) / 2, 0, 0);
+            frustum(mb, px, pz, y1 + 0.6, y1 + 3.2, 1.1, 0.2, GOLD, 6);
+          }
+        }
+        lastEnd[si] = run + L / 2;
+        placed[si]++;
       }
     }
   }
@@ -292,7 +704,7 @@ export function buildOrgelLife(world: World): Life {
       const r = 0.45 + 0.35 * rnd();
       const x = t.px[i] + rightX(t, i) * lat;
       const z = t.pz[i] + rightZ(t, i) * lat;
-      pfeife(x, z, t.py[i] + TUNNEL_H + 1, r, 3 + 9 * rnd(), t.tx[i], t.tz[i], ZINN_2);
+      pfeife(x, z, t.py[i] + TUNNEL_H + 1, r, 3 + 9 * rnd(), t.tx[i], t.tz[i], ZINN);
     }
   }
 
@@ -445,7 +857,7 @@ export function buildOrgelLife(world: World): Life {
       box(x, z, x1, z1, 1.6 + rf() * 0.8, 2.2 + rf() * 0.8);
       ducts++;
     }
-    // Ersatzpfeifen: zwei Böcke, darauf vier bis sechs liegende Pfeifen (offen: dunkler Mund an den Enden).
+    // Ersatzpfeifen: zwei Böcke, darauf vier bis sechs liegende Pfeifen aus Zinn (offen: die Enden dunkel).
     let racks = 0;
     for (let tries = 0; tries < 300 && racks < (lo ? 4 : 10); tries++) {
       const x = X0 + 10 + rf() * (X1 - X0 - 20);
@@ -470,7 +882,7 @@ export function buildOrgelLife(world: World): Life {
         const cx = x - uz * off;
         const cz = z + ux * off;
         const l2 = (len / 2) * (0.75 + rf() * 0.25);
-        lying(mb, cx - ux * l2, y + 1.6 + r, cz - uz * l2, cx + ux * l2, y + 1.6 + r, cz + uz * l2, r, k % 2 ? ZINN : ZINN_2, MUND, sides);
+        lying(metal, cx - ux * l2, y + 1.6 + r, cz - uz * l2, cx + ux * l2, y + 1.6 + r, cz + uz * l2, r, k % 2 ? ZINN.hell : ZINN.mitte, ZINN.dunkel, sides);
       }
       racks++;
     }
@@ -484,16 +896,35 @@ export function buildOrgelLife(world: World): Life {
   disposables.push(wallGeo, wallMesh.material as THREE.Material);
   const geo = mb.build();
   const solid = new THREE.Mesh(geo, toonMaterial({ vertexColors: true }));
-  solid.name = 'Pfeifen und Spieltisch';
+  solid.name = 'Holz, Gold und Spieltisch';
   if (hi) withOutline(solid, 0.06);
   group.add(solid);
   disposables.push(geo, solid.material as THREE.Material);
+  const metalGeo = metal.build();
+  const tin = new THREE.Mesh(metalGeo, toonMaterial({ vertexColors: true, emissive: ZINN_SCHIMMER, emissiveIntensity: 0.8 }));
+  tin.name = 'Zinnpfeifen';
+  if (hi) withOutline(tin, 0.045);
+  group.add(tin);
+  disposables.push(metalGeo, tin.material as THREE.Material);
   const glowGeo = glow.build();
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const glowMesh = new THREE.Mesh(glowGeo, glowMat);
   glowMesh.name = 'Pfeifenmünder';
   group.add(glowMesh);
   disposables.push(glowGeo, glowMat);
+  // Fenster und Lichtbahnen: additiv, ohne Dunst (sonst addierte der Dunst seine Farbe), zuletzt gezeichnet; beidseitig
+  // in einem Durchgang (beim Addieren ist die Reihenfolge gleich – sonst zeichnete three.js Rück- und Vorderseiten
+  // getrennt, ein Zeichenaufruf mehr)
+  const lichtGeo = new THREE.BufferGeometry();
+  lichtGeo.setAttribute('position', new THREE.Float32BufferAttribute(lichtPos, 3));
+  lichtGeo.setAttribute('color', new THREE.Float32BufferAttribute(lichtCol, 3));
+  lichtGeo.computeBoundingSphere();
+  const lichtMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, forceSinglePass: true });
+  const lichtMesh = new THREE.Mesh(lichtGeo, lichtMat);
+  lichtMesh.name = 'Fenster und Lichtbahnen';
+  lichtMesh.renderOrder = 3;
+  group.add(lichtMesh);
+  disposables.push(lichtGeo, lichtMat);
 
   // --- Blasebälge: heben und senken sich ---
   const baelge: THREE.Mesh[] = [];
@@ -617,6 +1048,8 @@ export function buildOrgelLife(world: World): Life {
       const bar = (((raceTime % TAKT.bar) + TAKT.bar) % TAKT.bar) / TAKT.bar;
       const accent = bar < 0.25 ? 1 : 0.6;
       glowMat.color.setScalar(0.72 + 0.5 * accent * Math.exp(-beat * 5));
+      // Das Licht in den Fenstern atmet langsam (Wolken ziehen draußen vorbei).
+      lichtMat.color.setScalar(0.88 + 0.12 * Math.sin(time * 0.31) * Math.sin(time * 0.17 + 1));
       // Blasebälge: je zwei Takte ein Hub, gegenläufig
       for (let k = 0; k < baelge.length; k++) {
         const ph = ((raceTime / (2 * TAKT.bar)) + k * 0.5) * Math.PI * 2;
