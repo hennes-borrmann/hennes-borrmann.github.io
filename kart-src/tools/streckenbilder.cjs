@@ -453,6 +453,18 @@ const SHOTS = {
       [0, 534, 1],
     ],
   },
+  // Kraterflug: unten in der Caldera am Schlot, Blick hinauf – rings Lavasee und Lavafälle an der Innenwand, zwei Karts
+  // schießen eben aus dem Krater, ein drittes rollt auf die Startplatte zu; über dem Nordrand die Dampffahne.
+  krater: {
+    from: { xyz: [-178, 8, -94] },
+    to: { xyz: [-140, 40, -122] },
+    fov: 64,
+    karts: [
+      [1, 166, -1, -1, 3],
+      [2, 176, 2, -1, 4],
+      [3, 150, 0],
+    ],
+  },
 };
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */

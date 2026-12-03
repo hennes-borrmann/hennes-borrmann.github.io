@@ -16,6 +16,7 @@ import { ORGEL_STUECK } from '../../src/audio/stuecke/orgel';
 import { SEIFE_STUECK } from '../../src/audio/stuecke/seife';
 import { UHRTURM_STUECK } from '../../src/audio/stuecke/uhrturm';
 import { ZIRKUS_STUECK } from '../../src/audio/stuecke/zirkus';
+import { KRATER_STUECK } from '../../src/audio/stuecke/krater';
 import { BAUM_STUECK } from '../../src/audio/stuecke/baum';
 import { DAECHER_STUECK } from '../../src/audio/stuecke/daecher';
 import { RUMMEL_STUECK } from '../../src/audio/stuecke/rummel';
@@ -52,6 +53,7 @@ const STUECKE: { schluessel: MusicId; def: SongDef }[] = [
   { schluessel: 'seife', def: SEIFE_STUECK },
   { schluessel: 'uhrturm', def: UHRTURM_STUECK },
   { schluessel: 'zirkus', def: ZIRKUS_STUECK },
+  { schluessel: 'krater', def: KRATER_STUECK },
 ];
 
 // Maßstab sind die vier ursprünglichen Rennstücke (in songs.ts) – weder die aus songs-neu.ts

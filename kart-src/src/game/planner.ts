@@ -59,7 +59,7 @@ import {
   type KartState,
   type StepEnv,
 } from './sim';
-import { GLIDE_SINK, SPRING_PERFECT, TAP_WINDOW } from './mechanics';
+import { SPRING_PERFECT, TAP_WINDOW } from './mechanics';
 import { SURFACES } from './surface';
 import { EDGE_GLIDE, TRACK, addProgress, curvSeen, hazardLat, proj, projectOnTrack, rightX, rightZ, segDelta, walk, type Track } from './track';
 import { THING_OIL, THING_TIRE, THING_TOP } from '../net/protocol';
@@ -1234,7 +1234,7 @@ function glideShort(s: KartState, v: number): number {
   if (s.seg >= t.edge.length || (t.edge[s.seg] & EDGE_GLIDE) === 0) return 0;
   const left = glideLeft(t)[s.seg];
   const land = walk(t, s.seg, left);
-  const arrive = s.y - (GLIDE_SINK * left * t.step) / Math.max(10, v);
+  const arrive = s.y - (t.glideSink * left * t.step) / Math.max(10, v);
   projectOnTrack(t, s.x, s.z, s.seg);
   return Math.max(0, t.py[land] + 0.5 - arrive) + Math.max(0, Math.abs(proj.lat) - (t.wh[proj.seg] - GLIDE_MARGIN));
 }

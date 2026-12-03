@@ -31,7 +31,6 @@ import {
   GLIDE_FALL,
   GLIDE_GRIP,
   GLIDE_RESPONSE,
-  GLIDE_SINK,
   GLIDE_SPEED,
   GLIDE_YAW,
   PULSE_PRESS,
@@ -2638,14 +2637,20 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     // Nach dem Scheitel des Absprungs: Flügel auf, das Kart sinkt nur noch langsam.
     s.vy += (-WING_SINK - s.vy) * Math.min(1, GLIDE_RESPONSE * DT);
     flags |= FLAG_GLIDE;
+  } else if (gliding && g === NO_GROUND && s.vy > t.glideRise) {
+    // Kraterflug: Wer hinaufgeschossen wurde, fliegt erst ballistisch – der Gleiter öffnet sich kurz vor dem Scheitel.
+    s.vy -= GRAVITY * grav * DT;
   } else if (gliding && g === NO_GROUND) {
     // Statt zu fallen, sinkt das Kart langsam – und steigt in einem Aufwind.
     // (Über der Decke und neben dem Korridor trägt kein Aufwind: thermalLift gibt dort 0.)
     const up = thermalLift(t, s.seg, lat, s.x, s.y, s.z);
-    let want = up > 0 ? up : -GLIDE_SINK;
+    let want = up > 0 ? up : -t.glideSink;
     // Neben dem Korridor trägt die Luft nicht mehr.
     const out = Math.abs(lat) - t.wh[s.seg];
-    if (out > 0) want = -GLIDE_SINK - Math.min(1, out / GLIDE_EDGE) * GLIDE_DROP;
+    if (out > 0) want = -t.glideSink - Math.min(1, out / GLIDE_EDGE) * GLIDE_DROP;
+    // Landeanflug (TrackDef.flight.land): Hoch über der Ideallinie trägt die Luft nicht mehr.
+    const high = s.y - t.py[s.seg] - t.glideLand;
+    if (high > 0 && up <= 0) want = Math.min(want, -t.glideSink - Math.min(1, high / GLIDE_EDGE) * GLIDE_DROP);
     s.vy += (want - s.vy) * Math.min(1, GLIDE_RESPONSE * DT);
     flags |= FLAG_GLIDE;
     // Schubringe

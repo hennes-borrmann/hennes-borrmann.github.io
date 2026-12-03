@@ -103,6 +103,10 @@ describe('Vulkaninsel: Bruchstellen', () => {
           expect(t.edge[h.first] & EDGE_DRUM).not.toBe(0);
           expect(h.plan.period).toBeGreaterThan(0);
         }
+      } else if (t.def.id === 'krater') {
+        // Kraterflug: Erdstöße lassen die rechte Hälfte des Viadukts immer wieder wegsacken – mit wiederkehrendem Plan.
+        expect(t.holes.length).toBe(1);
+        for (const h of t.holes) expect(h.plan.period).toBeGreaterThan(0);
       } else {
         expect(t.holes.length).toBe(0);
         // (Größentore – Riesenkinderzimmer – haben keinen Zeitplan: Sie hängen am Kart, nicht an der Rennzeit. Das Tor
