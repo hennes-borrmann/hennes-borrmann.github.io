@@ -386,15 +386,16 @@ const SHOTS = {
     ],
     when: '(window.__kb || (window.__kb = setInterval(() => window.__kart.clock(1), 50)), (window.__kn = (window.__kn || 0) + 1) > 20)',
   },
-  // Seifenwerk: über die Wanne mit dem Abfluss-Strudel, den Blasensteg mit seinem Düsenfeld und die Seifenbahn dahinter
+  // Seifenwerk: von Südwesten über die Packstraße und die Wanne mit dem Abfluss-Strudel aufs Werk – Siedehof mit den
+  // Kupferkesseln, Siedehaus mit Turm, Schornsteine voller Seifenblasen, Tankhof und Seifenspender-Turm
   seife: {
-    from: { xyz: [-215, 22, 20] },
-    to: { xyz: [-275, -6, 80] },
+    from: { xyz: [-305, 28, 180] },
+    to: { xyz: [-195, 0, 85] },
     fov: 60,
     karts: [
-      [1, 1290, 3],
-      [2, 1262, -2],
-      [3, 1318, 5],
+      [1, 1462, 1],
+      [2, 1440, -3],
+      [3, 1415, 3],
     ],
   },
   // Uhrturm: von Nordosten über die Galerie auf das Zifferblatt – der Minutenzeiger liegt zur Viertelstunde waagrecht als

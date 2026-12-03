@@ -252,24 +252,26 @@ export const THEMES: Record<ThemeId, Theme> = {
     rough: 0.5,
     snowLine: 200,
   },
-  // Seifenwerk: eine bunte Seifensiederei an einem hellen, duftigen Vormittag – zartblauer Himmel, der zum Horizont rosa
-  // wird, weiche, fast weiße Wolken. Weiße Kacheln und lavendelgraue Hallenböden, Kupfer an den Siedekesseln, Stahl an den
-  // Leitungen, dazu die Farben der Seifen: Lavendel, Minze, Rosa, Zitrone, Pfirsich. Alles glänzt ein wenig feucht.
+  // Seifenwerk: eine bunte Seifensiederei an einem klaren, hellen Vormittag – kräftig blauer Himmel, zum Horizont ein
+  // klares Hellblau (kein Milchdunst: der Dunst setzt spät ein, die Werkssilhouette am Horizont bleibt lesbar), weiße
+  // Haufenwolken. Der Werksboden ist warmes Pflaster mit Kachelhöfen (Gelände: mechanics/seife.ts seifeBoden), draußen
+  // vor dem Werkszaun blühen Lavendelfelder bis zum Horizont. Kupfer an den Siedekesseln, kräftige Pastelldächer, dazu die
+  // Farben der Seifen: Lavendel, Minze, Rosa, Zitrone, Pfirsich.
   seife: {
-    sky: [0x4f78d8, 0x9cc2f2, 0xfde2ee],
-    fog: 0xf1e6f4,
-    fogNear: 210,
-    fogFar: 880,
+    sky: [0x3468d8, 0x78b0f0, 0xcfe4fa],
+    fog: 0xd4e4f8,
+    fogNear: 300,
+    fogFar: 1600,
     sunDir: [0.45, 0.72, 0.38],
     sunColor: 0xfff4e6,
     sunIntensity: 2.3,
-    hemiSky: 0xe2e6fa,
-    hemiGround: 0xd8c8dc,
-    hemiIntensity: 1.4,
+    hemiSky: 0xdfe6fa,
+    hemiGround: 0xe6cfc4,
+    hemiIntensity: 1.35,
     disc: 0xfff8ee,
     discSize: 28,
-    clouds: 0xfffcff,
-    cloudShade: 0xc8b8dc,
+    clouds: 0xffffff,
+    cloudShade: 0xc2c8ee,
     stars: false,
     road: 0x8a8698,
     roadAlt: 0x908ca0,
@@ -283,7 +285,8 @@ export const THEMES: Record<ThemeId, Theme> = {
     deck: 0xb8c0cc,
     deckDark: 0x6a7488,
     pillar: 0x7a7090,
-    ground: [0xe2dae8, 0xb6d8a8, 0xbab2c8, 0xf4eef6],
+    // Lavendel vor dem Zaun (und die Grundfläche bis zum Horizont), Pflaster hell, Kachelwand der Becken, Pflaster dunkel
+    ground: [0xa98ee0, 0xf4e2d2, 0xd6ecf8, 0xe8d0bc],
     liquidY: null,
     liquid: [0x8a6fd8, 0xb9a4f0, 0xf4eaff],
     liquidGlow: false,
