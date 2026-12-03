@@ -1583,7 +1583,8 @@ export class World {
 
     // Baumkronenpfad: Der Waldteich liegt tiefer als der Waldboden – die große Grundfläche liegt deshalb unter seinem
     // Grund (sonst deckte sie ihn zu), und das Gelände fällt am Rand des Rasters sanft zu ihr ab (im Dunst).
-    const rim = t.def.theme === 'baum' ? th.farY - 9 : th.farY;
+    // Zirkuskuppel: ebenso unter dem Orchestergraben.
+    const rim = t.def.theme === 'baum' ? th.farY - 9 : t.def.theme === 'zirkus' ? th.farY - 4 : th.farY;
     if (!flat) {
       const h = new Float32Array((nx + 1) * (nz + 1));
       for (let iz = 0; iz <= nz; iz++) {

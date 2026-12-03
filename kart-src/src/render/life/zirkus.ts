@@ -42,11 +42,11 @@ const HAUT = [rgb(0xf0c8a0), rgb(0xd8a478), rgb(0xa8704a), rgb(0x7a4a2e)];
 const KLEID = [0xd8282f, 0x2a4ab8, 0xf2b632, 0x3aa85a, 0xf4ead2, 0x8a4ad8, 0xff8a2a, 0x2ac4c4, 0xe85aa8].map(rgb);
 const WAGEN = [0xd8282f, 0x2a4ab8, 0x3aa85a, 0x8a4ad8, 0xff8a2a].map(rgb);
 
-/** Höhe der Kuppel über der Stelle (x, z) – Wand am Rand, oben bis ZELT.top, über den Masten ein wenig spitzer. */
+/** Höhe der Kuppel über der Stelle (x, z) – Wand am Rand, zur Mitte hin spitz bis ZELT.top, über den Masten Zipfel. */
 function kuppel(x: number, z: number, masten: readonly { x: number; z: number }[]): number {
   const r = Math.min(1, Math.hypot((x - ZELT.x) / ZELT.a, (z - ZELT.z) / ZELT.b));
-  let h = ZELT.wall + (ZELT.top - 4 - ZELT.wall) * Math.pow(1 - r * r, 0.6);
-  for (const m of masten) h += 4 * Math.max(0, 1 - Math.hypot(x - m.x, z - m.z) / 22) ** 2;
+  let h = ZELT.wall + (ZELT.top - 4 - ZELT.wall) * Math.pow(1 - r, 0.7);
+  for (const m of masten) h += 12 * Math.max(0, 1 - Math.hypot(x - m.x, z - m.z) / 34) ** 2;
   return h;
 }
 
@@ -154,39 +154,53 @@ export function buildZirkusLife(world: World): Life {
   }
 
   // --- Zeltwand und Kuppel ---------------------------------------------------------------------------
-  const N = lo ? 72 : 128;
+  const N = lo ? 64 : 96;
   const wandPunkt = (i: number): [number, number] => {
     const w = (i / N) * TAU;
     return [ZELT.x + Math.cos(w) * ZELT.a, ZELT.z + Math.sin(w) * ZELT.b];
   };
-  /** Je Feld der Wand: Oberkante (0 = offen) – über einer hohen Fahrbahn nur bis unter sie. */
-  const wandTop: number[] = [];
+  const ell = (x: number, z: number): number => Math.hypot((x - ZELT.x) / ZELT.a, (z - ZELT.z) / ZELT.b);
+  // Wo der Hochsteg durch die Wand führt, ist das Zelt zu einem Tor hochgezogen (die Traufe steigt dort an).
+  let tor: { x: number; z: number; y: number } | null = null;
+  for (let i = 0; i < t.n; i++) {
+    const j = t.next[i];
+    if (t.py[i] > 8 && (ell(t.px[i], t.pz[i]) - 1) * (ell(t.px[j], t.pz[j]) - 1) <= 0) tor = { x: t.px[i], z: t.pz[i], y: t.py[i] };
+  }
+  const traufe = (x: number, z: number): number => (tor ? ZELT.wall + Math.max(0, tor.y + 11 - ZELT.wall) * Math.max(0, 1 - Math.hypot(x - tor.x, z - tor.z) / 26) ** 2 : ZELT.wall);
+  /** Je Feld der Wand: offen (Fahrbahn am Boden) bzw. Höhe des Stegs, der hindurchführt (sonst 0). */
+  const offen: boolean[] = [];
+  const steg: number[] = [];
   for (let i = 0; i < N; i++) {
     const [xa, za] = wandPunkt(i);
     const [xb, zb] = wandPunkt(i + 1);
-    const mx = (xa + xb) / 2;
-    const mz = (za + zb) / 2;
-    const r = road(mx, mz);
-    let top = ZELT.wall;
-    if (r.d < 5) top = t.py[r.seg] > 8 ? t.py[r.seg] - 1.6 - Math.max(0, 5 - r.d) * 0 : 0;
-    wandTop.push(top);
+    const r = road((xa + xb) / 2, (za + zb) / 2);
+    offen.push(r.d < 5 && t.py[r.seg] <= 8);
+    steg.push(r.d < 2 && t.py[r.seg] > 8 ? t.py[r.seg] : 0);
   }
+  const voll = (i: number): boolean => !offen[i] && steg[i] === 0;
   for (let i = 0; i < N; i++) {
-    const top = wandTop[i];
-    if (top <= 0) continue;
+    if (offen[i]) continue;
     const [xa, za] = wandPunkt(i);
     const [xb, zb] = wandPunkt(i + 1);
     const ya = ground(xa, za) - 0.5;
     const yb = ground(xb, zb) - 0.5;
+    const ta = traufe(xa, za);
+    const tb = traufe(xb, zb);
     const out: V3 = [(xa + xb) / 2 - ZELT.x, 0, (za + zb) / 2 - ZELT.z];
     const col = i % 2 === 0 ? ROT : CREME;
-    tuch.quad([xa, ya, za], [xb, yb, zb], [xb, top, zb], [xa, top, za], col);
-    // Bordüre: goldene Zacken unter der Oberkante (außen und innen)
-    if (top === ZELT.wall) {
-      const xm = (xa + xb) / 2;
-      const zm = (za + zb) / 2;
-      face(bau, [xa + out[0] * 0.004, top, za + out[2] * 0.004], [xb + out[0] * 0.004, top, zb + out[2] * 0.004], [xm + out[0] * 0.004, top - 2.2, zm + out[2] * 0.004], [xm + out[0] * 0.004, top - 2.2, zm + out[2] * 0.004], out, GOLD);
+    const sy = steg[i];
+    if (sy > 0) {
+      // Unter dem Steg bis kurz unter die Fahrbahn, darüber ein Sturz bis zur Traufe
+      tuch.quad([xa, ya, za], [xb, yb, zb], [xb, sy - 1.6, zb], [xa, sy - 1.6, za], col);
+      if (Math.min(ta, tb) > sy + 7) tuch.quad([xa, sy + 7, za], [xb, sy + 7, zb], [xb, tb, zb], [xa, ta, za], col);
+      continue;
     }
+    tuch.quad([xa, ya, za], [xb, yb, zb], [xb, tb, zb], [xa, ta, za], col);
+    // Bordüre: goldene Zacken unter der Oberkante (außen)
+    const xm = (xa + xb) / 2;
+    const zm = (za + zb) / 2;
+    const k = 1.004;
+    face(bau, [ZELT.x + (xa - ZELT.x) * k, ta, ZELT.z + (za - ZELT.z) * k], [ZELT.x + (xb - ZELT.x) * k, tb, ZELT.z + (zb - ZELT.z) * k], [ZELT.x + (xm - ZELT.x) * k, (ta + tb) / 2 - 2.2, ZELT.z + (zm - ZELT.z) * k], [ZELT.x + (xm - ZELT.x) * k, (ta + tb) / 2 - 2.2, ZELT.z + (zm - ZELT.z) * k], out, GOLD);
   }
   // Kuppel: Ringe vom Rand zur Mitte, Bahnen abwechselnd rot und creme
   const NR = lo ? 7 : 12;
@@ -195,7 +209,7 @@ export function buildZirkusLife(world: World): Life {
     const r = 1 - j / NR;
     const x = ZELT.x + Math.cos(w) * ZELT.a * r;
     const z = ZELT.z + Math.sin(w) * ZELT.b * r;
-    return [x, j === 0 ? ZELT.wall : kuppel(x, z, masten), z];
+    return [x, j === 0 ? traufe(x, z) : Math.max(kuppel(x, z, masten), traufe(x, z) + 1.5), z];
   };
   for (let i = 0; i < N; i++) {
     const col = i % 2 === 0 ? ROT : CREME;
@@ -207,17 +221,17 @@ export function buildZirkusLife(world: World): Life {
   // Lichterketten: von jeder Mastspitze zur Wand hinaus (innen, knapp unter dem Tuch)
   for (const m of masten) {
     const top = kuppel(m.x, m.z, masten) - 2.5;
-    const n = lo ? 6 : 10;
+    const n = lo ? 5 : 8;
     for (let k = 0; k < n; k++) {
       const w = (k / n) * TAU + m.x * 0.01;
       const wx = ZELT.x + Math.cos(w) * ZELT.a * 0.93;
       const wz = ZELT.z + Math.sin(w) * ZELT.b * 0.93;
-      kette([m.x, top, m.z], [wx, ZELT.wall + 1, wz], 4, lo ? 12 : 22, 0.3);
+      kette([m.x, top, m.z], [wx, traufe(wx, wz) + 1, wz], 4, lo ? 10 : 16, 0.3);
     }
   }
 
   // --- Ränge mit Publikum (innen an der Wand) -----------------------------------------------------------
-  const ROWS = lo ? 3 : hi ? 6 : 5;
+  const ROWS = lo ? 4 : hi ? 8 : 6;
   const BLOCKS = 12;
   const publikum: MeshBuilder[] = [];
   for (let b = 0; b < BLOCKS; b++) publikum.push(new MeshBuilder());
@@ -231,30 +245,30 @@ export function buildZirkusLife(world: World): Life {
     const nl = Math.hypot(nx, nz);
     return [ZELT.x + c * ZELT.a - (nx / nl) * inset, ZELT.z + s * ZELT.b - (nz / nl) * inset];
   };
-  const step = lo ? 1.05 : 0.72;
+  const step = lo ? 1.2 : 0.8;
   for (let i = 0; i < N; i++) {
     // Frei? (Die ganze Tiefe der Ränge – auch unter dem Hochsteg ist dort ein Zugang.)
-    let frei = wandTop[i] === ZELT.wall;
-    for (const inset of [2, 8, 2 + ROWS * 1.5]) {
+    let frei = voll(i);
+    for (const inset of [2, 8, 2 + ROWS * 1.4]) {
       const [x, z] = rangPunkt(i + 0.5, inset);
       if (road(x, z).d < 4) frei = false;
     }
     if (!frei) continue;
     const blk = publikum[Math.floor((i / N) * BLOCKS) % BLOCKS];
     for (let r = 0; r < ROWS; r++) {
-      const i0 = 2 + r * 1.5;
-      const i1 = i0 + 1.5;
+      const i0 = 2 + r * 1.4;
+      const i1 = i0 + 1.4;
       const [ax, az] = rangPunkt(i, i1);
       const [bx, bz] = rangPunkt(i + 1, i1);
       const [cx, cz] = rangPunkt(i + 1, i0);
       const [dx, dz] = rangPunkt(i, i0);
       const g = ground((ax + cx) / 2, (az + cz) / 2) - 0.2;
-      const y = g + 0.5 + r * 0.95;
-      const yv = g + 0.5 + (r - 1) * 0.95;
+      const y = g + 0.5 + r * 1.15;
+      const yv = g + 0.5 + (r - 1) * 1.15;
       // Stufe: Sitzfläche und Setzstufe (zur Manege hin)
       bau.quad([dx, y, dz], [cx, y, cz], [bx, y, bz], [ax, y, az], r % 2 === 0 ? HOLZ : HOLZ_D);
       const inward: V3 = [ZELT.x - (ax + bx) / 2, 0, ZELT.z - (az + bz) / 2];
-      face(bau, [ax, Math.min(yv, y - 0.95), az], [bx, Math.min(yv, y - 0.95), bz], [bx, y, bz], [ax, y, az], inward, HOLZ_D);
+      face(bau, [ax, Math.min(yv, y - 1.15), az], [bx, Math.min(yv, y - 1.15), bz], [bx, y, bz], [ax, y, az], inward, HOLZ_D);
       // Publikum: sitzt am vorderen Rand der Stufe, schaut zur Mitte
       const len = Math.hypot(bx - ax, bz - az);
       const n = Math.max(1, Math.floor(len / step));
@@ -268,18 +282,18 @@ export function buildZirkusLife(world: World): Life {
         const pz = az + (bz - az) * u + iz * 0.2;
         const tx = (bx - ax) / len;
         const tz = (bz - az) / len;
-        const w = 0.26;
+        const w = 0.3;
         const kc = KLEID[Math.floor(rnd() * KLEID.length)];
         const hc = HAUT[Math.floor(rnd() * HAUT.length)];
         const body: V3[] = [
           [px - tx * w, y, pz - tz * w],
           [px + tx * w, y, pz + tz * w],
-          [px + tx * w, y + 0.75, pz + tz * w],
-          [px - tx * w, y + 0.75, pz - tz * w],
+          [px + tx * w, y + 0.9, pz + tz * w],
+          [px - tx * w, y + 0.9, pz - tz * w],
         ];
         face(blk, body[0], body[1], body[2], body[3], [ix, 0, iz], kc);
-        const h = 0.17;
-        face(blk, [px - tx * h, y + 0.78, pz - tz * h], [px + tx * h, y + 0.78, pz + tz * h], [px + tx * h, y + 1.12, pz + tz * h], [px - tx * h, y + 1.12, pz - tz * h], [ix, 0, iz], hc);
+        const h = 0.2;
+        face(blk, [px - tx * h, y + 0.93, pz - tz * h], [px + tx * h, y + 0.93, pz + tz * h], [px + tx * h, y + 1.36, pz + tz * h], [px - tx * h, y + 1.36, pz - tz * h], [ix, 0, iz], hc);
       }
     }
   }
@@ -388,8 +402,10 @@ export function buildZirkusLife(world: World): Life {
       const Q = (a: number, b: number, y: number): V3 => [cx + ux * a + sx * b, y, cz + uz * a + sz * b];
       const half = L / 2;
       // Podium aus Brettern: Deckel, Vorderkante (zum Graben), Seiten
-      bau.quad(Q(-half, -depth / 2, g + H), Q(half, -depth / 2, g + H), Q(half, depth / 2, g + H), Q(-half, depth / 2, g + H), HOLZ_H);
+      face(bau, Q(-half, -depth / 2, g + H), Q(half, -depth / 2, g + H), Q(half, depth / 2, g + H), Q(-half, depth / 2, g + H), [0, 1, 0], HOLZ_H);
       face(bau, Q(-half, -depth / 2, g - 0.4), Q(half, -depth / 2, g - 0.4), Q(half, -depth / 2, g + H), Q(-half, -depth / 2, g + H), [-sx, 0, -sz], HOLZ_D);
+      // Rückwand der Bühne (von hinten sieht man Bretter, nicht durch den Vorhang)
+      face(bau, Q(-half, depth / 2, g - 0.4), Q(half, depth / 2, g - 0.4), Q(half, depth / 2, g + H + 12), Q(-half, depth / 2, g + H + 12), [sx, 0, sz], HOLZ_D);
       for (const e of [-1, 1]) face(bau, Q(e * half, -depth / 2, g - 0.4), Q(e * half, depth / 2, g - 0.4), Q(e * half, depth / 2, g + H), Q(e * half, -depth / 2, g + H), [ux * e, 0, uz * e], HOLZ);
       // Bühnenbogen in Gold, roter Vorhang in Falten
       const back = depth / 2 - 0.8;
@@ -412,10 +428,10 @@ export function buildZirkusLife(world: World): Life {
         lampe(x, y, z, 0.2);
       }
     }
-    // Die Kapelle: zwei Reihen Musiker auf dem Grund des Grabens, dazu der Dirigent am Anfang
+    // Die Kapelle: zwei Reihen Musiker auf dem Grund des Grabens, links und rechts neben den Sprungtüchern
     for (let k = 2; k < gap.length - 2; k += lo ? 7 : 4) {
       const g = gap[k];
-      for (const lat of [-1.4, 1.6]) {
+      for (const lat of [1.1 - t.wh[g], t.wh[g] - 1.1]) {
         const x = t.px[g] - t.tz[g] * lat;
         const z = t.pz[g] + t.tx[g] * lat;
         const y = ground(x, z) - 0.1;
@@ -467,10 +483,16 @@ export function buildZirkusLife(world: World): Life {
       const g1 = ground(x1, z1) - 0.4;
       const out: V3 = [Math.cos(wm), 0, Math.sin(wm)];
       const col = k % 2 === 0 ? HOLZ : HOLZ_H;
-      face(bau, [x0, g0, z0], [x1, g1, z1], [x1, top, z1], [x0, top, z0], out, col);
+      // Bretter mit Stärke (innen R, außen R + 0,4 m, oben ein Deckbrett), außen das rote Band
+      const D = 0.4;
+      const ox0 = x0 + Math.cos(w0) * D;
+      const oz0 = z0 + Math.sin(w0) * D;
+      const ox1 = x1 + Math.cos(w1) * D;
+      const oz1 = z1 + Math.sin(w1) * D;
+      face(bau, [ox0, g0, oz0], [ox1, g1, oz1], [ox1, top - 1.6, oz1], [ox0, top - 1.6, oz0], out, col);
+      face(bau, [ox0, top - 1.6, oz0], [ox1, top - 1.6, oz1], [ox1, top, oz1], [ox0, top, oz0], out, ROT);
       face(bau, [x0, top, z0], [x1, top, z1], [x1, g1, z1], [x0, g0, z0], [-out[0], 0, -out[2]], shade(col, 0.8));
-      // rotes Band oben und Lampen
-      face(bau, [x0 * 1 + out[0] * 0.05, top - 1.6, z0 + out[2] * 0.05], [x1 + out[0] * 0.05, top - 1.6, z1 + out[2] * 0.05], [x1 + out[0] * 0.05, top, z1 + out[2] * 0.05], [x0 + out[0] * 0.05, top, z0 + out[2] * 0.05], out, ROT);
+      face(bau, [x0, top, z0], [x1, top, z1], [ox1, top, oz1], [ox0, top, oz0], [0, 1, 0], HOLZ_D);
       if (k % 2 === 0) lampe(x0, top + 0.3, z0, 0.3);
       // Streben außen
       if (k % 4 === 0) stab(bau, [x0, top - 2, z0], [x0 + out[0] * 6, ground(x0 + out[0] * 6, z0 + out[2] * 6), z0 + out[2] * 6], 0.25, HOLZ_D, 4);
@@ -486,8 +508,8 @@ export function buildZirkusLife(world: World): Life {
     const c0 = Math.cos(rot);
     const s0 = Math.sin(rot);
     const P = (a: number, b: number, h: number): V3 => [x + a * c0 + b * s0, y + h, z - a * s0 + b * c0];
-    bau.quad(P(-3.4, -1.55, 3.7), P(3.4, -1.55, 3.7), P(3.4, 0, 4.5), P(-3.4, 0, 4.5), shade(col, 0.75));
-    bau.quad(P(3.4, 1.55, 3.7), P(-3.4, 1.55, 3.7), P(-3.4, 0, 4.5), P(3.4, 0, 4.5), shade(col, 0.75));
+    face(bau, P(-3.4, -1.55, 3.7), P(3.4, -1.55, 3.7), P(3.4, 0, 4.5), P(-3.4, 0, 4.5), [0, 1, 0], shade(col, 0.75));
+    face(bau, P(3.4, 1.55, 3.7), P(-3.4, 1.55, 3.7), P(-3.4, 0, 4.5), P(3.4, 0, 4.5), [0, 1, 0], shade(col, 0.75));
     face(bau, P(-3.4, -1.55, 3.7), P(-3.4, 0, 4.5), P(-3.4, 1.55, 3.7), P(-3.4, 1.55, 3.7), [-c0, 0, s0], shade(col, 0.85));
     face(bau, P(3.4, -1.55, 3.7), P(3.4, 0, 4.5), P(3.4, 1.55, 3.7), P(3.4, 1.55, 3.7), [c0, 0, -s0], shade(col, 0.85));
     // Fenster (hell) und Goldleiste
