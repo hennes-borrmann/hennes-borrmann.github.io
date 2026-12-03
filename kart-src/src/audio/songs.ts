@@ -27,6 +27,7 @@ import { BAUM_STUECK } from './stuecke/baum';
 import { DAECHER_STUECK } from './stuecke/daecher';
 import { RAMPE_STUECK } from './stuecke/rampe';
 import { KIPPBRETT_STUECK } from './stuecke/kippbrett';
+import { UHRTURM_STUECK } from './stuecke/uhrturm';
 import { RUMMEL_STUECK } from './stuecke/rummel';
 import { ZIMMER_STUECK } from './stuecke/zimmer';
 import { WUESTE_STUECK } from './stuecke/wueste';
@@ -468,6 +469,8 @@ export const SONGS: Record<MusicId, SongDef> = {
   rampe: RAMPE_STUECK,
   // Kippbrett: eigenes Stück (stuecke/kippbrett.ts)
   kippbrett: KIPPBRETT_STUECK,
+  // Uhrturm: eigenes Stück (stuecke/uhrturm.ts)
+  uhrturm: UHRTURM_STUECK,
   results: RESULTS,
 };
 
