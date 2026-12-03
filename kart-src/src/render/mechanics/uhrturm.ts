@@ -450,6 +450,7 @@ registerTrampolineSkin('uhrfeder', (spec) => {
   }
   const spiral = toonMesh(b.build(), false);
   spiral.position.set(c.x, c.y - 0.9, c.z);
+  spiral.name = 'Uhrfeder';
   piece.group.add(spiral);
   return {
     group: piece.group,
