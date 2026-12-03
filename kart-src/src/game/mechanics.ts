@@ -1145,11 +1145,16 @@ export interface Trampoline {
   halfWidth: number;
   /** Höhe des Tuchs über der Fahrbahn (Meter). Über 0,9 m kommt man nicht hinauf, nur hinab (eine Stufe). */
   up: number;
+  /**
+   * Fangnetz: hängt waagerecht in dieser Höhe (Meter) unter der Fahrbahn und trägt nur, wo darüber keine Fahrbahn ist – und
+   * jeden, der schon unter die Fahrbahn gefallen ist (track.ts: groundAt, netUnder). null = ein gewöhnliches Tuch.
+   */
+  net: number | null;
   /** Stärke: Faktor auf den eigenen Hüpfer (1 = gewöhnlich). */
   power: number;
   /** Obergrenze der Steighöhe über dem Tuch (Meter) – gegen Decken und Tunnel; auch eine Kette mit Timing endet hier. */
   rise: number;
-  /** Zusätzlicher Schub nach vorn bei jedem Federn (m/s, auch ohne Timing). */
+  /** Zusätzlicher Schub nach vorn bei jedem Federn (m/s, auch ohne Timing); negativ: das Tuch fängt so viel Tempo ab. */
   push: number;
   /** Insel: liegt in einer Lücke (EDGE_GAP) und ist dort der einzige Boden. */
   island: boolean;
@@ -1191,6 +1196,12 @@ export const TRAMP_EDGE = 0.35;
 export const TRAMP_LENGTH = 6;
 /** Höhe des Tuchs an der Bande (m über der Fahrbahn). */
 export const TRAMP_WALL_HEIGHT = 1.8;
+/**
+ * Fangnetz (Trampoline.net): Es hängt durch wie eine Hängematte – beim Federn wirft es quer zur Mitte des Netzes zurück,
+ * mit NET_PULL m/s je Meter Abstand von der Mitte, höchstens NET_PULL_MAX m/s (der Schwung quer nach außen ist dann weg).
+ */
+export const NET_PULL = 0.8;
+export const NET_PULL_MAX = 8;
 
 /** KartState.springKind: wie das letzte Federn war. */
 export const SPRING_HOP = 1;
@@ -1448,3 +1459,114 @@ export function turnAngle(tt: Turntable, time: number, clock: Clock | null): num
       return tt.spin * time;
   }
 }
+
+// --- Zirkuskanone (Zirkuskuppel) --------------------------------------------------------------------------------------
+// Am Ende eines Ladetrichters steht eine Kanone (TrackDef.cannon, Track.cannon). Wer am Boden hineinfährt, wird sofort aus
+// der Mündung geschossen – über die Lücke dahinter, auf das Ziel, auf das das Rohr gerade zeigt. Das Rohr schwenkt im Takt
+// zwischen festen Zielen (z. B. links ins Netz, mitten aufs Podest, rechts ins Netz): Welches es trifft, entscheidet allein
+// die Rennzeit beim Hineinfahren – so sieht jeder Bildschirm dasselbe, und wer die Anzeige liest, kann sein Ankommen
+// abpassen. Jedes Ziel ist eine Landestelle (Netz oder Fahrbahn) und eine Flugzeit; daraus folgt der Schuss (Geschwindigkeit
+// an der Mündung). Geflogen wird ganz gewöhnlich (Schwerkraft, kein Bremsen in der Luft). Bei geringer Schwerkraft
+// (Mondscheinfahrt) steigt der Schuss weniger hoch – Takt, Flugzeit und Landestelle bleiben gleich.
+
+/** Ein Ziel der Kanone (Track.cannon.aims). */
+export interface CannonAim {
+  /** Landestelle (Mitte, Meter) und ihr Abschnitt. */
+  x: number;
+  y: number;
+  z: number;
+  seg: number;
+  /** Seitliche Lage der Landestelle gegenüber der Mitte der Strecke dort (Meter, rechts positiv). */
+  lat: number;
+  /** Waagerechte Geschwindigkeit des Schusses (m/s). */
+  vx: number;
+  vz: number;
+  /** Flugzeit (Ticks) und Höhenunterschied Landestelle − Mündung (Meter). */
+  time: number;
+  dy: number;
+  /** So lange (Ticks) zeigt das Rohr auf dieses Ziel, ehe es zum nächsten schwenkt. */
+  hold: number;
+}
+
+/** Die Kanone einer Strecke. */
+export interface Cannon {
+  /** Mündung: Abschnitt (der erste der Lücke) und Lage. */
+  seg: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Ladetrichter: so viele Abschnitte vor der Mündung fängt die Kanone, wer am Boden hineinfährt. */
+  load: number;
+  /** Letzter Abschnitt der Lücke, über die geschossen wird. */
+  last: number;
+  aims: CannonAim[];
+  /** Ein Umlauf aller Ziele und der Versatz (Ticks). */
+  period: number;
+  phase: number;
+}
+
+/** So lange (Ticks) zählt KartState.shot nach dem Schuss hoch, dann steht es wieder auf 0. */
+export const SHOT_MEMORY = 240;
+/** Das Rohr schwenkt so lange (Ticks) vor dem Wechsel des Ziels sichtbar herum (der Schuss wechselt erst mit dem Ziel). */
+export const CANNON_SWING = 18;
+/** So lange (Ticks) vor dem Wechsel kündigt die Kanone das nächste Ziel an (Lampe blinkt, Trommelwirbel). */
+export const CANNON_WARN = 54;
+
+/** Stand im Umlauf (Ticks, 0 ≤ c < period). */
+export function cannonCycle(c: Cannon, time: number): number {
+  return (((time + c.phase) % c.period) + c.period) % c.period;
+}
+
+/** Ziel der Kanone zur Rennzeit time (Nummer in c.aims) – dorthin geht ein Schuss in diesem Tick. */
+export function cannonAim(c: Cannon, time: number): number {
+  let t = cannonCycle(c, time);
+  for (let k = 0; k < c.aims.length; k++) {
+    if (t < c.aims[k].hold) return k;
+    t -= c.aims[k].hold;
+  }
+  return c.aims.length - 1;
+}
+
+/** So viele Ticks zeigt das Rohr ab time noch auf sein jetziges Ziel (≥ 1). */
+export function cannonLeft(c: Cannon, time: number): number {
+  let t = cannonCycle(c, time);
+  for (let k = 0; k < c.aims.length; k++) {
+    if (t < c.aims[k].hold) return c.aims[k].hold - t;
+    t -= c.aims[k].hold;
+  }
+  return 1;
+}
+
+/**
+ * Steiggeschwindigkeit des Schusses auf Ziel a (m/s) bei der Fallbeschleunigung ga (m/s²): Er landet nach a.time Ticks
+ * genau auf der Landestelle (mit dem Schrittverfahren von stepKart gerechnet – erst die Geschwindigkeit, dann die Lage).
+ */
+export function cannonLift(a: CannonAim, ga: number): number {
+  const T = a.time / 60;
+  return a.dy / T + (ga * T) / 2 + ga / 120;
+}
+
+/**
+ * Richtung des Rohrs zur Rennzeit time (fürs Bild): waagerecht in Richtung (dx, dz) und mit dem Anstieg up (Steigen je
+ * Meter) – kurz vor dem Wechsel schwenkt es weich zum nächsten Ziel.
+ */
+export function cannonPose(c: Cannon, time: number, out: { dx: number; dz: number; up: number }): { dx: number; dz: number; up: number } {
+  const k = cannonAim(c, time);
+  const left = cannonLeft(c, time);
+  const a = c.aims[k];
+  const b = c.aims[(k + 1) % c.aims.length];
+  const f = left < CANNON_SWING ? 0.5 - 0.5 * Math.cos(Math.PI * (1 - left / CANNON_SWING)) : 0;
+  const ha = Math.hypot(a.vx, a.vz) || 1;
+  const hb = Math.hypot(b.vx, b.vz) || 1;
+  const ua = cannonLift(a, GRAVITY_EARTH) / ha;
+  const ub = cannonLift(b, GRAVITY_EARTH) / hb;
+  const dx = (a.vx / ha) * (1 - f) + (b.vx / hb) * f;
+  const dz = (a.vz / ha) * (1 - f) + (b.vz / hb) * f;
+  const l = Math.hypot(dx, dz) || 1;
+  out.dx = dx / l;
+  out.dz = dz / l;
+  out.up = ua * (1 - f) + ub * f;
+  return out;
+}
+/** Fallbeschleunigung auf der Erde (m/s², wie sim.ts GRAVITY – hier nur fürs Bild des Rohrs). */
+const GRAVITY_EARTH = 30;

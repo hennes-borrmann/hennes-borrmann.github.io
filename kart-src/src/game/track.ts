@@ -75,6 +75,8 @@ import {
   type Pipe,
   PIPE_ABOVE,
   PIPE_BELOW,
+  type Cannon,
+  type CannonAim,
   TRAMP_EDGE,
   TRAMP_LENGTH,
   TRAMP_RISE,
@@ -94,12 +96,13 @@ import {
   TURN_REACH,
   handBridges,
 } from './mechanics';
+import { BALL_RADIUS, FLIPPER_FLIGHT, POP_RADIUS, makeBall, type Ball, type Flipper, type Pop } from './flipper';
 import { SURFACE_INDEX, type SurfaceId } from './surface';
 import { boardHole, boardLift, buildBoards, type Board, type BoardBall, type BoardDef } from './brett';
 import { TRACK_DEFS } from './tracks';
 import { buildBlase, type Blase, type BlaseDef } from './blasen';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -197,14 +200,20 @@ export interface PathFeatures {
    * - power: Stärke, Faktor auf den Hüpfer (ohne Angabe 1; sinnvoll 0,6 … 1,6).
    * - rise: Obergrenze der Steighöhe über dem Tuch in Metern (ohne Angabe 4, höchstens 12) – unter Decken und in Tunneln
    *   kleiner wählen; auch eine Kette mit Timing endet hier.
-   * - push: zusätzlicher Schub nach vorn bei jedem Federn in m/s (ohne Angabe 0).
+   * - push: zusätzlicher Schub nach vorn bei jedem Federn in m/s (ohne Angabe 0). Negativ: ein weiches Tuch, das bei
+   *   jedem Federn so viel Tempo abfängt (Fangnetz der Zirkuskuppel).
    * - up: Höhe des Tuchs über der Fahrbahn in Metern (ohne Angabe 0). Über 0,9 m kommt man nicht hinauf, nur von oben.
+   * - net: Fangnetz – das Tuch hängt waagerecht in dieser Höhe (Meter, wie die Stützpunkte) unter der Fahrbahn. Es trägt
+   *   nur, wo darüber keine Fahrbahn ist (in einer Lücke, jenseits einer Kante ohne Bande), und jeden, der schon unter die
+   *   Fahrbahn gefallen ist – so fängt es, wer von einem schmalen Steg fällt (Zirkuskuppel: unter dem Hochseil). up gilt
+   *   dann nicht; die KI steuert es nie an. Es teilt seine Abschnitte mit keinem anderen Tuch.
    * - Liegt es in einer Lücke (ramps mit gap), ist es eine Insel: Dort trägt nur das Tuch – wer daneben fällt, stürzt ab.
    *   Höhe der Insel = Höhe der Stützpunkte dort (+ up).
    * - wall: −1 / 1 = an der linken / rechten Bande statt auf der Fahrbahn: Wer hineinfährt, wird quer zurückgeworfen;
    *   tilt (Grad, 0 … 70) neigt das Tuch nach hinten, dann wirft es zugleich hoch. (lat, halfWidth und up gelten dann nicht.)
    * - aim: Die KI steuert es an (Inseln immer; auf der Fahrbahn nur mit aim – etwa vor einer Stufe, die man nur im Sprung
-   *   nimmt).
+   *   nimmt). aim: false heißt nie – auch nicht als Insel: ein Fangnetz, in das man nur fällt oder geschossen wird
+   *   (Zirkuskuppel: unter dem Hochseil, hinter der Kanone).
    * - skin: Optik-Schlüssel (render/mechanics/trampolines.ts: registerTrampolineSkin), ohne Angabe die Standard-Optik.
    * Höchstens zwei Trampoline nebeneinander auf demselben Abschnitt.
    */
@@ -217,6 +226,7 @@ export interface PathFeatures {
     rise?: number;
     push?: number;
     up?: number;
+    net?: number;
     wall?: -1 | 1;
     tilt?: number;
     aim?: boolean;
@@ -296,6 +306,14 @@ export interface PathFeatures {
    * Ein Tor mit only ('small' | 'big') lässt an seiner Abzweigung nur Karts dieser Größe durch.
    */
   sizers?: { at: number; lat0: number; lat1: number; grow?: boolean }[];
+  /** Pilzbumper (Flipperhalle, game/flipper.ts): Mitte bei at, seitlich lat (Meter); radius = Halbmesser des Schafts. */
+  pops?: { at: number; lat: number; radius?: number }[];
+  /**
+   * Flipperarme (Flipperhalle, game/flipper.ts): Schlagfeld von from bis to auf diesem Weg, der Arm liegt an der Seite side
+   * (−1 links, 1 rechts). Er schlägt alle period Sekunden (versetzt um phase); wer dann im Feld steht, fliegt in flight
+   * Sekunden (ohne Angabe 1,1) zum Landepunkt land auf demselben Weg.
+   */
+  flippers?: { from: number; to: number; land: number; side: -1 | 1; period: number; phase: number; flight?: number }[];
   /**
    * Orgelwind (Orgelwerk; mechanics.ts „Orgelwind“): Über from … to (Stützpunkt-Einheiten), seitlich lat ± halfWidth (ohne
    * Angabe bzw. 0: ganze Breite samt Seitenstreifen) stehen Pfeifen, die im Takt blasen – die ersten on Sekunden jedes
@@ -446,6 +464,20 @@ export interface TrackDef extends PathFeatures {
    * phase in Sekunden. Die Fahrbahn über einer Scheibe muss eben sein und genau auf Höhe y liegen.
    */
   turntables?: { x: number; z: number; y: number; r: number; hub?: number; kind?: 'gang' | 'hemmung' | 'unruh' | 'minute'; spin: number; period?: number; phase?: number; on?: number }[];
+  /**
+   * Stahlkugeln (Flipperhalle, game/flipper.ts: Ball): Weg als Punkte [x, z, Höhe der Kugelmitte, Tempo in m/s] (mit scale wie
+   * die Stützpunkte), Takt und Versatz in Sekunden, radius in Metern; every/slot: nur in jedem every-ten Zyklus (Multiball).
+   */
+  pinballs?: { points: number[][]; period: number; phase: number; radius?: number; every?: number; slot?: number }[];
+  /**
+   * Zirkuskanone (Zirkuskuppel, mechanics.ts: Cannon): at = Stützpunkt-Einheiten der Hauptstrecke einer Schanze mit Lücke
+   * (ramps mit gap) – an deren Kante steht die Mündung, muzzle Meter über der Fahrbahn, davor liegt der Ladetrichter (load
+   * Meter). Wer am Boden hineinfährt, wird sofort geschossen: auf das Ziel, auf das das Rohr gerade zeigt. Die Ziele aims
+   * der Reihe nach, jedes hold Sekunden lang, dann wieder von vorn (Versatz phase Sekunden); ein Ziel ist eine Landestelle
+   * (at in Stützpunkt-Einheiten, lat in Metern – ein Netz in der Lücke oder die Fahrbahn dahinter) und die Flugzeit in
+   * Sekunden. Daraus folgt der Schuss; jede Landestelle muss Boden sein.
+   */
+  cannon?: { at: number; muzzle: number; load: number; phase: number; aims: { at: number; lat: number; time: number; hold: number }[] };
   /** Kippbretter (Strecke Kippbrett, brett.ts): Platten, die im festen Takt um eine waagerechte Achse kippen – samt Löchern und Stahlkugeln. */
   boards?: BoardDef[];
 }
@@ -653,6 +685,8 @@ export interface Track {
   metro: MetroLine | null;
   /** Raupentransporter (Startrampe; sonst null). */
   crawler: Crawler | null;
+  /** Zirkuskanone (Zirkuskuppel; sonst null). */
+  cannon: Cannon | null;
   /** Portale (mechanics.ts). */
   portals: Portal[];
   /** Fährt hier ein Fahrzeug mit befahrbarem Dach (mechanics.ts: VehicleSpec.roofs)? */
@@ -683,6 +717,10 @@ export interface Track {
   clock: Clock | null;
   turntables: Turntable[];
   laps: number;
+  /** Flipperhalle (game/flipper.ts): Pilzbumper, Flipperarme, Stahlkugeln. */
+  pops: Pop[];
+  flippers: Flipper[];
+  pinballs: Ball[];
   /**
    * Kippbretter (brett.ts) und je Abschnitt: auf welchem (−1 = keinem) und mit welchem Gewicht (1 auf dem Brett, im
    * Übergang an den Enden weniger); dazu die Löcher in Reichweite je Abschnitt (boardHoleIdx[boardHoleAt[i] … boardHoleAt[i+1]))
@@ -1372,6 +1410,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     bumpers: [],
     metro: null,
     crawler: null,
+    cannon: null,
     portals: [],
     roofed: false,
     sizers: [],
@@ -1404,6 +1443,9 @@ export function buildTrack(def: TrackDef, index = 0): Track {
       };
     }),
     laps: def.laps,
+    pops: [],
+    flippers: [],
+    pinballs: (def.pinballs ?? []).map((b) => makeBall(b.points.map((q) => [q[0] * scale, q[1] * scale, q[2], q[3]]), b.period, b.phase, b.radius ?? BALL_RADIUS, b.every ?? 1, b.slot ?? 0)),
     boards: [],
     boardOf: new Int8Array(total).fill(-1),
     boardW: new Float32Array(total),
@@ -1412,6 +1454,17 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     balls: [],
   };
   for (const p of paths) {
+    // Flipperhalle: Pilzbumper und Flipperarme (game/flipper.ts)
+    for (const b of p.f.pops ?? []) {
+      const seg = segAt(p, b.at);
+      track.pops.push({ seg, lat: b.lat, x: px[seg] + rightX(track, seg) * b.lat, y: py[seg] + b.lat * bank[seg], z: pz[seg] + rightZ(track, seg) * b.lat, radius: b.radius ?? POP_RADIUS });
+    }
+    for (const f of p.f.flippers ?? []) {
+      const first = segAt(p, f.from);
+      const last = segAt(p, f.to);
+      const seg = segAt(p, f.land);
+      track.flippers.push({ first, count: Math.max(1, last - first + 1), x: px[seg], y: py[seg], z: pz[seg], seg, period: Math.round(f.period * 60), phase: Math.round(f.phase * 60), flight: f.flight ? Math.round(f.flight * 60) : FLIPPER_FLIGHT, side: f.side });
+    }
     for (const pad of p.f.pads ?? []) {
       const seg = segAt(p, pad.at);
       const half = pad.halfWidth === 0 ? rh[seg] - 0.4 : (pad.halfWidth ?? PAD_HALF_WIDTH);
@@ -1442,14 +1495,15 @@ export function buildTrack(def: TrackDef, index = 0): Track {
         count,
         lat: wall !== 0 ? wall * wh[seg] : (d.lat ?? 0),
         halfWidth: wall !== 0 ? TRAMP_WALL_HEIGHT / 2 : d.halfWidth === undefined || d.halfWidth === 0 ? rh[seg] - 0.4 : d.halfWidth,
-        up: wall !== 0 ? 0 : (d.up ?? 0),
+        up: wall !== 0 || d.net !== undefined ? 0 : (d.up ?? 0),
+        net: wall === 0 && d.net !== undefined ? d.net : null,
         power: d.power ?? 1,
         rise: Math.max(0.3, Math.min(TRAMP_RISE_MAX, d.rise ?? TRAMP_RISE)),
         push: d.push ?? 0,
         island: wall === 0 && island,
         wall,
         tilt: (Math.max(0, Math.min(70, d.tilt ?? 0)) * Math.PI) / 180,
-        aim: wall === 0 && (island || d.aim === true),
+        aim: wall === 0 && d.net === undefined && d.aim !== false && (island || d.aim === true),
         skin: d.skin ?? '',
       });
     }
@@ -1841,6 +1895,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
   if (def.metro) buildMetro(track, def.metro);
   if (def.tram) buildTram(track, def.tram, main.meters);
   if (def.crawler) buildCrawler(track, def.crawler);
+  if (def.cannon) buildCannon(track, def.cannon, segAt(paths[0], def.cannon.at), (u) => segAt(paths[0], u));
   track.swaying = track.pontoons.some((p) => p.sway !== 0);
   if (def.boards) buildBoards(track, def.boards, scale);
   return track;
@@ -2103,6 +2158,33 @@ function buildCrawler(t: Track, c: NonNullable<TrackDef['crawler']>): void {
     }
   }
   t.gates.push({ first: b.first, count: mouth + 5, plan: { period: P, spans }, warn: GATE_WARN, noteOpen: '', noteShut: '', only: 0 });
+}
+
+/**
+ * Zirkuskanone anlegen: Die Mündung steht an der Kante der Schanze bei at (über dem ersten Abschnitt der Lücke), der
+ * Ladetrichter liegt davor. Je Ziel der Schuss: waagerecht in der Flugzeit von der Mündung zur Landestelle; wie hoch, rechnet
+ * stepKart beim Abschuss aus der Schwerkraft (cannonLift). Jede Landestelle muss Boden sein (Netz oder Fahrbahn).
+ */
+function buildCannon(t: Track, c: NonNullable<TrackDef['cannon']>, at: number, segOf: (u: number) => number): void {
+  let seg = at;
+  for (let k = 0; k < 12 && (t.edge[seg] & EDGE_GAP) === 0; k++) seg = t.next[seg];
+  if ((t.edge[seg] & EDGE_GAP) === 0) throw new Error(`${t.def.id}: die Kanone steht nicht vor einer Lücke`);
+  let last = seg;
+  while ((t.edge[t.next[last]] & EDGE_GAP) !== 0) last = t.next[last];
+  const x = t.px[seg];
+  const y = t.py[t.prev[seg]] + c.muzzle;
+  const z = t.pz[seg];
+  const aims: CannonAim[] = c.aims.map((a) => {
+    const g = segOf(a.at);
+    const ax = t.px[g] + rightX(t, g) * a.lat;
+    const az = t.pz[g] + rightZ(t, g) * a.lat;
+    const ay = groundAt(t, g, 0, a.lat);
+    if (ay === NO_GROUND) throw new Error(`${t.def.id}: Ziel der Kanone bei ${a.at} ist kein Boden`);
+    const time = Math.round(a.time * 60);
+    return { x: ax, y: ay, z: az, seg: g, lat: a.lat, vx: (ax - x) / (time / 60), vz: (az - z) / (time / 60), time, dy: ay - y, hold: Math.round(a.hold * 60) };
+  });
+  const period = aims.reduce((s, a) => s + a.hold, 0);
+  t.cannon = { seg, x, y, z, load: Math.max(1, Math.round(c.load / t.step)), last, aims, period, phase: Math.round(c.phase * 60) };
 }
 
 /**
@@ -2522,6 +2604,17 @@ export function trampAt(t: Track, seg: number, lat: number): number {
   return b >= 0 && onTramp(t.trampolines[b], lat) ? b : -1;
 }
 
+/**
+ * Das Tuch, auf dem ein Kart an dieser Stelle aufsetzt, wenn der Boden dort die Höhe g hat (groundAt bzw. netUnder) – −1,
+ * wenn es keins ist. (Ein Fangnetz nur, wenn g seine Höhe ist: Wer auf der Fahrbahn darüber landet, federt nicht.)
+ */
+export function trampLanding(t: Track, seg: number, lat: number, g: number): number {
+  const k = trampAt(t, seg, lat);
+  if (k < 0) return -1;
+  const net = t.trampolines[k].net;
+  return net === null || g === net ? k : -1;
+}
+
 /** Das Trampolin an der Bande dieser Seite (−1 links, 1 rechts) – −1, wenn dort keins hängt. */
 export function trampWallAt(t: Track, seg: number, side: number): number {
   const a = t.trampA[seg];
@@ -2533,7 +2626,8 @@ export function trampWallAt(t: Track, seg: number, side: number): number {
 
 /** Höhe des Tuchs von Trampolin k (in Ruhe) an einer projizierten Stelle. */
 export function trampTop(t: Track, k: number, seg: number, along: number, lat: number): number {
-  return centerHeight(t, seg, along) + lat * bankAt(t, seg, along) + t.trampolines[k].up;
+  const p = t.trampolines[k];
+  return p.net !== null ? p.net : centerHeight(t, seg, along) + lat * bankAt(t, seg, along) + p.up;
 }
 
 /**
@@ -2556,18 +2650,34 @@ export function pipeAt(t: Track, seg: number, lat: number, y: number): number {
 }
 
 export function groundAt(t: Track, seg: number, along: number, lat: number): number {
+  // (Ein Fangnetz trägt nur, wo darüber keine Fahrbahn ist.)
+  let below = NO_GROUND;
   if (t.trampA[seg] >= 0) {
     const k = trampAt(t, seg, lat);
-    if (k >= 0) return trampTop(t, k, seg, along, lat);
+    if (k >= 0) {
+      const net = t.trampolines[k].net;
+      if (net === null) return trampTop(t, k, seg, along, lat);
+      below = net;
+    }
   }
   const e = t.edge[seg];
   if (e !== 0) {
-    if (e & EDGE_GAP) return NO_GROUND;
-    if (lat < -t.wh[seg] && e & EDGE_OPEN_L) return NO_GROUND;
-    if (lat > t.wh[seg] && e & EDGE_OPEN_R) return NO_GROUND;
+    if (e & EDGE_GAP) return below;
+    if (lat < -t.wh[seg] && e & EDGE_OPEN_L) return below;
+    if (lat > t.wh[seg] && e & EDGE_OPEN_R) return below;
   }
   return centerHeight(t, seg, along) + lat * bankAt(t, seg, along);
 }
+
+/** Fangnetz unter dieser Stelle (seine Höhe), auf das ein Kart in Höhe y noch fallen kann – sonst NO_GROUND. */
+export function netUnder(t: Track, seg: number, lat: number, y: number): number {
+  if (t.trampA[seg] < 0) return NO_GROUND;
+  const k = trampAt(t, seg, lat);
+  const net = k >= 0 ? t.trampolines[k].net : null;
+  return net !== null && y >= net - NET_REACH ? net : NO_GROUND;
+}
+/** So weit (m) unter ein Fangnetz darf ein Kart gesunken sein (ein Schritt), es fängt ihn noch. */
+const NET_REACH = 0.9;
 
 /** Hub des Seegangs an einem Abschnitt (Mitte) zur Rennzeit time. */
 function nodeHeave(t: Track, seg: number, time: number): number {

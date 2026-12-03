@@ -20,10 +20,12 @@ function bestLap(char: number, drifter: boolean): number {
   // Stelle, etwa in der Steilkurve hinter der Werkshof-Brücke – das soll den Vergleich der Fahrwerke nicht trüben.)
   // (Abkürzungen über ein Zugdach – Neonhochbahn – gibt es nur mit Zug; ohne Mechanik sind sie ein Graben. Ebenso der
   // Windschacht des Orgelwerks: Hinüber trägt nur der Wind der blasenden Pfeifen.)
-  const trainBits = (TRACK.def.branches ?? []).reduce((m, b, k) => (b.shortcut === 'train' || (b.pipes?.length ?? 0) > 0 ? m | (1 << k) : m), 0);
+  // (Die Flipperrampe der Flipperhalle gibt es nur im Takt des Flipperarms: Wer sie fährt, dessen Runde rastet auf ganze
+  // Takte von 3 s ein – ob eine Figur den früheren Schlag noch erreicht, misst den Takt, nicht das Fahrwerk.)
+  const skipBits = (TRACK.def.branches ?? []).reduce((m, b, k) => (b.shortcut === 'train' || (b.pipes?.length ?? 0) > 0 || (b.flippers?.length ?? 0) > 0 ? m | (1 << k) : m), 0);
   let best = Infinity;
   for (let route = 0; route < 1 << TRACK.branches.length; route++) {
-    if (route & trainBits) continue;
+    if (route & skipBits) continue;
     best = Math.min(best, withoutMechanics(() => quietLap(char, drifter, route)));
   }
   return best;

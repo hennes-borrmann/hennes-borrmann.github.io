@@ -139,7 +139,8 @@ function makeSpec(t: Track, index: number, detail: boolean, world: World | null)
   const sin = Math.sin(p.tilt);
   const pos = (seg: number, lat: number, dy: number, out: V3): V3 => {
     out[0] = t.px[seg] + rightX(t, seg) * lat;
-    out[1] = t.py[seg] + lat * t.bank[seg] + dy;
+    // (Ein Fangnetz hängt waagerecht.)
+    out[1] = (p.net !== null ? p.net : t.py[seg] + lat * t.bank[seg]) + dy;
     out[2] = t.pz[seg] + rightZ(t, seg) * lat;
     return out;
   };

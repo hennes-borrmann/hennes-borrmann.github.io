@@ -826,6 +826,28 @@ export class ThingVisuals {
       for (let y = 1.2; y < rod; y += Math.max(4, rod / 6)) put(b, new THREE.BoxGeometry(0.95, 0.22, 0.3), EISEN, 0, -y, 0);
       put(b, new THREE.CylinderGeometry(0.36, 0.36, 0.5, 8), EISEN, 0, -len + 2.1, 0);
       put(b, new THREE.BoxGeometry(0.9, 1.0, 0.6), EISEN, 0, -0.5, 0);
+    } else if (this.theme === 'zirkus') {
+      // Paukenwagen der Zirkusparade: ein roter Wagen mit goldenen Leisten auf vier Speichenrädern, quer zur Fahrbahn (er
+      // zieht quer durch die Ostmanege), obenauf eine große Pauke mit Sternen und ein Wimpel.
+      const RED = 0xd8282f;
+      const GOLD = 0xf2b632;
+      put(b, new THREE.BoxGeometry(2.7, 1.2, 1.7), RED, 0, 1.15, 0);
+      put(b, new THREE.BoxGeometry(2.85, 0.16, 1.85), GOLD, 0, 1.78, 0);
+      put(b, new THREE.BoxGeometry(2.85, 0.16, 1.85), GOLD, 0, 0.55, 0);
+      for (const z of [-0.86, 0.86]) for (const x of [-0.9, 0, 0.9]) put(b, new THREE.OctahedronGeometry(0.22, 0), GOLD, x, 1.15, z, 1, 1, 0.35);
+      for (const x of [-0.95, 0.95]) {
+        for (const z of [-0.95, 0.95]) {
+          put(b, new THREE.CylinderGeometry(0.52, 0.52, 0.16, 12), GOLD, x, 0.52, z, 1, 1, 1, Math.PI / 2);
+          put(b, new THREE.CylinderGeometry(0.22, 0.22, 0.2, 8), RED, x, 0.52, z, 1, 1, 1, Math.PI / 2);
+        }
+      }
+      // Pauke: Kessel creme, Felle rot gerändert
+      put(b, new THREE.CylinderGeometry(0.85, 0.85, 1.1, 14), 0xf4ead2, 0, 2.7, 0, 1, 1, 1, Math.PI / 2);
+      for (const z of [-0.58, 0.58]) put(b, new THREE.TorusGeometry(0.85, 0.09, 5, 14), RED, 0, 2.7, z);
+      put(b, new THREE.OctahedronGeometry(0.3, 0), GOLD, 0, 2.7, 0.6, 1, 1, 0.3);
+      // Wimpel am Stab
+      put(b, new THREE.CylinderGeometry(0.05, 0.05, 1.6, 5), 0x5a3a2e, 1.15, 2.6, 0);
+      put(b, new THREE.ConeGeometry(0.3, 0.9, 3), 0xffd23a, 1.45, 3.15, 0, 1, 1, 0.3, 0, 0, -Math.PI / 2);
     } else {
       // Kehrroboter mit Warnlicht
       b.box(0, 0.75, 0, 2.3, 1.0, 1.9, rgb(0x1fd6c8), 0, rgb(0x16a79c));
@@ -1524,6 +1546,10 @@ export class ThingVisuals {
         const len = Math.max(4, top - PENDEL_BOB);
         inner.position.set(lat, top, 0);
         inner.rotation.z = -Math.asin(Math.max(-1, Math.min(1, lat / len)));
+      } else if (this.theme === 'zirkus') {
+        // Der Wagen rumpelt über die Sägespäne und neigt sich am Umkehrpunkt leicht in die Kurve.
+        inner.position.y = 0.05 * Math.abs(Math.sin(time * 7 + i));
+        inner.rotation.z = -(lat / Math.max(1, h.amp)) * 0.05;
       } else {
         inner.position.y = 0.04 * Math.sin(time * 20);
       }

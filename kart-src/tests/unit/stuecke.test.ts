@@ -10,10 +10,12 @@ import { NEON_STUECK } from '../../src/audio/stuecke/neon';
 import { TALSPERRE_STUECK } from '../../src/audio/stuecke/talsperre';
 import { KRISTALL_STUECK } from '../../src/audio/stuecke/kristall';
 import { RAMPE_STUECK } from '../../src/audio/stuecke/rampe';
+import { FLIPPER_STUECK } from '../../src/audio/stuecke/flipper';
 import { KIPPBRETT_STUECK } from '../../src/audio/stuecke/kippbrett';
 import { ORGEL_STUECK } from '../../src/audio/stuecke/orgel';
 import { SEIFE_STUECK } from '../../src/audio/stuecke/seife';
 import { UHRTURM_STUECK } from '../../src/audio/stuecke/uhrturm';
+import { ZIRKUS_STUECK } from '../../src/audio/stuecke/zirkus';
 import { BAUM_STUECK } from '../../src/audio/stuecke/baum';
 import { DAECHER_STUECK } from '../../src/audio/stuecke/daecher';
 import { RUMMEL_STUECK } from '../../src/audio/stuecke/rummel';
@@ -44,10 +46,12 @@ const STUECKE: { schluessel: MusicId; def: SongDef }[] = [
   { schluessel: 'baum', def: BAUM_STUECK },
   { schluessel: 'daecher', def: DAECHER_STUECK },
   { schluessel: 'rampe', def: RAMPE_STUECK },
+  { schluessel: 'flipper', def: FLIPPER_STUECK },
   { schluessel: 'kippbrett', def: KIPPBRETT_STUECK },
   { schluessel: 'orgel', def: ORGEL_STUECK },
   { schluessel: 'seife', def: SEIFE_STUECK },
   { schluessel: 'uhrturm', def: UHRTURM_STUECK },
+  { schluessel: 'zirkus', def: ZIRKUS_STUECK },
 ];
 
 // Maßstab sind die vier ursprünglichen Rennstücke (in songs.ts) – weder die aus songs-neu.ts

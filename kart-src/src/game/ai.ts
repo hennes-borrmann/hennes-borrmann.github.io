@@ -65,15 +65,18 @@ import {
 } from './sim';
 import { CRAWLER_LEG_HALF, CRAWLER_LEG_HALF_WIDTH, CRAWLER_LEG_U, CRAWLER_LEG_W, CRAWLER_SLAB, planUntil, PULSE_AVALANCHE, PULSE_BUBBLE, PULSE_KICK, PULSE_ROD, FLOOD_FROM, floodPeak, gustStrength, gustWarning, planActive, portalOpen, pulseCycle, SIZE_WARN, sizeClass, raftAt, tideLevel, tidePhase, vehicleAt, vehicleSpeed, bandLineLat } from './mechanics';
 import { TAP_HELD, TRAMP_PUSH, TRAMP_PUSH_TO, TRAMP_TURN, trampCap, trampOut, trampOwn } from './mechanics';
+import { cannonAim, cannonLeft } from './mechanics';
 import { MOD_MOON, MOON_GRAVITY } from './mods';
 import { BLASE_INDEX, BLASE_RING_BIT, BLASE_RING_HALF, BLASE_STEER, blaseMeters } from './blasen';
+import { ballAt, flipperUntil, type Flipper } from './flipper';
 import { SURFACES } from './surface';
 import { ballPose, boardPull, branchLean, holeAcross, newBallPose } from './brett';
 import {
   EDGE_BAND,
   NO_GROUND,
   groundAt,
-  trampAt,
+  trampLanding,
+  netUnder,
   EDGE_TWIST,
   curvSeen,
   bandMeters,
@@ -98,9 +101,9 @@ import {
   rightZ,
   segDelta,
   walk,
+  routeSeg,
   raftLane,
   crawlerPose,
-  routeSeg,
 } from './track';
 
 export const BOT_NAMES = ['Kolben-Kalle', 'Vera Vergaser', 'Bremsen-Bert', 'Zünd-Zoe'];
@@ -183,6 +186,8 @@ export interface BotBrain {
   trampMask: number;
   /** Das nächste Federn: 0 = noch nicht entschieden, 1 = mit Timing, −1 = ohne, 2 = gedrückt. */
   trampTry: number;
+  /** Zirkuskanone (Profi, Autopilot): zu dieser Rennzeit (Tick) will ich im Ladetrichter sein – 0 = frei fahren. */
+  cannonAt: number;
 }
 
 /** Was die KI außer den Kart-Zuständen über das Rennen wissen muss. */
@@ -229,6 +234,12 @@ const SIZE_DARE = [0.05, 0.15, 0.55, 0.9, 0.95];
 export const TRAMP_DARE = [0.05, 0.15, 0.5, 0.8, 0.97];
 /** … so viele Ticks vor dem Aufprall drückt sie dann (mitten im Zeitfenster TAP_WINDOW). */
 const TRAMP_LEAD = 3;
+/**
+ * Flipperarm (Flipperhalle): So oft nimmt die KI die Abzweigung mit dem Schlagfeld, wenn sie es rechtzeitig erreicht – und so
+ * lange (Sekunden) würde sie dort höchstens auf den Schlag warten.
+ */
+const FLIPPER_DARE = [0.05, 0.15, 0.5, 0.85, 1];
+const FLIPPER_WAIT = [0.4, 0.6, 0.9, 1.3, 1.8];
 
 export function newBrain(slot: number, level = AI_MEDIUM): BotBrain {
   const l = cleanAiLevel(level);
@@ -265,6 +276,7 @@ export function newBrain(slot: number, level = AI_MEDIUM): BotBrain {
     trampSf: 1,
     trampMask: 0,
     trampTry: 0,
+    cannonAt: 0,
   };
 }
 
@@ -422,8 +434,10 @@ export const PRO_ROUTE: Record<string, number> = {
   rampe: 1,
   orgel: 0,
   uhrturm: 3,
+  flipper: 3,
   kippbrett: 1,
   seife: 2,
+  zirkus: 2,
 };
 
 // --- Ideallinie (Profi) ---------------------------------------------------------
@@ -571,6 +585,26 @@ function aimForPickups(s: KartState, lat: number, ctx: BotContext, look: number)
   return lat;
 }
 
+// --- Flipperhalle ---------------------------------------------------------------------------------------------------
+
+/** Lage einer Stahlkugel (wiederverwendet). */
+const BALLP = { x: 0, y: 0, z: 0, vx: 0, vz: 0 };
+
+/**
+ * Wie lange (Ticks) müsste ein Kart, das jetzt bei seg ist und mit dem Tempo v fährt, im Schlagfeld des Flipperarms f auf
+ * den Schlag warten? 0 = ein Schlag kommt, während es hindurchfährt.
+ */
+function flipperWait(t: Track, f: Flipper, seg: number, v: number, time: number): number {
+  // Meter bis zum Feld und durch das Feld hindurch (über die Gabelung auf die Abzweigung)
+  const k = t.branchOf[f.first];
+  const b = t.branches[k];
+  const d = t.branchOf[seg] === k ? f.first - seg : segDelta(t, seg, b.from) + f.first - b.first + 1;
+  const reach = ((Math.max(0, d + 3) * t.step) / v) * 60;
+  const leave = reach + ((Math.max(0, f.count - 7) * t.step) / v) * 60;
+  const u = flipperUntil(f, time + reach);
+  return u <= leave - reach ? 0 : u - (leave - reach);
+}
+
 // --- Ausweichen: gesperrte Streifen quer zur Fahrbahn ---------------------------
 // Verkehr, Geysire und Lavabomben sperren je einen Streifen [von, bis] (seitliche
 // Lage in Metern). Die KI sucht den freien Streifen, der ihrer Wunschlinie und
@@ -695,6 +729,10 @@ export interface TrampPlan {
 const trampPlans = new WeakMap<Track, Map<string, number>>();
 /** So weit vor dem ersten angesteuerten Trampolin beginnt die Vorschau (m): Ab da steht das Anlauftempo. */
 const TRAMP_RUNUP = 40;
+/** Zirkuskanone: so weit vor dem Ladetrichter (m) rechnen Profi und Autopilot ihre Ankunft aus – und warten höchstens so
+ * viele Ticks auf den Volltreffer (der Umweg übers Netz kostet den Profi knapp 20–30). */
+const CANNON_LOOK = 110;
+const CANNON_WAIT = 20;
 /** Geprüfte Anlauftempi (m/s): von V_MAX abwärts in diesen Schritten bis TRAMP_V_MIN. */
 const TRAMP_V_STEP = 0.5;
 const TRAMP_V_MIN = 12;
@@ -843,12 +881,12 @@ function previewFrom(t: Track, x: number, z: number, seg: number, route: number,
     x += vx * DT;
     z += vz * DT;
     projectOnTrack(t, x, z, seg);
-    // (Kurz hinter einer Gabelung liegen beide Wege ineinander: dort zählt der Abschnitt auf dem Weg der Kette – sonst
-    // verlöre die Vorschau einer Kette auf einer Abzweigung ihre Wegpunkte, Orgelwerk.)
-    seg = routeSeg(t, proj.seg, route);
-    // Wegpunkt nachführen (die Abschnitte kommen der Reihe nach).
-    for (let j = 0; j < 6 && i < TRAMP_PATH - 1 && PREVIEW_SEG[i] !== seg; j++) i++;
-    if (PREVIEW_SEG[i] !== seg) for (let j = 0; j < 6 && i > 0 && PREVIEW_SEG[i] !== seg; j++) i--;
+    seg = proj.seg;
+    // Wegpunkt nachführen (die Abschnitte kommen der Reihe nach; wo an einer Gabelung beide Wege ineinander liegen, zählt
+    // der Abschnitt auf dem gewollten Weg).
+    const ws = routeSeg(t, seg, route);
+    for (let j = 0; j < 6 && i < TRAMP_PATH - 1 && PREVIEW_SEG[i] !== ws; j++) i++;
+    if (PREVIEW_SEG[i] !== ws) for (let j = 0; j < 6 && i > 0 && PREVIEW_SEG[i] !== ws; j++) i--;
     if (i >= TRAMP_PATH - 2) return true;
     const lat = proj.lat;
     const y0 = y;
@@ -871,7 +909,7 @@ function previewFrom(t: Track, x: number, z: number, seg: number, route: number,
       return false;
     }
     if (!air || y <= g) {
-      const k = trampAt(t, seg, lat);
+      const k = trampLanding(t, seg, lat, g);
       if (k >= 0) {
         const p = t.trampolines[k];
         const own = trampOwn(h, p.power, ga / GRAVITY);
@@ -964,7 +1002,9 @@ function trampImpact(t: Track, s: KartState, ga: number, limit: number): number 
     z += s.vz * DT;
     projectOnTrack(t, x, z, seg);
     seg = proj.seg;
-    const g = groundAt(t, seg, proj.along, proj.lat);
+    let g = groundAt(t, seg, proj.along, proj.lat);
+    // (Unter die Fahrbahn gefallen: Dort fängt nur noch ein Fangnetz – sim.ts.)
+    if (air && y < g - 0.9 && netUnder(t, seg, proj.lat, y) !== NO_GROUND) g = netUnder(t, seg, proj.lat, y);
     // (Am Boden über eine Kante hinaus: von dort an fällt es.)
     if (!air && (g === NO_GROUND || g < y - 0.3)) air = true;
     if (air) {
@@ -972,7 +1012,7 @@ function trampImpact(t: Track, s: KartState, ga: number, limit: number): number 
       y += vy * DT;
       if (g === NO_GROUND || y > g) continue;
     } else y = g;
-    const k = trampAt(t, seg, proj.lat);
+    const k = trampLanding(t, seg, proj.lat, g);
     if (air || k >= 0) {
       IMPACT.k = k;
       IMPACT.seg = seg;
@@ -1104,6 +1144,13 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
           if (t.branchOf[g.first] === k) take = false;
           else if (t.branchOf[g.first] < 0 && segDelta(t, t.branches[k].from, g.first) >= 0 && segDelta(t, g.first, t.branches[k].to) > 0) take = true;
         }
+        // Flipperarm auf der Abzweigung (Flipperhalle): Sie lohnt nur, wenn man beim Schlag im Feld steht. Wer aufpasst,
+        // rechnet aus, wie lange er dort warten müsste – und nimmt sie, wenn es nicht zu lange ist.
+        for (const f of t.flippers) {
+          if (t.branchOf[f.first] !== k) continue;
+          const wait = flipperWait(t, f, s.seg, Math.max(v, 14), ctx.time);
+          take = wait <= FLIPPER_WAIT[b.level] * 60 && random(b) < FLIPPER_DARE[b.level];
+        }
         b.route = take ? b.route | (1 << k) : b.route & ~(1 << k);
       }
     }
@@ -1145,6 +1192,26 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
   const gapAhead = (edges & EDGE_GAP) !== 0;
   b.runUp = gapAhead && !air;
   const openAhead = (edgesAhead(24) & (EDGE_OPEN_L | EDGE_OPEN_R)) !== 0;
+
+  // --- Zirkuskanone: Profi und Autopilot passen den Volltreffer ab ---
+  // Das Rohr schwenkt im Takt (mechanics.ts: cannonAim). Zeigte es bei meiner Ankunft ins Netz und schwenkt es kurz danach
+  // auf eine Landestelle auf der Fahrbahn, komme ich so viel später an. Die Kanone schießt jeden gleich schnell – das
+  // Warten kostet also genau die Wartezeit, der Umweg übers Netz mehr. Einmal entschieden, wird die Ankunft gehalten.
+  let cannonV = 0;
+  const cn = t.cannon;
+  if (cn && (pro || b.auto) && t.branchOf[s.seg] < 0) {
+    const d = (segDelta(t, s.seg, cn.seg) - cn.load) * t.step;
+    if (d > 4 && d < CANNON_LOOK && !air) {
+      if (b.cannonAt <= ctx.time) {
+        b.cannonAt = 0;
+        const eta = ctx.time + (d / Math.max(v, 12)) * 60;
+        const k = cannonAim(cn, eta);
+        const w = cannonLeft(cn, eta);
+        if (t.trampA[cn.aims[k].seg] >= 0 && t.trampA[cn.aims[(k + 1) % cn.aims.length].seg] < 0 && w <= CANNON_WAIT) b.cannonAt = eta + w + 6;
+      }
+      if (b.cannonAt > ctx.time) cannonV = Math.max(10, (d * 60) / (b.cannonAt - ctx.time));
+    } else if (d <= 0 || d >= CANNON_LOOK) b.cannonAt = 0;
+  }
 
   // --- Trampoline: eine Kette planen (Anlauftempo), die Tücher ansteuern, das Timing ---
   /** Spur und Abschnitt, auf den gelenkt wird (NaN / −1 = wie sonst), Anlauftempo (0 = frei), jetzt auf Drift drücken. */
@@ -1254,6 +1321,38 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
           b.trampTry = 2;
         }
       }
+    }
+  }
+
+  // --- Flipperarm (Flipperhalle): Liegt das Schlagfeld auf meinem Weg, so ankommen, dass ich beim Schlag darin stehe –
+  // notfalls darin anhalten und warten. Vor der Kante dahinter (dem Kickerloch) nie ohne Schlag weiterfahren. ---
+  /** Wunschtempo vor dem Schlagfeld (m/s; −1 = frei) und ob jetzt gebremst werden muss, um vor der Kante zu stehen. */
+  let flipV = -1;
+  let flipStop = false;
+  /** Steht im Feld und wartet auf den Schlag (dann ist Stillstand kein Festfahren). */
+  let flipWait = false;
+  if (t.flippers.length > 0 && !air) {
+    for (const f of t.flippers) {
+      let i0 = -1;
+      for (let i = 0; i < PATH.length; i++) {
+        if (PATH[i] >= f.first && PATH[i] < f.first + f.count) {
+          i0 = i;
+          break;
+        }
+      }
+      if (i0 < 0) continue;
+      // Meter bis 3 m ins Feld hinein und bis 4 m vor sein Ende (dahinter kommt die Kante)
+      const enter = Math.max(0, (i0 + 3) * t.step);
+      const end = (i0 + (f.first + f.count - 1 - PATH[i0]) - 4) * t.step;
+      // Welcher Schlag ist zu schaffen? Erreichbar ist das Feld mit gut 24 m/s im Schnitt.
+      let u = flipperUntil(f, ctx.time);
+      while ((u / 60) * 24 < enter) u += f.period;
+      const mid = (enter + Math.max(enter, end)) / 2;
+      flipV = u > 0 ? Math.max(0, mid / (u / 60)) : 99;
+      // Bremsweg bis zum Stand (gut 30 m/s² auf dem Lack) – reicht der Platz bis zum Ende des Felds nicht mehr, wird
+      // gebremst, auch wenn der Schlag gleich kommt (er kommt dann, während man steht).
+      if (end - (v * v) / 52 < 1.5 && u > 4) flipStop = true;
+      if (i0 === 0 && u > 4 && v < 1.5) flipWait = true;
     }
   }
 
@@ -1400,13 +1499,15 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
 
   // --- Verkehr, Geysire, Lavabomben: gesperrte Streifen voraus ---
   let jam = false;
-  /** Wartet vor einem geschlossenen Tor (dann ist Stillstand kein Festfahren). */
-  let gateWait = false;
+  /** Wartet vor einem geschlossenen Tor (dann ist Stillstand kein Festfahren) – oder im Schlagfeld auf den Flipperarm. */
+  let gateWait = flipWait;
   /** Bis zu diesem Tempo wird im Stau gebremst. Vor einer Lawine sinkt es bis zum Stillstand – auf Eis rollte das Kart sonst hinein. */
   let haltSpeed = 13;
   /** Ein Fahrzeug ist gleich neben mir: jetzt nicht driften. */
   let close = false;
-  if ((t.vehicles.length > 0 || t.crawler !== null || t.pulses.length > 0 || t.belts.length > 0 || t.tide || t.holes.length > 0 || t.gates.length > 0 || t.rivers.length > 0 || t.portals.length > 0 || t.sizers.length > 0 || t.balls.length > 0 || t.boardHoleIdx.length > 0) && !air) {
+  /** Die Stahlkugel (Flipperhalle) kreuzt gleich meinen Weg: Ist alles dicht, wird gewartet. */
+  let ballNear = false;
+  if ((t.vehicles.length > 0 || t.crawler !== null || t.pulses.length > 0 || t.belts.length > 0 || t.tide || t.holes.length > 0 || t.gates.length > 0 || t.rivers.length > 0 || t.portals.length > 0 || t.sizers.length > 0 || t.pops.length > 0 || t.pinballs.length > 0 || t.flippers.length > 0 || t.balls.length > 0 || t.boardHoleIdx.length > 0) && !air) {
     blocks = 0;
     projectOnTrack(t, s.x, s.z, s.seg);
     const here = proj.lat;
@@ -1499,6 +1600,48 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
           if (eta < 70) close = true;
           block(ll - spread, ll + spread, eta < 110 ? 1 : 0.6);
         }
+      }
+    }
+    // Flipperhalle: Pilzbumper sind feste Hindernisse – vorbei, nicht dagegen (sie stoßen hart ab).
+    for (const p of t.pops) {
+      for (let k = 0; k < PATH.length && k * t.step <= range + 8; k++) {
+        if (PATH[k] !== p.seg) continue;
+        const reach = p.radius + KART_HALF + 0.9;
+        block(p.lat - reach, p.lat + reach, k * t.step < 34 ? 1 : 0.6);
+        break;
+      }
+    }
+    // Flipperhalle: die Stahlkugel – wo rollt sie, wenn ich an der Stelle ankomme? Dort vorbei (oder warten).
+    for (const ball of t.pinballs) {
+      for (let k = 2; k < PATH.length && k * t.step <= range + 10; k += 2) {
+        const g = PATH[k];
+        const eta = ((k * t.step) / Math.max(v, 8)) * 60;
+        for (let dt = -14; dt <= 14; dt += 14) {
+          if (!ballAt(ball, ctx.time + eta + dt, BALLP)) continue;
+          if (Math.abs(BALLP.y - ball.radius - t.py[g]) > 2.5) continue;
+          const dx = BALLP.x - t.px[g];
+          const dz = BALLP.z - t.pz[g];
+          if (Math.abs(dx * t.tx[g] + dz * t.tz[g]) > ball.radius + KART_HALF + 2) continue;
+          const ll = dx * rightX(t, g) + dz * rightZ(t, g);
+          const spread = ball.radius + KART_HALF + 1.4;
+          block(ll - spread, ll + spread, eta < 80 ? 1 : 0.6);
+          ballNear = true;
+        }
+      }
+    }
+    // Flipperhalle: Wer nicht die Rampe hinauf will, bleibt aus dem Schlagfeld (an der Gabelung liegt es neben der
+    // Hauptstrecke – dort zählt, wessen Mitte näher ist).
+    for (const f of t.flippers) {
+      const kf = t.branchOf[f.first];
+      if (kf < 0 || (b.route >> kf) & 1) continue;
+      for (let k = 0; k < PATH.length && k * t.step <= range + 8; k++) {
+        const g = PATH[k];
+        const tw = t.twin[g];
+        if (tw < f.first || tw >= f.first + f.count) continue;
+        const off = (t.px[tw] - t.px[g]) * rightX(t, g) + (t.pz[tw] - t.pz[g]) * rightZ(t, g);
+        if (off < 0) block(-99, off / 2 + KART_HALF + 1.2, 1);
+        else block(off / 2 - KART_HALF - 1.2, 99, 1);
+        break;
       }
     }
     let bubbleAt = 60;
@@ -1770,7 +1913,7 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
       const free = freeLat(lat, here, room);
       // Alles dicht? Im Verkehr heißt das bremsen; steht nur überall Wasser, dann dort durch, wo es am flachsten ist.
       if (!Number.isNaN(free)) lat = free;
-      else if (traffic) jam = true;
+      else if (traffic || ballNear) jam = true;
       else if (shallow !== 0) lat = shallow * room;
     }
     // Fluss: Ausweichen hält sonst möglichst die Spur – die schnelle Bahn aber ist ein Ziel, kein Hindernis.
@@ -1859,10 +2002,19 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
     if (v < want - 0.1) buttons |= BTN_GAS;
     else if (v > want + 1.2) buttons |= BTN_BRAKE;
   }
+  // Vor der Zirkuskanone: auf den Volltreffer warten (siehe oben).
+  if (cannonV > 0 && v > cannonV + 0.3) buttons = (buttons & ~BTN_GAS) | (v > cannonV + 3 ? BTN_BRAKE : 0);
   // Kein Durchkommen im Verkehr: bremsen, bis sich eine Lücke auftut.
   if (jam && !gapAhead) buttons = (buttons & ~BTN_GAS) | (v > haltSpeed ? BTN_BRAKE : 0);
   // Autopilot hinter einem Kart, an dem kein Platz zum Vorbeifahren ist: dessen Tempo halten.
   if (v > follow + 0.5 && !gapAhead) buttons = (buttons & ~BTN_GAS) | (v > follow + 3 ? BTN_BRAKE : 0);
+  // Flipperarm voraus (Flipperhalle): mit dem Wunschtempo ins Schlagfeld, vor der Kante dahinter anhalten. Das geht vor
+  // dem Anlauf vor der Lücke – über die trägt nur der Schlag.
+  if (flipV >= 0) {
+    if (flipStop) buttons = (buttons & ~BTN_GAS) | (v > 0.4 ? BTN_BRAKE : 0);
+    else if (v > flipV + 1.5) buttons = (buttons & ~BTN_GAS) | BTN_BRAKE;
+    else if (v > flipV - 0.3) buttons &= ~BTN_GAS;
+  }
 
   // --- Lenken und Driften ---
   const here0 = SURFACES[t.surf[s.seg]] ?? SURFACES[0];

@@ -111,6 +111,11 @@ import {
   metroFront,
   SPRING_HOP,
   SPRING_MEMORY,
+  SHOT_MEMORY,
+  NET_PULL,
+  NET_PULL_MAX,
+  cannonAim,
+  cannonLift,
   SPRING_PERFECT,
   SPRING_WALL,
   TAP_HELD,
@@ -193,11 +198,13 @@ import {
   walk,
   type Track,
   crawlerPose,
-  trampAt,
+  trampLanding,
+  netUnder,
   trampWallAt,
   pipeAt,
   turntableUnder,
 } from './track';
+import { FLIPPER_REACH, POP_BACK, POP_GRAZE, POP_GRAZE_SPEED, POP_HEIGHT, POP_KICK, ballAt, flipperShot, flipperStrikes } from './flipper';
 import { SURFACES } from './surface';
 import { BALL_HIT_SPEED, ballPose, boardLift, boardPull, newBallPose } from './brett';
 
@@ -453,6 +460,11 @@ export interface KartState {
   blase: number;
   /** Seifenblase: welche Blasenbahn (BLASE_INDEX), darüber je ein Bit pro durchflogenem Pustering (BLASE_RING_BIT). */
   blaseK: number;
+  /**
+   * Zirkuskanone: Ticks seit dem Schuss (1 = in diesem Schritt; zählt bis SHOT_MEMORY, dann 0 = keiner in letzter Zeit) – so
+   * erkennen Bild und Ton den Knall am Zustand, auch wenn sie einen Schritt verpasst haben.
+   */
+  shot: number;
 }
 
 // --- Ereignisse eines Schritts (Rückgabewert von stepKart) -------------------
@@ -832,6 +844,7 @@ export function newState(): KartState {
     tap: 0,
     blase: 0,
     blaseK: 0,
+    shot: 0,
   };
 }
 
@@ -885,6 +898,7 @@ export function copyState(dst: KartState, src: KartState): KartState {
   dst.tap = src.tap;
   dst.blase = src.blase;
   dst.blaseK = src.blaseK;
+  dst.shot = src.shot;
   return dst;
 }
 
@@ -1047,6 +1061,12 @@ const VENT_LAUNCH = 10.5;
 const BLAST_LAUNCH = 7.5;
 /** So hoch wirft der Abgasstrahl (Startrampe) ein Kart (m/s). */
 const FLAME_LAUNCH = 6.5;
+/** Flipperhalle: Flugbahn eines geschlagenen Karts, Lage der Stahlkugel (wiederverwendet). */
+const SHOT = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+const ROLL = { x: 0, y: 0, z: 0, vx: 0, vz: 0 };
+/** Die Stahlkugel schiebt ein Kart so viel schneller weg, als sie selbst auf es zurollt (m/s), und wirft es so hoch. */
+const BALL_SHOVE = 5;
+const BALL_LAUNCH = 5.5;
 /** Internes Bit aus stepTraffic: das Kart wurde verschoben. */
 const TRAFFIC_MOVED = 1 << 30;
 
@@ -1691,6 +1711,8 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     s.spring = 0;
     s.springKind = 0;
   }
+  // Zirkuskanone: Zeit seit dem Schuss.
+  if (s.shot > 0 && ++s.shot > SHOT_MEMORY) s.shot = 0;
   stepTap(s, (cmd.buttons & BTN_DRIFT) !== 0);
 
   // --- Zeitgeber ---
@@ -2425,8 +2447,47 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
   } else s.draft = 0;
 
+  // --- Pilzbumper (Flipperhalle, game/flipper.ts): stoßen kräftig ab – wer nur streift, bekommt dazu Schub ---
+  if (t.pops.length > 0 && env.canDrive && !sunk) {
+    for (const p of t.pops) {
+      const dx = s.x - p.x;
+      const dz = s.z - p.z;
+      const reach = p.radius + KART_RADIUS;
+      if (dx * dx + dz * dz >= reach * reach || s.y > p.y + POP_HEIGHT || s.y < p.y - 2) continue;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      const nx = d > 1e-6 ? dx / d : -t.tz[p.seg];
+      const nz = d > 1e-6 ? dz / d : t.tx[p.seg];
+      s.x = p.x + nx * reach;
+      s.z = p.z + nz * reach;
+      const speed = Math.hypot(s.vx, s.vz);
+      const vn = s.vx * nx + s.vz * nz;
+      const out = Math.max(POP_KICK, -vn * POP_BACK);
+      if (vn < out) {
+        s.vx += nx * (out - vn);
+        s.vz += nz * (out - vn);
+      }
+      if (-vn < POP_GRAZE * speed && speed > POP_GRAZE_SPEED) {
+        // Gestreift: Schub wie von einem Boost-Feld.
+        if (s.boost < PAD_TICKS - 8) {
+          s.boost = PAD_TICKS;
+          ev |= EV_PAD;
+        }
+      } else {
+        // Hart getroffen: Der Drift reißt ab.
+        s.driftDir = 0;
+        s.driftCharge = 0;
+        ev |= EV_LAND;
+      }
+      projectOnTrack(t, s.x, s.z, s.seg);
+      s.seg = proj.seg;
+      lat = proj.lat;
+      along = proj.along;
+    }
+  }
+
   // --- Boden: Stufen, Schwerkraft, Abheben und Landen ---
-  let g = sunk ? NO_GROUND : groundNow(t, s.seg, along, lat, env.time);
+  // (Wer unter die Fahrbahn gefallen ist, fällt weiter – nur ein Fangnetz darunter fängt ihn.)
+  let g = sunk ? (t.trampolines.length > 0 ? netUnder(t, s.seg, lat, y0) : NO_GROUND) : groundNow(t, s.seg, along, lat, env.time);
   if (t.roofed && !sunk) {
     const r = roofUnder(t, s.x, y0, s.z, s.seg, env.time);
     if (r !== NO_GROUND && (r > g || g === NO_GROUND)) g = r;
@@ -2510,9 +2571,10 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
     // Trampolin: Das Tuch federt – auch den Flummi (mechanics.ts „Trampoline“). Sonst ist das hier Boden: Die Kette
     // ist vorbei, und wer in der Luft zu früh gedrückt hat, hat wieder einen Versuch.
-    const tk = t.trampolines.length > 0 ? trampAt(t, s.seg, lat) : -1;
+    const tk = t.trampolines.length > 0 ? trampLanding(t, s.seg, lat, g) : -1;
     if (tk >= 0) {
       trampBounce(s, t.trampolines[tk], -fall, grav, drive, env.speedFactor);
+      if (t.trampolines[tk].net !== null) netSwing(t, s, lat - t.trampolines[tk].lat);
       liftOff(s, g, GRAVITY * grav);
       ev &= ~EV_LAND;
     } else {
@@ -2681,6 +2743,32 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
   }
 
+  // --- Zirkuskanone: wer am Boden in den Ladetrichter fährt, fliegt sofort aus der Mündung ---
+  // (Auf das Ziel, auf das das Rohr in diesem Tick zeigt – mechanics.ts „Zirkuskanone“.)
+  if (t.cannon && env.canDrive && vf > 2 && (!air || (g > NO_GROUND / 2 && s.y - g < 0.6))) {
+    const c = t.cannon;
+    const d = segDelta(t, s.seg, c.seg);
+    if (d > 0 && d <= c.load && t.branchOf[s.seg] < 0 && Math.abs(lat) <= t.wh[s.seg] + 0.5) {
+      const a = c.aims[cannonAim(c, env.time)];
+      s.x = c.x;
+      s.y = c.y;
+      s.z = c.z;
+      s.seg = c.seg;
+      s.vx = a.vx;
+      s.vz = a.vz;
+      s.vy = cannonLift(a, GRAVITY * grav);
+      // (Die Nase zeigt längs der Strecke: Wer seitlich ins Netz geschossen wird, federt von dort geradeaus weiter.)
+      s.heading = trackHeading(t, c.seg);
+      s.driftDir = 0;
+      s.driftCharge = 0;
+      s.robot = 0;
+      s.springChain = 0;
+      s.shot = 1;
+      flags |= FLAG_AIR;
+      ev |= EV_TAKEOFF;
+    }
+  }
+
   // --- Sprungplatten ---
   // Auch wer knapp über der Platte schwebt (nach einem Hüpfer, bei geringer Schwerkraft dauert das), wird erfasst –
   // sonst flöge er ohne Schwung in die Lücke dahinter.
@@ -2711,6 +2799,57 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
       s.driftCharge = 0;
       s.springChain = 0;
       flags |= FLAG_AIR;
+    }
+  }
+
+  // --- Flipperarm (Flipperhalle, game/flipper.ts): Wer im Schlagfeld steht, wenn der Arm im Takt schlägt, fliegt die Rampe
+  // hinauf – auf fester Bahn genau zum Landepunkt (bei jeder Schwerkraft gleich weit). Die Nase dreht in die Flugrichtung. ---
+  if (t.flippers.length > 0 && drive && g > NO_GROUND / 2 && s.y - g < FLIPPER_REACH && s.vy < 3) {
+    for (const f of t.flippers) {
+      if (s.seg < f.first || s.seg >= f.first + f.count || !flipperStrikes(f, env.time)) continue;
+      flipperShot(t, f, s.x, s.y, s.z, lat, GRAVITY * grav, SHOT);
+      s.vx = SHOT.vx;
+      s.vy = SHOT.vy;
+      s.vz = SHOT.vz;
+      s.heading = Math.atan2(SHOT.vx, SHOT.vz);
+      s.y += AIR_EPS + 0.05;
+      s.driftDir = 0;
+      s.driftCharge = 0;
+      s.springChain = 0;
+      flags |= FLAG_AIR;
+      ev |= EV_LAUNCH | EV_TAKEOFF;
+      break;
+    }
+  }
+
+  // --- Stahlkugel (Flipperhalle, game/flipper.ts): rollt nach Fahrplan über das Spielfeld; wer ihr in den Weg gerät, wird
+  // mitgerissen und schleudert ---
+  if (t.pinballs.length > 0 && env.canDrive) {
+    for (const b of t.pinballs) {
+      if (!ballAt(b, env.time, ROLL)) continue;
+      const dx = s.x - ROLL.x;
+      const dz = s.z - ROLL.z;
+      const reach = b.radius + KART_RADIUS * 0.8;
+      if (dx * dx + dz * dz >= reach * reach || s.y > ROLL.y + b.radius - 0.3 || s.y + 1.2 < ROLL.y - b.radius) continue;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      const nx = d > 1e-6 ? dx / d : 1;
+      const nz = d > 1e-6 ? dz / d : 0;
+      s.x = ROLL.x + nx * reach;
+      s.z = ROLL.z + nz * reach;
+      const push = Math.max(0, ROLL.vx * nx + ROLL.vz * nz) + BALL_SHOVE;
+      const vn = s.vx * nx + s.vz * nz;
+      if (vn < push) {
+        s.vx += nx * (push - vn);
+        s.vz += nz * (push - vn);
+      }
+      const r = hitKart(s);
+      if (r === HIT_BLOCKED) ev |= EV_BLOCK;
+      else if (r === HIT_SPIN) {
+        ev |= EV_HIT;
+        s.vy = Math.max(s.vy, BALL_LAUNCH);
+        s.y += AIR_EPS + 0.05;
+        flags |= FLAG_AIR;
+      }
     }
   }
 
@@ -2873,6 +3012,11 @@ function springDone(s: KartState, push: number, perfect: boolean, wall: boolean,
     const dz = h > 1 ? s.vz / h : Math.cos(s.heading);
     s.vx += dx * (want - h);
     s.vz += dz * (want - h);
+  } else if (want < h - 1e-6 && h > 1e-6) {
+    // Ein weiches Tuch (push < 0, Fangnetz): Es fängt einen Teil des Schwungs ab.
+    const f = Math.max(0, want) / h;
+    s.vx *= f;
+    s.vz *= f;
   }
   if (perfect) s.boost = Math.max(s.boost, TRAMP_BOOST);
   s.spring = 1;
@@ -2899,6 +3043,16 @@ function trampBounce(s: KartState, p: Trampoline, fall: number, grav: number, dr
   const own = trampOwn(h, p.power, grav);
   s.vy = trampOut(Math.max(0, fall), own, perfect, trampCap(p.rise, GRAVITY * grav));
   springDone(s, p.push, perfect, false, speedFactor);
+}
+
+/** Fangnetz: Beim Federn wirft es quer zu seiner Mitte zurück (off = Abstand von der Mitte, mechanics.ts NET_PULL). */
+function netSwing(t: Track, s: KartState, off: number): void {
+  const rx = rightX(t, s.seg);
+  const rz = rightZ(t, s.seg);
+  const across = s.vx * rx + s.vz * rz;
+  const want = Math.max(-NET_PULL_MAX, Math.min(NET_PULL_MAX, -off * NET_PULL));
+  s.vx += rx * (want - across);
+  s.vz += rz * (want - across);
 }
 
 /**
