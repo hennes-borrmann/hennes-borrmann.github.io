@@ -97,18 +97,20 @@ export interface Theme {
 export const THEMES: Record<ThemeId, Theme> = {
   // Orgelwerk: im Inneren einer haushohen Orgel an einem Konzertabend – warmes Kerzen- und Lampenlicht von oben, dunkles,
   // poliertes Nussholz, Zinn und Messing der Pfeifen, rotes Leder der Blasebälge, Elfenbein und Ebenholz der Tasten. Der
-  // „Himmel“ ist das Gewölbe des Konzertsaals: oben fast schwarz, zum Horizont ein warmes Braunrot; kein Wetter.
+  // „Himmel“ ist das Gewölbe des Konzertsaals: oben fast schwarz, zum Horizont ein warmes Braunrot; kein Wetter. Das
+  // Licht ist warm, aber nicht orange (sonst wird alles braun: Holz, Gold und Zinn sollen sich voneinander abheben), der
+  // Dunst dünn – die Prospekte an den fernen Wänden bleiben zu sehen; das warme Licht bringen Fenster und Kerzen.
   orgel: {
     sky: [0x0c0708, 0x2a1414, 0x5a2e22],
-    fog: 0x3a2018,
-    fogNear: 90,
-    fogFar: 520,
+    fog: 0x2e1c18,
+    fogNear: 140,
+    fogFar: 760,
     sunDir: [0.35, 0.85, 0.25],
-    sunColor: 0xffd9a0,
-    sunIntensity: 1.55,
-    hemiSky: 0xffc890,
-    hemiGround: 0x5a2a1c,
-    hemiIntensity: 1.35,
+    sunColor: 0xffe2b8,
+    sunIntensity: 1.6,
+    hemiSky: 0xffd8b0,
+    hemiGround: 0x3a2c2c,
+    hemiIntensity: 1.3,
     disc: 0xffe6b0,
     discSize: 0,
     clouds: 0x2a1614,
