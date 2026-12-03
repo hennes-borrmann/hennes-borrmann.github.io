@@ -30,6 +30,7 @@ import { buildAltstadt } from './mechanics/altstadt';
 import { buildRampe } from './mechanics/rampe';
 import { buildKippbrett } from './mechanics/kippbrett';
 import { buildRails } from './mechanics/rails';
+import { buildSeife } from './mechanics/seife';
 import { buildSizers } from './mechanics/sizers';
 import { buildSnow } from './mechanics/snow';
 import { buildStorm } from './mechanics/storm';
@@ -37,6 +38,7 @@ import { buildTide } from './mechanics/tide';
 import { buildTraffic } from './mechanics/traffic';
 import { buildTrampolines } from './mechanics/trampolines';
 import { buildTrain } from './mechanics/train';
+import { buildUhrturm } from './mechanics/uhrturm';
 import { buildVolcano } from './mechanics/volcano';
 
 export interface MechanicView {
@@ -83,13 +85,19 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.def.theme === 'daecher') out.push(buildAltstadt(track, detail, world));
   // Startrampe: Startsockel, Rakete, Flammengraben, Kriechweg mit Raupentransporter, Serviceturm, Magnetring, Countdown-Tafeln
   if (track.def.theme === 'rampe') out.push(buildRampe(track, detail, world));
+  // Uhrturm: Zahnräder (Drehscheiben), Zifferblatt mit Zeigerbrücke und ihrem Tor, Glocke, Pendelbalken, Gewichte
+  if (track.def.theme === 'uhrturm') out.push(buildUhrturm(track, detail, world));
   // Kippbrett: das Brett samt Löchern, Gängen, Rutsche und Kugeln, Gestell und Antrieb, Neigungszeiger, der Holztrichter
   if (track.def.theme === 'kippbrett') out.push(buildKippbrett(track, detail, world));
+  // Seifenwerk: Düsenfelder, Blasen um die Karts, Pusteringe, Schaumberge, Laugenbecken, Trockenregale, Siedekessel, Strudel,
+  // die Strömung in der Wanne (dazu die Optik der Schwamm-Trampoline)
+  if (track.def.theme === 'seife') out.push(buildSeife(track, detail, world));
   const presses = track.pulses.some((p) => p.kind === PULSE_PRESS);
   if (track.pulses.some((p) => p.kind === PULSE_VENT || p.kind === PULSE_BOMB) || track.floods.length > 0) out.push(buildLava(track, detail));
   // (Im Dschungel ist ein „Band“ die Querströmung der Furt: die zeichnet mechanics/river.ts.)
-  // (Auf der Talsperre ist es das Wasser über der Wehrkrone: das zeichnet mechanics/dam.ts.)
-  if ((track.belts.some((b) => !b.swim) && track.def.theme !== 'dschungel' && track.def.theme !== 'talsperre') || presses) out.push(buildMachines(track, detail));
+  // (Auf der Talsperre ist es das Wasser über der Wehrkrone: das zeichnet mechanics/dam.ts, im Seifenwerk die Strömung in der
+  // Wanne: mechanics/seife.ts.)
+  if ((track.belts.some((b) => !b.swim) && track.def.theme !== 'dschungel' && track.def.theme !== 'talsperre' && track.def.theme !== 'seife') || presses) out.push(buildMachines(track, detail));
   if (track.tide) out.push(buildTide(track, detail, world));
   if (track.thermals.length > 0 || track.rings.length > 0 || hasGlide(track)) out.push(buildFlight(track, detail));
   if (track.belts.some((b) => b.swim) || track.pulses.some((p) => p.kind === PULSE_BUBBLE)) out.push(buildDive(track, detail));
@@ -97,8 +105,8 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.def.theme !== 'baum' && track.pulses.some((p) => p.kind === PULSE_AVALANCHE || p.kind === PULSE_ICICLE)) out.push(buildSnow(track, detail));
   if (track.launchers.length > 0 || track.pulses.some((p) => p.kind === PULSE_METEOR)) out.push(buildMoon(track, detail));
   // (Die Hängebrücken des Baumkronenpfads zeichnet mechanics/canopy.ts.)
-  // (Den Abgasstoß der Startrampe zeichnet mechanics/rampe.ts.)
-  if ((track.winds.length > 0 && track.def.theme !== 'rampe') || (track.pontoons.length > 0 && track.def.theme !== 'baum')) out.push(buildHarbor(track, detail));
+  // (Den Abgasstoß der Startrampe zeichnet mechanics/rampe.ts, Glockenschlag und Zeigerbrücke des Uhrturms mechanics/uhrturm.ts.)
+  if (track.def.theme !== 'uhrturm' && ((track.winds.length > 0 && track.def.theme !== 'rampe') || (track.pontoons.length > 0 && track.def.theme !== 'baum'))) out.push(buildHarbor(track, detail));
   if (track.dark) out.push(buildStorm(track, detail, world));
   if (track.rivers.length > 0) out.push(buildRiver(track, detail));
   if (track.portals.length > 0) out.push(buildMirrors(track, detail));
@@ -114,8 +122,8 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.era) out.push(buildRift(track, detail));
   // (Im Magnetwerk zeichnet die Trommel ihre Magnetplatten selbst.)
   // (Das Tor der U-Bahn zeigt mechanics/metro.ts.)
-  // (Das Tor der Schleuse auf der Talsperre zeigt mechanics/dam.ts, die Weiche der Kristallmine mechanics/mine.ts,
-  // den Registerzug des Orgelwerks mechanics/orgel.ts.)
-  else if (track.drums.length === 0 && !track.metro && track.def.theme !== 'talsperre' && track.def.theme !== 'kristall' && track.def.theme !== 'rampe' && track.def.theme !== 'orgel' && (track.holes.length > 0 || track.gates.some((g) => g.only === 0))) out.push(buildVolcano(track, detail));
+  // (Das Tor der Schleuse auf der Talsperre zeigt mechanics/dam.ts, die Weiche der Kristallmine mechanics/mine.ts, das Tor
+  // der Zeigerbrücke mechanics/uhrturm.ts, den Registerzug des Orgelwerks mechanics/orgel.ts.)
+  else if (track.drums.length === 0 && !track.metro && track.def.theme !== 'talsperre' && track.def.theme !== 'kristall' && track.def.theme !== 'rampe' && track.def.theme !== 'uhrturm' && track.def.theme !== 'orgel' && (track.holes.length > 0 || track.gates.some((g) => g.only === 0))) out.push(buildVolcano(track, detail));
   return out;
 }

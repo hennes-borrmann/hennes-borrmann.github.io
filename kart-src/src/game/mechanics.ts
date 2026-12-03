@@ -287,6 +287,13 @@ export const PULSE_BLAST = 10;
  * Countdown (warn: Anzeigetafeln, Piepen); Takt und Versatz aller Abgasstrahlen einer Strecke sind gleich.
  */
 export const PULSE_FLAME = 11;
+/**
+ * Schaumberg (Seifenwerk): Im Takt quillt aus einem Bodengitter ein Berg aus weichem Schaum und fällt wieder zusammen.
+ * Kein Treffer – wer hineinfährt, steckt im Schaum (FOAM_DRAG je Tick) und sieht kurz nichts. Vorher brodelt es (warn).
+ */
+export const PULSE_FOAM = 12;
+/** Schaumberg: so viel Tempo bleibt je Tick im Schaum (nach einer Viertelsekunde gut die Hälfte). */
+export const FOAM_DRAG = 0.955;
 
 // --- Raupentransporter (Startrampe) --------------------------------------------------
 // Ein Raupentransporter kriecht auf seinem Kriechweg hin und her: Der Kriechweg liegt in einem Graben, so tief, wie die
@@ -733,6 +740,11 @@ export interface Pontoon {
   /** Seitliches Pendeln: Ausschlag in Metern (nach rechts positiv) und Periode in Ticks (0 = pendelt nicht). */
   sway: number;
   swayPeriod: number;
+  /**
+   * Zeigerbrücke (Uhrturm): Das Stück liegt auf dem Minutenzeiger dieser Uhr. Hub = Steigung (handSlope), das Gewicht
+   * je Abschnitt (Track.floatWA) ist der Abstand zur Zeigerachse in Metern (zum vorderen Ende hin positiv). Sonst null.
+   */
+  hand: Clock | null;
 }
 
 /** Länge des Übergangs an jedem Ende eines Pontons (Meter): je zur Hälfte auf ihm und davor. */
@@ -740,6 +752,7 @@ export const PONTOON_LINK = 6;
 
 /** So weit liegt der Ponton zur Rennzeit time über (oder unter) seiner Ruhelage. */
 export function pontoonLift(p: Pontoon, time: number): number {
+  if (p.hand) return handSlope(p.hand, time);
   return p.amp * Math.sin(((time + p.phase) / p.period) * 2 * Math.PI);
 }
 
@@ -1284,4 +1297,154 @@ export function pipeBreath(p: Pipe, time: number): number {
 export function pipeUntil(p: Pipe, time: number): number {
   const c = pipeCycle(p, time);
   return c < p.on ? 0 : p.period - c;
+}
+
+// --- Uhrturm: Uhr, Zeigerbrücke, Drehscheiben --------------------------------------------
+// Auf dem Uhrturm läuft eine Turmuhr mit Spielzeit: eine Sekunde Rennzeit ist eine Minute auf dem Zifferblatt. Der
+// riesige Minutenzeiger springt zu jeder Viertelstunde: Er steht, bis die Viertelglocken ausgeschlagen haben, und schwenkt
+// dann in einem Zug (weich anlaufend und abbremsend) um 90° weiter, rastet ein und federt kurz nach. Zur Viertelstunde
+// (Viertel nach, Viertel vor) liegt er waagrecht – dann ist er eine Brücke (PathFeatures.hands, Track.pontoons mit hand).
+// Wer auf ihm fährt, wenn er losschwenkt, wird abgeworfen.
+//
+// Drehscheiben (TrackDef.turntables) sind liegende Zahnräder, über die die Fahrbahn führt: Sie drehen sich und nehmen mit,
+// was auf ihnen steht – Lage, Fahrtrichtung und Blickrichtung drehen mit der Scheibe (sim.ts). Wie sie sich drehen, folgt
+// allein aus der Rennzeit (turnAngle): gleichmäßig (Gangrad), ruckweise im Takt (Hemmungsrad), hin und her (Unruh) oder
+// mit dem Minutenzeiger (Minutenrad).
+
+/** Die Turmuhr: Dauer einer Viertelstunde und des Schwenks am Ende jeder Viertelstunde, Versatz – alles in Ticks. */
+export interface Clock {
+  quarter: number;
+  swing: number;
+  phase: number;
+}
+
+/** Nachfedern des Zeigers nach dem Einrasten: Ausschlag (Grad), Abklingzeit und Schwingdauer (Ticks). */
+export const CLOCK_BOUNCE = 1;
+export const CLOCK_BOUNCE_DECAY = 20;
+export const CLOCK_BOUNCE_PERIOD = 34;
+/**
+ * Zeigerbrücke: Bis zu dieser Neigung (Grad) trägt der Zeiger als Fahrbahn. Steiler ist er keine Brücke mehr – wer dann
+ * noch auf ihm ist, rutscht ab (NO_GROUND). Und weiter als HAND_TILT_MAX (Grad) wird die Neigung für die Höhe nicht gezählt
+ * (die Fahrbahn fehlt dann ohnehin).
+ */
+export const HAND_TILT = 18;
+export const HAND_TILT_MAX = 30;
+
+/** Stand der Uhr: Viertelstunde (ganzzahlig, seit Rennbeginn gezählt, auch negativ) und Ticks seit ihrem Beginn. */
+function clockQuarter(c: Clock, time: number): { q: number; r: number } {
+  const t = time + c.phase;
+  const q = Math.floor(t / c.quarter);
+  return { q, r: t - q * c.quarter };
+}
+
+/**
+ * Minutenzeiger zur Rennzeit time (Ticks, auch gebrochen): Winkel in Grad im Uhrzeigersinn ab 12 (wächst stetig weiter,
+ * 360 je Spielstunde). Er steht in jeder Viertelstunde, bis die letzten swing Ticks beginnen, schwenkt dann weich um 90°
+ * und federt nach dem Einrasten kurz nach.
+ */
+export function clockMinute(c: Clock, time: number): number {
+  const { q, r } = clockQuarter(c, time);
+  const from = c.quarter - c.swing;
+  let a = 90 * q;
+  if (r >= from) {
+    const u = (r - from) / c.swing;
+    a += 90 * (0.5 - 0.5 * Math.cos(Math.PI * u));
+  } else a += CLOCK_BOUNCE * Math.exp(-r / CLOCK_BOUNCE_DECAY) * Math.sin((2 * Math.PI * r) / CLOCK_BOUNCE_PERIOD);
+  return a;
+}
+
+/** Stundenzeiger (Grad im Uhrzeigersinn ab 12): läuft stetig, 30° je Spielstunde. */
+export function clockHour(c: Clock, time: number): number {
+  return ((time + c.phase) / (4 * c.quarter)) * 30;
+}
+
+/** Ticks bis zum nächsten Beginn eines Schwenks des Minutenzeigers (0 = er schwenkt gerade). */
+export function clockSwingIn(c: Clock, time: number): number {
+  const { r } = clockQuarter(c, time);
+  const from = c.quarter - c.swing;
+  return r >= from ? 0 : from - r;
+}
+
+/** Ticks seit dem letzten Einrasten des Minutenzeigers (Beginn der laufenden Viertelstunde). */
+export function clockSince(c: Clock, time: number): number {
+  return clockQuarter(c, time).r;
+}
+
+/** Welche Viertelstunde gerade läuft (0 = volle Stunde, 1 = Viertel nach, 2 = halb, 3 = Viertel vor). */
+export function clockQuarterOf(c: Clock, time: number): number {
+  const { q } = clockQuarter(c, time);
+  return ((q % 4) + 4) % 4;
+}
+
+/**
+ * Neigung der Zeigerbrücke zur Rennzeit time (Grad): positiv = das Ende, auf das der Zeiger zur Viertelstunde zeigt (bzw.
+ * der Gegenzeiger zeigt – der Zeiger ist ein Balken über die ganze Breite), liegt höher. Zur Viertelstunde 0, auf 12 und
+ * 6 Uhr ±90.
+ */
+export function handTilt(c: Clock, time: number): number {
+  const m = ((clockMinute(c, time) % 180) + 180) % 180;
+  return 90 - m;
+}
+
+/** Trägt die Zeigerbrücke zur Rennzeit time (liegt sie flach genug)? */
+export function handBridges(c: Clock, time: number): boolean {
+  return Math.abs(handTilt(c, time)) <= HAND_TILT;
+}
+
+/** Steigung der Zeigerbrücke (Höhe je Meter zum vorderen Ende hin) zur Rennzeit time – für die Höhe der Fahrbahn. */
+export function handSlope(c: Clock, time: number): number {
+  const a = Math.max(-HAND_TILT_MAX, Math.min(HAND_TILT_MAX, handTilt(c, time)));
+  return Math.tan((a * Math.PI) / 180);
+}
+
+/** Wie sich eine Drehscheibe dreht. */
+export const TURN_STEADY = 0;
+/** Ruckweise im Takt: je Takt ein Schritt (Hemmungsrad). */
+export const TURN_TICK = 1;
+/** Hin und her (Unruh). */
+export const TURN_SWING = 2;
+/** Mit dem Minutenzeiger der Turmuhr (Minutenrad). */
+export const TURN_CLOCK = 3;
+
+/**
+ * Eine Drehscheibe: ein liegendes Zahnrad, Oberkante auf Höhe y; es trägt zwischen hub (feste Nabe in der Mitte) und r.
+ * kind: TURN_*. spin: Radiant je Tick (positiv im Uhrzeigersinn, von oben gesehen) – bei TURN_TICK der Schritt je Takt
+ * (Radiant), bei TURN_SWING der größte Ausschlag (Radiant), bei TURN_CLOCK der Faktor auf den Minutenzeiger.
+ * period, phase, on (Ticks): Takt, Versatz und Dauer eines Rucks (TURN_TICK) bzw. Schwingdauer und Versatz (TURN_SWING).
+ */
+export interface Turntable {
+  x: number;
+  z: number;
+  y: number;
+  r: number;
+  hub: number;
+  kind: number;
+  spin: number;
+  period: number;
+  phase: number;
+  on: number;
+}
+
+/** So weit über oder unter der Oberkante (m) steht ein Kart noch auf der Scheibe. */
+export const TURN_REACH = 1;
+
+/**
+ * Drehwinkel einer Drehscheibe zur Rennzeit time (Ticks, auch gebrochen): Radiant im Uhrzeigersinn (von oben gesehen),
+ * stetig. Die Physik dreht je Tick um die Differenz zum vorigen Tick, das Bild zeigt genau diesen Winkel.
+ */
+export function turnAngle(tt: Turntable, time: number, clock: Clock | null): number {
+  switch (tt.kind) {
+    case TURN_TICK: {
+      const t = time + tt.phase;
+      const k = Math.floor(t / tt.period);
+      const u = Math.min(1, (t - k * tt.period) / tt.on);
+      return tt.spin * (k + 0.5 - 0.5 * Math.cos(Math.PI * u));
+    }
+    case TURN_SWING:
+      return tt.spin * Math.sin((2 * Math.PI * (time + tt.phase)) / tt.period);
+    case TURN_CLOCK:
+      return clock ? (tt.spin * clockMinute(clock, time) * Math.PI) / 180 : 0;
+    default:
+      return tt.spin * time;
+  }
 }

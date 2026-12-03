@@ -34,6 +34,8 @@ import { buildDaecherLife } from './life/daecher';
 import { buildRampeLife } from './life/rampe';
 import { buildOrgelLife } from './life/orgel';
 import { buildKippbrettLife } from './life/kippbrett';
+import { buildSeifeLife } from './life/seife';
+import { buildUhrturmLife } from './life/uhrturm';
 import type { World } from './world';
 
 export interface Life {
@@ -104,6 +106,10 @@ export function buildLife(world: World): Life | null {
       return buildOrgelLife(world);
     case 'kippbrett':
       return buildKippbrettLife(world);
+    case 'seife':
+      return buildSeifeLife(world);
+    case 'uhrturm':
+      return buildUhrturmLife(world);
     default:
       return null;
   }

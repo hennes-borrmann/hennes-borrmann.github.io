@@ -43,6 +43,7 @@ import {
   PULSE_KICK,
   PULSE_BLAST,
   PULSE_FLAME,
+  PULSE_FOAM,
   type CrawlerPlan,
   crawlerAt,
   crawlerSpeed,
@@ -84,12 +85,21 @@ import {
   lineFront,
   metroArrive,
   metroFront,
+  type Clock,
+  type Turntable,
+  TURN_CLOCK,
+  TURN_STEADY,
+  TURN_SWING,
+  TURN_TICK,
+  TURN_REACH,
+  handBridges,
 } from './mechanics';
 import { SURFACE_INDEX, type SurfaceId } from './surface';
 import { boardHole, boardLift, buildBoards, type Board, type BoardBall, type BoardDef } from './brett';
 import { TRACK_DEFS } from './tracks';
+import { buildBlase, type Blase, type BlaseDef } from './blasen';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -296,11 +306,30 @@ export interface PathFeatures {
    */
   pipes?: { from: number; to: number; lat?: number; halfWidth?: number; top: number; lift?: number; carry?: number; period: number; phase?: number; on: number; warn?: number }[];
   /**
+   * Zeigerbrücke (Uhrturm, mechanics.ts „Uhrturm“): Von from bis to liegt die Fahrbahn auf dem Minutenzeiger der Turmuhr
+   * (TrackDef.clock) – einem Balken, der sich in der Mitte von [from, to] um seine Achse dreht. Zur Viertelstunde liegt er
+   * waagrecht (Höhe der Stützpunkte), dazwischen neigt er sich mit dem Zeiger; steiler als HAND_TILT trägt er nicht.
+   * Bei Viertel nach zeigt der Zeiger zum Ende to. Gerade, nur auf einer Abzweigung. Wer abstürzt, wird vor der Gabelung
+   * aufgesetzt; die stehende Welt zeichnet hier keine Fahrbahn (EDGE_FLOAT).
+   */
+  hands?: { from: number; to: number }[];
+  /**
    * Kippbrett (brett.ts): [von, bis, Brett] – dieses Stück liegt auf dem Brett Nummer Brett (TrackDef.boards) und kippt mit
    * ihm. An den Enden eines Stücks liegt je ein Übergang (BOARD_LINK); grenzt das Stück an ein anderes auf demselben Brett
    * (an Gabelung und Einmündung), gibt es dort keinen.
    */
   tilts?: [number, number, number][];
+  /**
+   * Seifenblasen (Seifenwerk, blasen.ts): ein Düsenfeld bei at; wer darüberfährt, schwebt in einer Blase in time Sekunden
+   * die Strecke entlang bis to (dort platzt sie) – auch über eine Lücke hinweg. Lenken verschiebt die Blase quer; jeder
+   * durchflogene Pustering (rings) in der Bahn bläst sie schneller voran.
+   */
+  blasen?: BlaseDef[];
+  /**
+   * Schaumberge (Seifenwerk, mechanics.ts: PULSE_FOAM): wachsen im Takt aus einem Bodengitter und fallen wieder zusammen.
+   * Kein Treffer – aber wer hineinfährt, steckt im weichen Schaum und wird stark gebremst.
+   */
+  foams?: { at: number; lat: number; period: number; phase: number }[];
 }
 
 /** Eine Abzweigung: verlässt die Hauptstrecke bei from und mündet bei to wieder ein. */
@@ -402,6 +431,21 @@ export interface TrackDef extends PathFeatures {
    * Plattform den Graben überbrückt, wenn man dort ankommt.
    */
   crawler?: { branch: number; to: [number, number]; floor: number; travel: number; dwell: [number, number]; phase: number };
+  /**
+   * Turmuhr (Uhrturm, mechanics.ts: Clock): Eine Sekunde Rennzeit ist eine Minute. quarter = Dauer einer Viertelstunde,
+   * swing = so lange schwenkt der Minutenzeiger am Ende jeder Viertelstunde um 90°, phase = Versatz – alles in Sekunden.
+   */
+  clock?: { quarter: number; swing: number; phase: number };
+  /**
+   * Drehscheiben (Uhrturm, mechanics.ts: Turntable): liegende Zahnräder unter der Fahrbahn bei (x, z) mit Oberkante y,
+   * Halbmesser r und fester Nabe hub (Meter). Sie nehmen mit, was auf ihnen steht. kind:
+   * - 'gang' (Standard): gleichmäßig, spin Grad je Sekunde (positiv im Uhrzeigersinn, von oben gesehen);
+   * - 'hemmung': ruckweise – alle period Sekunden ein Schritt von spin Grad, der on Sekunden dauert;
+   * - 'unruh': hin und her mit dem Ausschlag spin Grad und der Schwingdauer period Sekunden;
+   * - 'minute': mit dem Minutenzeiger der Turmuhr (spin = Faktor, 1 = dreht wie der Zeiger).
+   * phase in Sekunden. Die Fahrbahn über einer Scheibe muss eben sein und genau auf Höhe y liegen.
+   */
+  turntables?: { x: number; z: number; y: number; r: number; hub?: number; kind?: 'gang' | 'hemmung' | 'unruh' | 'minute'; spin: number; period?: number; phase?: number; on?: number }[];
   /** Kippbretter (Strecke Kippbrett, brett.ts): Platten, die im festen Takt um eine waagerechte Achse kippen – samt Löchern und Stahlkugeln. */
   boards?: BoardDef[];
 }
@@ -615,6 +659,8 @@ export interface Track {
   roofed: boolean;
   /** Größenringe (mechanics.ts). */
   sizers: Sizer[];
+  /** Seifenblasen (Seifenwerk, blasen.ts): die Blasenbahnen. */
+  blasen: Blase[];
   /** Je Abzweigung: 0 = für alle offen; −1 / +1 = nur für winzige bzw. riesige Karts (Größentor an der Mündung). */
   branchOnly: Int8Array;
   /**
@@ -633,6 +679,9 @@ export interface Track {
   gates: Gate[];
   /** Zeitalter der Strecke (mechanics.ts) – null: sie hat keine. */
   era: Era | null;
+  /** Turmuhr (Uhrturm; sonst null) und Drehscheiben (mechanics.ts „Uhrturm“). */
+  clock: Clock | null;
+  turntables: Turntable[];
   laps: number;
   /**
    * Kippbretter (brett.ts) und je Abschnitt: auf welchem (−1 = keinem) und mit welchem Gewicht (1 auf dem Brett, im
@@ -1326,6 +1375,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     portals: [],
     roofed: false,
     sizers: [],
+    blasen: [],
     branchOnly: new Int8Array(def.branches?.length ?? 0),
     pontoons: [],
     swaying: false,
@@ -1336,6 +1386,23 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     holes: [],
     gates: [],
     era: def.eras ? { period: Math.round(def.eras.period * 60), split: Math.round(def.eras.split * 60), names: def.eras.names, notes: def.eras.notes } : null,
+    clock: def.clock ? { quarter: Math.round(def.clock.quarter * 60), swing: Math.round(def.clock.swing * 60), phase: Math.round(def.clock.phase * 60) } : null,
+    turntables: (def.turntables ?? []).map((d) => {
+      const kind = d.kind === 'hemmung' ? TURN_TICK : d.kind === 'unruh' ? TURN_SWING : d.kind === 'minute' ? TURN_CLOCK : TURN_STEADY;
+      const rad = (d.spin * Math.PI) / 180;
+      return {
+        x: d.x,
+        z: d.z,
+        y: d.y,
+        r: d.r,
+        hub: d.hub ?? 0,
+        kind,
+        spin: kind === TURN_STEADY ? rad / 60 : kind === TURN_CLOCK ? d.spin : rad,
+        period: Math.max(1, Math.round((d.period ?? 1) * 60)),
+        phase: Math.round((d.phase ?? 0) * 60),
+        on: Math.max(1, Math.round((d.on ?? 0.3) * 60)),
+      };
+    }),
     laps: def.laps,
     boards: [],
     boardOf: new Int8Array(total).fill(-1),
@@ -1429,6 +1496,8 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     for (const b of p.f.rods ?? []) pulse(PULSE_ROD, b);
     for (const b of p.f.kicks ?? []) pulse(PULSE_KICK, b);
     for (const b of p.f.blasts ?? []) pulse(PULSE_BLAST, b);
+    for (const b of p.f.foams ?? []) pulse(PULSE_FOAM, b);
+    for (const d of p.f.blasen ?? []) track.blasen.push(buildBlase(track, d, (u) => segAt(p, u), p.meters, p.closed));
     for (const b of p.f.flames ?? []) {
       pulse(PULSE_FLAME, b);
       if (b.radius !== undefined) track.pulses[track.pulses.length - 1].radius = b.radius;
@@ -1474,6 +1543,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
         arch,
         sway: po.sway ?? 0,
         swayPeriod: po.swayPeriod !== undefined ? Math.round(po.swayPeriod * 60) : 2 * period,
+        hand: null,
       });
       // Gewicht je Abschnitt: 1 auf dem Ponton, über den Übergang (halb auf ihm, halb davor) auf 0 fallend.
       // Liegt der nächste Ponton direkt dahinter, ergänzen sich beide Gewichte im Übergang zu 1.
@@ -1513,6 +1583,25 @@ export function buildTrack(def: TrackDef, index = 0): Track {
         on: Math.round(w.on * 60),
         warn: Math.round((w.warn ?? 1) * 60),
       });
+    }
+    for (const h of p.f.hands ?? []) {
+      // Zeigerbrücke: ein „Ponton“, dessen Hub die Steigung des Zeigers ist; Gewicht = Abstand zur Achse (Meter).
+      if (p.closed || !track.clock) throw new Error(`${def.id}: Zeigerbrücke nur auf einer Abzweigung und mit Turmuhr`);
+      const first = segAt(p, h.from);
+      const last = segAt(p, h.to);
+      const count = Math.max(1, last - first + 1);
+      const id = track.pontoons.length;
+      track.pontoons.push({ first, count, amp: 0, period: 1, phase: 0, arch: false, sway: 0, swayPeriod: 0, hand: track.clock });
+      const k = branchOf[p.off];
+      let back = branches[k].from;
+      for (let j = 0; j < 14; j++) back = prev[back];
+      for (let j = 0; j < count; j++) {
+        const seg = first + j;
+        edge[seg] |= EDGE_FLOAT;
+        track.floatA[seg] = id;
+        track.floatWA[seg] = (j + 0.5 - count / 2) * p.step;
+        respawn[seg] = back;
+      }
     }
     for (const z of p.f.sizers ?? []) track.sizers.push({ seg: segAt(p, z.at), lat0: Math.min(z.lat0, z.lat1), lat1: Math.max(z.lat0, z.lat1), grow: z.grow === true });
     for (const q of p.f.portals ?? []) {
@@ -2043,6 +2132,8 @@ const PULSE_KINDS = [
   { radius: 3.6, on: 24, warn: 150 },
   // Abgasstrahl: anderthalb Sekunden Feuer; zehn Sekunden vorher beginnt der Countdown
   { radius: 4.5, on: 96, warn: 600 },
+  // Schaumberg: steht gut zwei Sekunden; gut eine Sekunde vorher brodelt es im Bodengitter und der Schaum quillt
+  { radius: 2.7, on: 130, warn: 75 },
 ];
 /** Innenradius eines Schubrings (Meter). */
 const RING_RADIUS = 3.4;
@@ -2705,7 +2796,24 @@ export function groundNow(t: Track, seg: number, along: number, lat: number, tim
     if (t.boardHoleAt[seg] !== t.boardHoleAt[seg + 1] && boardHole(t, seg, along, lat)) return NO_GROUND;
     return g + boardLift(t, seg, along, lat, time) + (t.pontoons.length === 0 ? 0 : heaveAt(t, seg, along, time));
   }
-  return t.pontoons.length === 0 ? g : g + heaveAt(t, seg, along, time);
+  if (t.pontoons.length === 0) return g;
+  // Zeigerbrücke: Steht der Zeiger zu steil, ist er keine Fahrbahn.
+  if ((t.edge[seg] & EDGE_FLOAT) !== 0 && t.floatA[seg] >= 0) {
+    const hand = t.pontoons[t.floatA[seg]].hand;
+    if (hand && !handBridges(hand, time)) return NO_GROUND;
+  }
+  return g + heaveAt(t, seg, along, time);
+}
+
+/** Die Drehscheibe (Nummer in t.turntables), auf der ein Kart an dieser Stelle steht – −1, wenn keine. */
+export function turntableUnder(t: Track, x: number, y: number, z: number): number {
+  for (let k = 0; k < t.turntables.length; k++) {
+    const tt = t.turntables[k];
+    if (Math.abs(y - tt.y) > TURN_REACH) continue;
+    const d2 = (x - tt.x) ** 2 + (z - tt.z) ** 2;
+    if (d2 <= tt.r * tt.r && d2 >= tt.hub * tt.hub) return k;
+  }
+  return -1;
 }
 
 /** Seitliche Lage eines pendelnden Hindernisses zum Host-Tick tick. */

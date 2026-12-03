@@ -26,6 +26,7 @@ import { AI_MEDIUM, botCmd, botSpeed, newBrain, rubberBand, type BotBrain, type 
 import { plannerHelper } from './plannerHelper';
 import { AutoPilot, autoPath, obstacles } from './planner';
 import { SIZE_MASS, SPRING_PERFECT, sizeClass, sizeScale } from './mechanics';
+import { BLASE_GRACE, BLASE_RADIUS } from './blasen';
 import {
   BOMB_FUSE,
   BOMB_PASS_LOCK,
@@ -123,6 +124,7 @@ import {
   gridState,
   flattenKart,
   hitKart,
+  popBlase,
   newState,
   stallKart,
   stepKart,
@@ -621,7 +623,7 @@ export class HostGame implements GameView {
   /** Kart darf versetzt, getroffen oder beworfen werden (fährt, ist nicht gerade in der Luft verwandelt usw.). */
   private plain(k: HostKart): boolean {
     const s = k.state;
-    return !k.finished && s.respawn === 0 && s.rocket === 0 && s.tow === 0 && s.hook === 0 && s.robot === 0;
+    return !k.finished && s.respawn === 0 && s.rocket === 0 && s.tow === 0 && s.hook === 0 && s.robot === 0 && s.blase === 0;
   }
 
   /** Ein Kart einen Satz nach oben machen lassen (Knall, Rempler unter Riesen). */
@@ -1908,6 +1910,44 @@ export class HostGame implements GameView {
     }
   }
 
+  /**
+   * Seifenblase (Seifenwerk, blasen.ts): Berühren sich zwei Blasen, weichen sie sanft auseinander (wie echte Seifenblasen –
+   * sie platzen nicht). Berührt ein Kart ohne Blase eine fertig gewachsene Blase, platzt sie: Das Kart darin fällt.
+   */
+  private blasenStoss(a: HostKart, b: HostKart): void {
+    const sa = a.state;
+    const sb = b.state;
+    const ra = sa.blase > 0 ? BLASE_RADIUS : KART_RADIUS;
+    const rb = sb.blase > 0 ? BLASE_RADIUS : KART_RADIUS;
+    const dx = sb.x - sa.x;
+    const dy = sb.y + (sb.blase > 0 ? 0.9 : 0.4) - (sa.y + (sa.blase > 0 ? 0.9 : 0.4));
+    const dz = sb.z - sa.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d >= ra + rb || d < 1e-6) return;
+    if (sa.blase > 0 && sb.blase > 0) {
+      // Auseinanderschieben – quer zum Weg genügt: Längs gleiten beide ohnehin mit demselben Tempo.
+      const h = Math.hypot(dx, dz);
+      if (h < 1e-6) return;
+      const push = (ra + rb - d) / 2;
+      sa.x -= (dx / h) * push;
+      sa.z -= (dz / h) * push;
+      sb.x += (dx / h) * push;
+      sb.z += (dz / h) * push;
+      if (a.bumpCooldown === 0 && b.bumpCooldown === 0) {
+        a.bumpCooldown = 25;
+        b.bumpCooldown = 25;
+        this.fx(a, 'bump');
+        this.fx(b, 'bump');
+      }
+      return;
+    }
+    const inside = sa.blase > 0 ? a : b;
+    if (inside.state.blase <= BLASE_GRACE) return;
+    popBlase(inside.state);
+    this.fx(a, 'bump');
+    this.fx(b, 'bump');
+  }
+
   /** Rempler: Karts schieben sich auseinander und tauschen Tempo entlang der Stoßrichtung. */
   private collideKarts(): void {
     const list = [...this.karts.values()];
@@ -1918,6 +1958,11 @@ export class HostGame implements GameView {
         if (a.finished || b.finished || a.state.respawn > 0 || b.state.respawn > 0) continue;
         // Eine Rakete (beim Verwandeln wie im Flug) rempelt niemanden und wird nicht angerempelt.
         if (a.state.rocket > 0 || b.state.rocket > 0) continue;
+        // Seifenblase (Seifenwerk): Zwei Blasen prallen sanft voneinander ab; ein Kart ohne Blase bringt sie zum Platzen.
+        if (a.state.blase > 0 || b.state.blase > 0) {
+          this.blasenStoss(a, b);
+          continue;
+        }
         // Wer am Drachen hängt, fegt die anderen beiseite und wird selbst nicht aufgehalten (ein Gold-Kart auch nicht).
         if (a.state.tow > 0 || b.state.tow > 0) {
           const tower = a.state.tow > 0 ? a : b;

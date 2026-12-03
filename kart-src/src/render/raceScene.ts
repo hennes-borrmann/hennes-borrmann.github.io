@@ -72,6 +72,7 @@ import {
   PULSE_ROD,
   PULSE_PRESS,
   PULSE_VENT,
+  PULSE_FOAM,
   WATER_FROM,
   ERA_WARN,
   eraSince,
@@ -91,6 +92,11 @@ import {
   SPRING_PERFECT,
   pipeBlowing,
   pipeBreath,
+  clockQuarterOf,
+  clockSince,
+  clockSwingIn,
+  planUntil,
+  TURN_TICK,
 } from '../game/mechanics';
 import { tasteAt, tastenKlang, tastenTon, tastenfeld } from '../game/orgel';
 import { clearStep, isCareful, markStep, readCrash, skipList } from './gfxGuard';
@@ -102,6 +108,7 @@ import { FALL } from './life/baumLand';
 import { DAUER, LAEUTEN, TURM } from './life/daecherLand';
 import { RAKETE } from '../game/tracks/rampe';
 import type { RaceView, RenderEntity } from '../game/view';
+import { blaseRings } from '../game/blasen';
 import { ballPose, boardGradient, boardLift, boardTurning, boardWarning, newBallPose } from '../game/brett';
 import { RACE_COUNTDOWN, RACE_RESULTS, THING_DRILL, THING_SMOKE, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
 import { PLAYER_COLORS } from '../util/players';
@@ -341,7 +348,23 @@ export interface SceneEvent {
     | 'timpani-perfect'
     | 'inhale'
     | 'pipes'
-    | 'drawstop';
+    | 'drawstop'
+    /** Seifenwerk: in eine Seifenblase eingeschlossen bzw. durch einen Pustering (pitch höher) / die Blase platzt / ein
+     *  Schaumberg quillt aus seinem Gitter (ortsfest). */
+    | 'blase'
+    | 'blase-platzt'
+    | 'schaum'
+    /**
+     * Uhrturm (ortsfest): das Hemmungsrad tickt / das Viertelstunden-Geläut, wenn der Minutenzeiger losschwenkt (vor der
+     * vollen Stunde das Stundengeläut) / der Zeiger rastet ein / die Glocke schlägt die Stunde (der Stoß) / die Schranke der
+     * Zeigerbrücke bimmelt, kurz bevor sie schließt.
+     */
+    | 'escapement'
+    | 'chime'
+    | 'hourchime'
+    | 'handclunk'
+    | 'hourbell'
+    | 'gatebell';
   slot: number;
   local: boolean;
   /** -1 links … 1 rechts, aus Sicht der Kamera */
@@ -433,6 +456,10 @@ interface KartView {
   springWas: number;
   /** Orgelwerk: die Taste der Tastenbrücke unter dem Kart im vorigen Bild (−1 = keine). */
   taste: number;
+  /** Seifenwerk: KartState.blase und die durchflogenen Pusteringe im vorigen Bild; im Schaum gesteckt. */
+  blaseWas: number;
+  ringWas: number;
+  foamWas: boolean;
   /** Magnetwerk: in der Magnettrommel im letzten Bild; Zeit bis zum nächsten Brummen des eigenen Karts. */
   drum: boolean;
   /** Schwebeband: wie weit das Kart gerade schwebt (0 … 1, weich nachgeführt). */
@@ -1308,6 +1335,9 @@ export class RaceScene {
       boostWas: 0,
       springWas: 0,
       taste: -1,
+      blaseWas: 0,
+      ringWas: 0,
+      foamWas: false,
       drum: false,
       hoverK: 0,
       humWait: 0,
@@ -1402,7 +1432,8 @@ export class RaceScene {
       // Sturmhafen: eine Böe setzt ein – zu hören von der Mitte ihres Bereichs.
       // (Startrampe: Der Abgasstoß kommt mit dem Start – den hört man als Startdonner, unten.)
       for (const w of t.winds) {
-        if (t.def.theme === 'rampe') break;
+        // (Uhrturm: Der Stoß ist der Glockenschlag – den meldet der Block der Turmuhr, unten.)
+        if (t.def.theme === 'rampe' || t.def.theme === 'uhrturm') break;
         if (gustStrength(w, time) > 0 && gustStrength(w, before) === 0) {
           const mid = w.first + (w.count >> 1);
           this.emitAt('gust', t.px[mid], t.py[mid], t.pz[mid]);
@@ -1442,6 +1473,40 @@ export class RaceScene {
         this.ballU[k] = this.ballP.u;
         if (was !== undefined && was !== this.ballP.u && (was === 0 || was === 1)) this.emitAt('marble', this.ballP.x, this.ballP.y, this.ballP.z, 120);
       });
+      // Uhrturm: Das Hemmungsrad tickt; schwenkt der Minutenzeiger los, läutet das Geläut der Viertelstunde (vor der vollen
+      // Stunde das Stundengeläut), rastet er ein, kracht es; zur vollen Stunde schlägt die Glocke (der Stoß); kurz bevor die
+      // Schranke der Zeigerbrücke schließt, bimmelt sie.
+      const clock = t.clock;
+      if (clock && time > 0) {
+        for (const tt of t.turntables) {
+          if (tt.kind === TURN_TICK && Math.floor((time + tt.phase) / tt.period) !== Math.floor((before + tt.phase) / tt.period)) this.emitAt('escapement', tt.x, tt.y, tt.z, 80);
+        }
+        const hand = t.pontoons.find((p) => p.hand !== null);
+        if (hand) {
+          const mid = hand.first + (hand.count >> 1);
+          if (clockSwingIn(clock, time) === 0 && clockSwingIn(clock, before) > 0) {
+            this.emitAt(clockQuarterOf(clock, time + clock.swing) === 0 ? 'hourchime' : 'chime', t.px[mid], t.py[mid], t.pz[mid], 600);
+          }
+          if (clockSince(clock, time) < clockSince(clock, before)) this.emitAt('handclunk', t.px[mid], t.py[mid], t.pz[mid], 160);
+        }
+        for (const w of t.winds) {
+          if (gustStrength(w, time) > 0 && gustStrength(w, before) === 0) {
+            const mid = w.first + (w.count >> 1);
+            this.emitAt('hourbell', t.px[mid], t.py[mid], t.pz[mid], 600);
+            if (me && me.seg < t.total && me.seg >= w.first && me.seg < w.first + w.count) {
+              this.shake = Math.max(this.shake, 0.3);
+              this.pop('BONG!', me, 'warm', 3.2);
+            }
+          }
+        }
+        for (const g of t.gates) {
+          if (planActive(g.plan, time) || planActive(g.plan, before)) continue;
+          if (planUntil(g.plan, time) <= 3 * 60 && planUntil(g.plan, before) > 3 * 60) {
+            const seg = g.first + Math.max(0, g.count - 3);
+            this.emitAt('gatebell', t.px[seg], t.py[seg], t.pz[seg], 140);
+          }
+        }
+      }
       // Vulkaninsel: Platten bröckeln und brechen, Wege schließen und öffnen sich.
       // (Mit Zeitaltern geschieht beim Sprung alles auf einmal – das sagt der Riss; einzeln zu hören ist nur, was mit Verzögerung einstürzt.)
       for (const h of t.holes) {
@@ -1641,6 +1706,11 @@ export class RaceScene {
               const d = Math.hypot(me.x - p.x, me.z - p.z);
               if (d < 55) this.shake = Math.max(this.shake, 0.7 * (1 - d / 55));
             }
+            continue;
+          }
+          if (p.kind === PULSE_FOAM) {
+            // Seifenwerk: Ein Schaumberg quillt aus seinem Gitter – ein weiches Blubbern, ortsfest; kein Beben.
+            this.emitAt('schaum', p.x, p.y + 1, p.z, 55);
             continue;
           }
           if (p.kind > PULSE_BUBBLE) {
@@ -2718,6 +2788,49 @@ export class RaceScene {
         if (gain > 0.02) this.onEvent?.({ kind: 'organkey', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch: tastenKlang(tastenTon(tasten, key)) });
       }
       k.taste = key;
+    }
+    // Seifenwerk: in eine Blase eingeschlossen (blase springt von 0 an), durch einen Pustering (die Ringe zählen hoch),
+    // geplatzt (an der Landung oder getroffen). Im stehenden Schaumberg: Schaumflocken ums Kart, beim eigenen auch vor der
+    // Kamera – man sieht kurz nichts.
+    if (this.track.blasen.length > 0) {
+      const rings = e.blase > 0 ? blaseRings(e.blaseK) : 0;
+      if (!k.fresh && e.respawn === 0) {
+        const gain = local ? 1 : Math.max(0, 1 - k.audio.distance / 70);
+        if (e.blase > 0 && k.blaseWas === 0) {
+          if (gain > 0.02) this.onEvent?.({ kind: 'blase', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch: 1 });
+          if (local) this.pop('BLUBB!', e, 'cool', 3);
+        } else if (e.blase > 0 && rings > k.ringWas) {
+          if (gain > 0.02) this.onEvent?.({ kind: 'blase', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch: 1.35 + 0.15 * rings });
+          this.burst(e.x, e.y + 0.8, e.z, 12, 6, 0xffd0ee, true, 0.45, 0.4, 3);
+          if (local) this.popAhead(rings >= 2 ? 'PUSTE ×2!' : 'PUSTE!', e, 'warm', 3.2);
+        } else if (e.blase === 0 && k.blaseWas > 0) {
+          this.emit('blase-platzt', k, local);
+        }
+      }
+      k.blaseWas = e.blase;
+      k.ringWas = rings;
+    }
+    if (this.track.pulses.length > 0 && this.track.def.theme === 'seife') {
+      let foam = false;
+      if (e.respawn === 0) {
+        for (const p of this.track.pulses) {
+          if (p.kind !== PULSE_FOAM || pulseCycle(p, this.mechTime) >= p.on || Math.abs(e.y - p.y) > 3) continue;
+          if (Math.hypot(e.x - p.x, e.z - p.z) < p.radius + 0.8) foam = true;
+        }
+      }
+      if (foam) {
+        if (Math.random() < dt * 30) this.fx.puff(e.x + (Math.random() - 0.5) * 2.4, e.y + 0.3 + Math.random() * 1.4, e.z + (Math.random() - 0.5) * 2.4, (Math.random() - 0.5) * 3, 0.6 + Math.random() * 1.5, (Math.random() - 0.5) * 3, 0.7, 0.5 + Math.random() * 0.5, Math.random() < 0.3 ? 0xffe4f2 : 0xfff8fc, 0.8, -0.5);
+        if (local) {
+          // Vor der Kamera: dichte Flocken für einen Augenblick
+          if (Math.random() < dt * 40) {
+            const c = this.camera.position;
+            this.v1.set(0, 0, -1.6).applyQuaternion(this.camera.quaternion);
+            this.fx.puff(c.x + this.v1.x + (Math.random() - 0.5) * 1.6, c.y + this.v1.y + (Math.random() - 0.5) * 0.9, c.z + this.v1.z + (Math.random() - 0.5) * 1.6, 0, 0.3, 0, 0.35, 0.9 + Math.random() * 0.6, 0xfff8fc, 0.6, 0);
+          }
+          if (!k.foamWas && !k.fresh) this.pop('SCHAUM!', e, 'cool', 3);
+        }
+      }
+      k.foamWas = foam;
     }
     if (!k.fresh) {
       if (dive !== k.dive && e.respawn === 0 && k.respawn === 0) {

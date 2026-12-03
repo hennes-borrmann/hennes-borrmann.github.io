@@ -66,6 +66,7 @@ import {
 import { CRAWLER_LEG_HALF, CRAWLER_LEG_HALF_WIDTH, CRAWLER_LEG_U, CRAWLER_LEG_W, CRAWLER_SLAB, planUntil, PULSE_AVALANCHE, PULSE_BUBBLE, PULSE_KICK, PULSE_ROD, FLOOD_FROM, floodPeak, gustStrength, gustWarning, planActive, portalOpen, pulseCycle, SIZE_WARN, sizeClass, raftAt, tideLevel, tidePhase, vehicleAt, vehicleSpeed, bandLineLat } from './mechanics';
 import { TAP_HELD, TRAMP_PUSH, TRAMP_PUSH_TO, TRAMP_TURN, trampCap, trampOut, trampOwn } from './mechanics';
 import { MOD_MOON, MOON_GRAVITY } from './mods';
+import { BLASE_INDEX, BLASE_RING_BIT, BLASE_RING_HALF, BLASE_STEER, blaseMeters } from './blasen';
 import { SURFACES } from './surface';
 import { ballPose, boardPull, branchLean, holeAcross, newBallPose } from './brett';
 import {
@@ -420,7 +421,9 @@ export const PRO_ROUTE: Record<string, number> = {
   daecher: 3,
   rampe: 1,
   orgel: 0,
+  uhrturm: 3,
   kippbrett: 1,
+  seife: 2,
 };
 
 // --- Ideallinie (Profi) ---------------------------------------------------------
@@ -1021,6 +1024,13 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
     b.itemPressed = false;
     return { steer: 0, buttons: BTN_GAS };
   }
+  // In der Seifenblase: Gas und Bremse wirken nicht, lenken verschiebt die Blase (blasen.ts).
+  if (s.blase > 0) {
+    b.stuck = 0;
+    b.drifting = 0;
+    b.itemPressed = false;
+    return { steer: blaseSteer(s, b, others), buttons: BTN_GAS };
+  }
   const vf = forwardSpeed(s);
   const v = Math.abs(vf);
   const air = (s.flags & FLAG_AIR) !== 0;
@@ -1082,12 +1092,10 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
             take = s.gold === 0 && sizeClass(s.size) === g.only && Math.abs(s.size) > arrive - ctx.time + 45;
             continue;
           }
-          // Windschacht (Orgelwerk): Die Mündung ist lang – die Abzweigung löst sich in weitem Bogen, und vor der Gabelung
-          // bremst die KI für die Kurve. Wer noch in der Mündung steckt, wenn der Register einfährt, sitzt zwischen Schleife
-          // und Keil fest: Also muss er auch dann noch gezogen sein, wenn sie hindurch ist (mit Abschlag aufs Tempo).
-          const deep = t.branchOf[g.first] === k && t.pipes.some((w) => t.branchOf[w.first] === k);
-          const through = deep ? ctx.time + ((DECIDE_AT + g.count) * t.step * 60) / Math.max(0.9 * v, 12) : arrive + 30;
-          if (!planActive(g.plan, arrive) && !planActive(g.plan, through)) {
+          // (Zeitfenster: Die Mündung ist lang – auch an ihrem Ende muss das Tor noch offen sein, sonst läuft dort die
+          // Bande der Hauptstrecke durch.)
+          const through = cut === 'window' && t.branchOf[g.first] === k ? arrive + (g.count * t.step * 60) / Math.max(v, 12) : arrive;
+          if (!planActive(g.plan, arrive) && !planActive(g.plan, arrive + 30) && !planActive(g.plan, through)) {
             // Offen – und das ist es nicht immer: Wer aufpasst, nimmt den Weg meistens, solange es ihn gibt.
             if (timed && t.branchOf[g.first] === k) take = random(b) < TRAIN_DARE[b.level];
             else if (t.branchOf[g.first] === k && b.level >= AI_MEDIUM && !take && known === undefined) take = random(b) < 0.6;
@@ -1119,6 +1127,12 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
         // Die Größe reicht nicht (mehr) bis zur Mündung: zurück auf die Hauptstrecke.
         if (s.gold > 0 || sizeClass(s.size) !== g.only || Math.abs(s.size) < arrive - ctx.time + 20) b.route &= ~(1 << k);
       } else if (planActive(g.plan, arrive) && planActive(g.plan, arrive + 90)) b.route &= ~(1 << k);
+      else if (t.def.branches?.[k]?.shortcut === 'window') {
+        // Zeitfenster: Schließt das Tor, bevor man durch die Mündung ist, liefe dort die Bande der Hauptstrecke durch –
+        // dann lieber gleich auf ihr bleiben (sie liegt ja noch daneben).
+        const rest = on === k ? Math.max(0, g.first + g.count - s.seg) : d + g.count;
+        if (planActive(g.plan, ctx.time + (rest * t.step * 60) / Math.max(v, 12))) b.route &= ~(1 << k);
+      }
     }
   }
   pathAhead(t, s.seg, b.route, PATH);
@@ -1823,7 +1837,10 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
   const tight = maxCurvatureAhead(brakeDist);
   // (Im hohen Gras der Almwiese wird nicht gedriftet: der Untergrund bremst das Kart dabei bis zum Stehen.)
   const slowGround = (SURFACES[t.surf[s.seg < t.total ? s.seg : 0]]?.speed ?? 1) < 0.8;
-  const mayDrift = !openAhead && !gapAhead && !close && !slowGround;
+  // (Der Profi auch nicht auf der Seifenbahn des Seifenwerks: Mit seinem Tempo schöbe ihn der Mini-Turbo am Ende in der
+  // nächsten Gegenkurve an die Bande – bremsen kann er dort kaum.)
+  const soap = pro && (SURFACES[t.surf[aheadSeg(0)]]?.id === 'soap' || SURFACES[t.surf[aheadSeg(30)]]?.id === 'soap');
+  const mayDrift = !openAhead && !gapAhead && !close && !slowGround && !soap;
   // Wer driftet, kommt enger herum als mit normaler Lenkung und darf schneller hinein.
   const cornering = tight > b.driftFrom && mayDrift ? A_LAT * DRIFT_TIGHT * 0.86 : A_LAT * (openAhead ? 0.8 : CORNER_SAFE[b.level]);
   const limit = pro
@@ -2128,6 +2145,41 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
 
 // Der Profi wird in Führung nicht langsamer (ein Mensch tut das auch nicht) und holt von hinten nur sanft auf.
 /** Tempo-Faktor, den die sehr leichte KI vor einem Sprung mindestens bekommt. */
+/**
+ * Seifenblase (Seifenwerk): Wohin lenkt die KI ihre Blase? Wer aufpasst, hält auf den nächsten Pustering zu (der Profi und
+ * der Autopilot auf jeden, die mittlere KI auf jeden zweiten, die leichte nicht); einer anderen Blase gleich daneben weicht
+ * sie aus. Sonst bleibt sie in ihrer Spur.
+ */
+function blaseSteer(s: KartState, b: BotBrain, others: KartState[]): number {
+  const t = TRACK;
+  const bl = t.blasen[s.blaseK & BLASE_INDEX];
+  if (!bl) return 0;
+  projectOnTrack(t, s.x, s.z, s.seg);
+  const lat = proj.lat;
+  const m = blaseMeters(t, bl, proj.seg, proj.along);
+  let want = lat;
+  for (let i = 0; i < bl.rings.length; i++) {
+    const r = bl.rings[i];
+    if (r.m < m || (s.blaseK & (BLASE_RING_BIT << i)) !== 0) continue;
+    const dare = b.auto || b.level >= AI_HARD || (b.level === AI_MEDIUM && i % 2 === 0);
+    // Nur so weit hinüber, dass sie sicher im Ring ist (dann bleibt Zeit für den nächsten) – und nur, wenn er noch
+    // erreichbar ist.
+    const inner = BLASE_RING_HALF - 0.6;
+    const aim = Math.max(r.lat - inner, Math.min(r.lat + inner, lat));
+    if (dare && Math.abs(aim - lat) <= ((r.m - m) / bl.speed) * BLASE_STEER + 0.5) want = aim;
+    break;
+  }
+  for (const o of others) {
+    if (o.blase === 0 || (o.blaseK & BLASE_INDEX) !== (s.blaseK & BLASE_INDEX)) continue;
+    const dx = o.x - s.x;
+    const dz = o.z - s.z;
+    if (dx * dx + dz * dz > 36) continue;
+    const ol = dx * rightX(t, proj.seg) + dz * rightZ(t, proj.seg);
+    if (Math.abs(ol) < 4.2) want = lat - Math.sign(ol || 1) * 2;
+  }
+  return Math.round(Math.max(-1, Math.min(1, (want - lat) * 0.9)) * 127);
+}
+
 export const RUN_UP = 0.9;
 
 /**

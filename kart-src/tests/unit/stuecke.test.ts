@@ -12,6 +12,8 @@ import { KRISTALL_STUECK } from '../../src/audio/stuecke/kristall';
 import { RAMPE_STUECK } from '../../src/audio/stuecke/rampe';
 import { KIPPBRETT_STUECK } from '../../src/audio/stuecke/kippbrett';
 import { ORGEL_STUECK } from '../../src/audio/stuecke/orgel';
+import { SEIFE_STUECK } from '../../src/audio/stuecke/seife';
+import { UHRTURM_STUECK } from '../../src/audio/stuecke/uhrturm';
 import { BAUM_STUECK } from '../../src/audio/stuecke/baum';
 import { DAECHER_STUECK } from '../../src/audio/stuecke/daecher';
 import { RUMMEL_STUECK } from '../../src/audio/stuecke/rummel';
@@ -44,6 +46,8 @@ const STUECKE: { schluessel: MusicId; def: SongDef }[] = [
   { schluessel: 'rampe', def: RAMPE_STUECK },
   { schluessel: 'kippbrett', def: KIPPBRETT_STUECK },
   { schluessel: 'orgel', def: ORGEL_STUECK },
+  { schluessel: 'seife', def: SEIFE_STUECK },
+  { schluessel: 'uhrturm', def: UHRTURM_STUECK },
 ];
 
 // Maßstab sind die vier ursprünglichen Rennstücke (in songs.ts) – weder die aus songs-neu.ts

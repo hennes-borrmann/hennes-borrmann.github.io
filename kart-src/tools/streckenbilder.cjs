@@ -398,6 +398,31 @@ const SHOTS = {
       [3, 256, -0.5],
     ],
   },
+  // Seifenwerk: über die Wanne mit dem Abfluss-Strudel, den Blasensteg mit seinem Düsenfeld und die Seifenbahn dahinter
+  seife: {
+    from: { xyz: [-215, 22, 20] },
+    to: { xyz: [-275, -6, 80] },
+    fov: 60,
+    karts: [
+      [1, 1290, 3],
+      [2, 1262, -2],
+      [3, 1318, 5],
+    ],
+  },
+  // Uhrturm: von Nordosten über die Galerie auf das Zifferblatt – der Minutenzeiger liegt zur Viertelstunde waagrecht als
+  // Brücke davor, drei Karts fahren darüber (die Rennzeit wird bei 4 s festgehalten: Zeiger still, Tor offen); links der
+  // Pendelbalken und die Schranke, rechts oben die Glocke in der Glockenstube.
+  uhrturm: {
+    from: { xyz: [34, 42, -152] },
+    to: { xyz: [-2, 25, -84] },
+    fov: 52,
+    karts: [
+      [1, 38, -1, 1],
+      [2, 58, 1.5, 1],
+      [3, 78, -0.5, 1],
+    ],
+    when: '(window.__ub || (window.__ub = setInterval(() => window.__kart.clock(4), 50)), (window.__un = (window.__un || 0) + 1) > 20)',
+  },
 };
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */
