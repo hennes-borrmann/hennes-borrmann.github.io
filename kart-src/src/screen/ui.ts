@@ -92,6 +92,8 @@ export interface LobbyModel {
   laps: number;
   /** 0 = Einzelrennen, sonst die Zahl der Rennen eines Turniers. */
   cupRaces: number;
+  /** Lostopf des Turniers: null = alle Strecken, sonst die eigene Auswahl. */
+  pool: number[] | null;
   /** Laufendes oder gerade beendetes Turnier. */
   cup: CupModel | null;
   /** Eigene Figur. */
@@ -134,6 +136,8 @@ export interface RaceHudModel {
   rolling: boolean;
   speedKmh: number;
   finished: boolean;
+  /** Reise nach Jerusalem: ausgeschieden (statt „Ziel!“). */
+  out?: boolean;
   /** Alle Fahrer in der aktuellen Reihenfolge. */
   order: { slot: number; name: string; me: boolean; done: boolean }[];
   /** Hinweis in der Bildmitte ("Letzte Runde!") oder null. */
@@ -172,6 +176,8 @@ export interface ResultRow {
   character: number;
   /** Fahrzeit in Sekunden, -1 = nicht im Ziel. */
   timeSec: number;
+  /** Reise nach Jerusalem: ausgeschieden. */
+  out?: boolean;
   /** Im Turnier: Sterne für dieses Rennen (fehlt, solange die Wertung noch nicht da ist). */
   gain?: number;
   /** Aussehen (Menschen; die KI hat keins). */
@@ -311,6 +317,12 @@ export interface UiHandlers {
   again(): void;
   /** Host: Einzelrennen (0) oder Turnier über so viele Rennen. */
   setCupRaces(races: number): void;
+  /** Host, Turnier: aus allen Strecken losen (false) oder aus der eigenen Auswahl (true). */
+  setPoolMode(own: boolean): void;
+  /** Host, eigener Lostopf: eine Strecke hinein- oder herausnehmen. */
+  togglePool(track: number): void;
+  /** Host, eigener Lostopf: alle Strecken hinein (true) oder alle heraus (false). */
+  fillPool(all: boolean): void;
   /** Host, im Turnier: nächste Strecke auslosen und weiterfahren. */
   nextRace(): void;
   /** Host: das Turnier beenden. */
@@ -385,6 +397,8 @@ export class ScreenUi {
   private lastResultsJson = '';
   /** Zuletzt gewählte Turnierlänge – gilt, wenn der Host von Einzelrennen auf Turnier schaltet. */
   private cupSize = 5;
+  /** Turnier mit eigenem Lostopf: Ein Tipp auf eine Strecke legt sie in den Topf oder nimmt sie heraus. */
+  private poolOwn = false;
   private drawRaf = 0;
   /** Abstimmung: gezeigte Nummer, Karte mit dem Fokus (Tastatur, Handy), Zeitbalken. */
   private voteShown = -1;
@@ -459,6 +473,23 @@ export class ScreenUi {
         on.setCupRaces(this.cupSize);
       });
     }
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-poolmode]')) {
+      btn.addEventListener('click', () => {
+        on.click('click');
+        const own = btn.dataset.poolmode === 'own';
+        on.setPoolMode(own);
+        // Eigene Auswahl aus der Lobby heraus: gleich zu den Strecken, dort wird gewählt.
+        if (own && btn.closest('#pool-box')) this.goStep(2);
+      });
+    }
+    $('pool-fill').addEventListener('click', () => {
+      on.click('click');
+      on.fillPool(true);
+    });
+    $('pool-empty').addEventListener('click', () => {
+      on.click('back');
+      on.fillPool(false);
+    });
     const chkBots = $<HTMLInputElement>('chk-bots');
     chkBots.addEventListener('change', () => {
       on.click('click');
@@ -684,12 +715,12 @@ export class ScreenUi {
       this.lastCharJson = charJson;
       this.renderCharacters(m);
     }
-    const setupJson = JSON.stringify([m.track, m.aiLevel, m.laps, m.bots, m.isHost, m.cupRaces, cupRunning, m.cup !== null]);
+    const setupJson = JSON.stringify([m.track, m.aiLevel, m.laps, m.bots, m.isHost, m.cupRaces, m.pool, cupRunning, m.cup !== null]);
     if (setupJson !== this.lastSetupJson) {
       this.lastSetupJson = setupJson;
       this.renderSetup(m);
     }
-    const cupJson = JSON.stringify([m.cup, m.cupRaces, m.isHost]);
+    const cupJson = JSON.stringify([m.cup, m.cupRaces, m.pool, m.isHost]);
     if (cupJson !== this.lastCupJson) {
       this.lastCupJson = cupJson;
       this.renderCup(m);
@@ -697,7 +728,8 @@ export class ScreenUi {
 
     let hint = '';
     if (m.isHost) {
-      if (m.waitingFor.length > 0) hint = `Noch nicht bereit: ${m.waitingFor.join(', ')}`;
+      if (m.cupRaces > 0 && !cupRunning && m.pool !== null && m.pool.length === 0) hint = 'Leg mindestens eine Strecke in den Lostopf.';
+      else if (m.waitingFor.length > 0) hint = `Noch nicht bereit: ${m.waitingFor.join(', ')}`;
       else if (m.players.length === 1) hint = m.bots ? 'Du kannst gegen die KI starten oder auf Mitspieler warten.' : 'Du kannst allein starten oder auf Mitspieler warten.';
       else hint = 'Alle bereit.';
     } else {
@@ -952,7 +984,7 @@ export class ScreenUi {
     }
 
     const flag = $('finish-flag');
-    const text = m.finished ? `Ziel! Platz ${m.place}` : '';
+    const text = m.finished ? (m.out ? `Raus! Platz ${m.place}` : `Ziel! Platz ${m.place}`) : '';
     if (m.finished) $('menu').hidden = true;
     if (this.hudCache.flag !== text) {
       this.hudCache.flag = text;
@@ -999,7 +1031,7 @@ export class ScreenUi {
   /** @param twist Ein Satz zur Eigenheit der Strecke (Verkehr, Lava …) – leer, wenn sie keine hat. */
   /** Spezialrunde: Plakette mit Bild, Name und Hinweis (null = ausblenden). */
   private renderModHud(m: ModHud | null): void {
-    const key = m ? `${m.id}|${m.note}|${m.tone}` : '';
+    const key = m ? `${m.id}|${m.name}|${m.note}|${m.tone}` : '';
     if (this.hudCache.mod === key) return;
     this.hudCache.mod = key;
     const el = $('rh-mod');
@@ -1008,8 +1040,8 @@ export class ScreenUi {
     if (el.dataset.mod !== String(m.id)) {
       el.dataset.mod = String(m.id);
       $('rh-mod-icon').innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true">${modDef(m.id).icon}</svg>`;
-      $('rh-mod-name').textContent = m.name;
     }
+    $('rh-mod-name').textContent = m.name;
     $('rh-mod-note').textContent = m.note;
     el.dataset.tone = m.tone;
   }
@@ -1030,9 +1062,9 @@ export class ScreenUi {
   }
 
   /** Minikarte neu zeichnen (läuft nicht jedes Bild – die App drosselt). */
-  drawMinimap(track: Track, karts: MapKart[], localSlot: number, things: SnapshotThing[] = []): void {
+  drawMinimap(track: Track, karts: MapKart[], localSlot: number, things: SnapshotThing[] = [], roller: { x: number; z: number; fx: number; fz: number } | null = null): void {
     this.minimap.setTrack(track);
-    this.minimap.draw(karts, localSlot, things);
+    this.minimap.draw(karts, localSlot, things, roller);
   }
 
   setCameraLabel(top: boolean): void {
@@ -1081,7 +1113,7 @@ export class ScreenUi {
           h('span', { class: 'result-place', text: `${r.place}.` }),
           face,
           h('span', { class: 'result-name' }, r.name, r.bot ? h('span', { class: 'tag', text: 'KI' }) : null, r.me ? h('span', { class: 'you', text: 'du' }) : null),
-          h('span', { class: 'result-time', text: r.timeSec >= 0 ? formatTime(r.timeSec) : 'nicht im Ziel' }),
+          h('span', { class: 'result-time', text: r.out ? 'ausgeschieden' : r.timeSec >= 0 ? formatTime(r.timeSec) : 'nicht im Ziel' }),
           cup ? h('span', { class: 'result-gain', text: r.gain === undefined ? '' : `+${r.gain} ★` }) : null,
         ),
       );
@@ -1368,6 +1400,11 @@ export class ScreenUi {
       btn.disabled = !m.isHost || running;
     }
     $('cup-size-box').hidden = !isCup;
+    $('pool-box').hidden = !isCup;
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('#pool-box [data-poolmode]')) {
+      btn.setAttribute('aria-pressed', String((btn.dataset.poolmode === 'own') === (m.pool !== null)));
+      btn.disabled = !m.isHost || running;
+    }
     for (const btn of document.querySelectorAll<HTMLButtonElement>('#cup-size button')) {
       btn.setAttribute('aria-pressed', String(Number(btn.dataset.races) === m.cupRaces));
       btn.disabled = !m.isHost || running;
@@ -1376,7 +1413,7 @@ export class ScreenUi {
       ? ''
       : running
         ? ''
-        : `${m.cupRaces} Rennen auf ausgelosten Strecken. Je Rennen gibt es einen Stern für jeden, den du hinter dir lässt – wer am Ende die meisten hat, gewinnt.`;
+        : `${m.cupRaces} Rennen auf ausgelosten Strecken${m.pool !== null ? ` (nur aus ${m.pool.length === 1 ? 'einer ausgewählten Strecke' : `${m.pool.length} ausgewählten Strecken`})` : ''}. Je Rennen gibt es einen Stern für jeden, den du hinter dir lässt – wer am Ende die meisten hat, gewinnt.`;
     const panel = $('cup-panel');
     panel.hidden = m.cup === null;
     if (m.cup) {
@@ -1727,7 +1764,8 @@ export class ScreenUi {
       ) as HTMLButtonElement;
       card.addEventListener('click', () => {
         this.on.click('click');
-        this.on.setTrack(i);
+        if (this.poolOwn) this.on.togglePool(i);
+        else this.on.setTrack(i);
       });
       list.append(card);
     }
@@ -1744,22 +1782,46 @@ export class ScreenUi {
   private renderSetup(m: LobbyModel): void {
     this.buildTracks();
     const list = $('track-list');
-    // Im Turnier wird nicht gewählt, sondern gelost: alle Strecken liegen im Topf.
+    // Im Turnier wird nicht gewählt, sondern gelost: alle Strecken liegen im Topf – oder die eigene Auswahl des Hosts.
     const pool = m.cupRaces > 0;
+    const own = pool && m.pool !== null;
+    const cupRunning = m.cup !== null && !m.cup.over;
+    const inPool = (i: number): boolean => !own || m.pool!.includes(i);
+    const poolSize = own ? m.pool!.filter((t) => t < OFFERED_TRACKS).length : OFFERED_TRACKS;
+    this.poolOwn = own && m.isHost && !cupRunning;
     list.dataset.pool = String(pool);
+    list.dataset.own = String(own);
     $('step2-label').textContent = pool ? 'Lostopf' : 'Strecke';
-    $('track-head').textContent = pool ? 'Lostopf' : m.isHost ? 'Wähle die Strecke' : 'Die Strecke';
-    $('track-sub').textContent = pool
-      ? `Im Turnier wird nicht gewählt: Vor jedem Rennen lost der Streifen eine dieser ${OFFERED_TRACKS} Strecken aus.`
-      : m.isHost
+    $('track-head').textContent = pool ? (own ? 'Dein Lostopf' : 'Lostopf') : m.isHost ? 'Wähle die Strecke' : 'Die Strecke';
+    $('track-sub').textContent = !pool
+      ? m.isHost
         ? `${OFFERED_TRACKS} Strecken – tippe eine an.`
-        : 'Die Strecke wählt der Host.';
+        : 'Die Strecke wählt der Host.'
+      : !own
+        ? `Im Turnier wird nicht gewählt: Vor jedem Rennen lost der Streifen eine dieser ${OFFERED_TRACKS} Strecken aus.`
+        : this.poolOwn
+          ? 'Tippe Strecken an, um sie in den Topf zu legen oder herauszunehmen. Gelost wird nur aus dem Topf.'
+          : m.isHost
+            ? 'Während das Turnier läuft, bleibt der Topf, wie er ist.'
+            : 'Den Lostopf stellt der Host zusammen. Gelost wird nur aus diesen Strecken.';
     list.querySelectorAll<HTMLButtonElement>('.track-card').forEach((card, i) => {
       const on = !pool && i === m.track;
       card.dataset.on = String(on);
-      card.disabled = !m.isHost || pool;
-      card.setAttribute('aria-pressed', String(on));
+      card.dataset.in = String(inPool(i));
+      card.disabled = !m.isHost || (pool && !this.poolOwn);
+      card.setAttribute('aria-pressed', String(own ? inPool(i) : on));
     });
+    const tools = $('pool-tools');
+    tools.hidden = !pool;
+    for (const btn of tools.querySelectorAll<HTMLButtonElement>('[data-poolmode]')) {
+      btn.setAttribute('aria-pressed', String((btn.dataset.poolmode === 'own') === own));
+      btn.disabled = !m.isHost || cupRunning;
+    }
+    const count = $('pool-count');
+    count.textContent = own ? `${poolSize} von ${OFFERED_TRACKS}` : `Alle ${OFFERED_TRACKS}`;
+    count.dataset.empty = String(own && poolSize === 0);
+    $('pool-fill').hidden = !this.poolOwn;
+    $('pool-empty').hidden = !this.poolOwn;
 
     // Detail der gewählten Strecke – oder der Lostopf
     const t = getTrack(Math.max(0, Math.min(OFFERED_TRACKS - 1, m.track)));
@@ -1771,13 +1833,17 @@ export class ScreenUi {
     if (pool) {
       img.removeAttribute('src');
       sumImg.removeAttribute('src');
-      $('td-meta').replaceChildren(h('span', { text: `Turnier · ${m.cupRaces} Rennen` }));
+      const strecken = poolSize === 1 ? '1 Strecke' : `${poolSize} Strecken`;
+      $('td-meta').replaceChildren(h('span', { text: `Turnier · ${m.cupRaces} Rennen` }), h('span', { text: own ? `Lostopf: ${strecken}` : 'Alle Strecken' }));
       $('td-name').textContent = 'Wird ausgelost';
-      $('td-blurb').textContent =
-        'Vor jedem Rennen läuft ein Streifen mit allen Strecken durch und bleibt auf einer stehen. Keine kommt zweimal dran, bevor nicht alle anderen gefahren sind.';
+      $('td-blurb').textContent = own
+        ? poolSize === 0
+          ? 'Der Topf ist leer. Leg mindestens eine Strecke hinein, sonst lässt sich das Turnier nicht starten.'
+          : `Vor jedem Rennen läuft ein Streifen mit den Strecken aus deinem Topf durch und bleibt auf einer stehen. Keine kommt zweimal dran, bevor nicht alle ${strecken} gefahren sind${poolSize < m.cupRaces ? ' – danach geht es von vorn los' : ''}.`
+        : 'Vor jedem Rennen läuft ein Streifen mit allen Strecken durch und bleibt auf einer stehen. Keine kommt zweimal dran, bevor nicht alle anderen gefahren sind.';
       $('td-twist').textContent = '';
-      $('sum-track-name').textContent = 'Lostopf';
-      $('sum-track-meta').textContent = `${m.laps} Runden · Strecke wird ausgelost`;
+      $('sum-track-name').textContent = own ? 'Eigener Lostopf' : 'Lostopf';
+      $('sum-track-meta').textContent = `${m.laps} Runden · ${own ? `aus ${strecken} gelost` : 'Strecke wird ausgelost'}`;
     } else {
       const src = trackImage(t);
       if (img.getAttribute('src') !== src) img.src = src;

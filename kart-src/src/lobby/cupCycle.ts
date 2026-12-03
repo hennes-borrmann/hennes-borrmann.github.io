@@ -26,3 +26,28 @@ export function saveCycle(cycle: TrackCycle): void {
     // (Kein Speicher: Die Reihum gilt dann nur innerhalb eines Turniers.)
   }
 }
+
+// Der eigene Lostopf des Gastgebers: Welche Strecken er zuletzt ausgewählt hat, merkt sich sein Browser – so steht die
+// Auswahl beim nächsten Mal wieder da, wenn er „Eigene Auswahl“ wählt. Ob überhaupt aus einer eigenen Auswahl gelost
+// wird, entscheidet er in jeder Lobby neu (vorgegeben: alle Strecken).
+
+const POOL_KEY = 'kart.lostopf';
+
+/** Zuletzt gewählte eigene Auswahl (Streckennummern); fehlt sie oder ist sie kaputt: leer. */
+export function loadPool(): number[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(POOL_KEY) ?? 'null') as unknown;
+    if (Array.isArray(raw)) return raw.filter((t): t is number => Number.isInteger(t) && t >= 0);
+  } catch {
+    // (Kein Speicher.)
+  }
+  return [];
+}
+
+export function savePool(pool: readonly number[]): void {
+  try {
+    localStorage.setItem(POOL_KEY, JSON.stringify(pool));
+  } catch {
+    // (Kein Speicher: Die Auswahl gilt dann nur in dieser Lobby.)
+  }
+}

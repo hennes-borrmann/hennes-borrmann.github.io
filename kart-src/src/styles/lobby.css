@@ -720,6 +720,66 @@
   border-style: dashed;
 }
 
+/* Turnier mit eigenem Lostopf: was drin ist, trägt einen Haken; der Rest tritt zurück. */
+.track-list[data-own="true"] .track-card[data-in="false"] {
+  opacity: 0.42;
+  filter: grayscale(0.85);
+}
+
+.track-list[data-own="true"] .track-card[data-in="false"]:not(:disabled):hover {
+  opacity: 0.75;
+  filter: none;
+}
+
+.track-list[data-own="true"] .track-card[data-in="true"] {
+  border-style: solid;
+  border-color: var(--accent);
+}
+
+.track-list[data-own="true"] .track-card[data-in="true"]::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%2315130a' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 18px no-repeat,
+    var(--accent);
+  box-shadow: 3px 3px 0 #000;
+}
+
+.pool-tools {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 6px;
+}
+
+.pool-tools[hidden] {
+  display: none;
+}
+
+.pool-tools .seg button {
+  padding-inline: 14px;
+}
+
+.pool-count {
+  min-width: 9ch;
+  font: 800 15px/1 var(--font-display);
+  font-style: italic;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.pool-count[data-empty="true"] {
+  color: var(--bad, #ff6b5e);
+}
+
 .track-detail {
   min-height: 0;
   display: flex;

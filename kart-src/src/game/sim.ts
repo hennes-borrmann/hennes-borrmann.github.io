@@ -154,17 +154,25 @@ import { BLASE_INDEX, BLASE_MARGIN, BLASE_RING_BIT, BLASE_RING_HALF, BLASE_RING_
 import {
   BOUNCE_BACK,
   BOUNCE_UP,
+  LAVA_EDGE,
   MOD_BOUNCY,
   MOD_GIANTS,
+  MOD_LAVA,
   MOD_LEADFOOT,
   MOD_MOON,
   MOD_NONE,
   MOD_PINBALL,
   MOD_SOAP,
+  MOD_SONIC,
+  MOD_STORM,
   MOON_GRAVITY,
   PINBALL_GAIN,
   PINBALL_KICK,
+  SONIC_ACCEL,
+  SONIC_SPEED,
+  STORM_AIR,
   bounceNow,
+  stormPush,
 } from './mods';
 import {
   EDGE_BAND,
@@ -177,6 +185,8 @@ import {
   EDGE_RIVER,
   EDGE_GAP,
   EDGE_GLIDE,
+  EDGE_FREE_L,
+  EDGE_FREE_R,
   EDGE_OPEN_L,
   EDGE_OPEN_R,
   NO_GROUND,
@@ -680,6 +690,12 @@ const HOOK_GLIDE_AHEAD = 60;
 const HOOK_STALLED = 12;
 const SHIELD_TICKS = 130;
 export const KART_RADIUS = 1.0;
+
+/**
+ * Der Boden ist Lava (Spezialrunde): Abschnitte ohne Lava neben der Fahrbahn – Lücken und Flugstrecken (dort ist man in der
+ * Luft), Fluss, Schiene, Trommel, Schwebeband, Fassade und schwimmende Stücke (eigene Regeln für den Rand).
+ */
+export const LAVA_SKIP = EDGE_GAP | EDGE_GLIDE | EDGE_RIVER | EDGE_RAIL | EDGE_DRUM | EDGE_BAND | EDGE_TWIST | EDGE_FLOAT;
 /** Item-Kiste: so nah (Mitte des Karts zur Kiste, waagrecht) wird sie eingesammelt. */
 export const BOX_RADIUS = 2.0;
 /** Rollreifen, Ölfleck, Brummkreisel: so groß sind sie für den Treffer (hostGame.ts; der Autopilot plant damit). */
@@ -1736,12 +1752,57 @@ function stepBalls(t: Track, s: KartState, time: number): number {
   return ev;
 }
 
+/** Nach einem Absturz (oder in der Lava) an der Rücksetzstelle des Abschnitts neu aufsetzen. */
+function respawnKart(s: KartState, time: number, itemBtn: boolean): void {
+  const t = TRACK;
+  const r = t.respawn[s.seg];
+  s.seg = r;
+  s.x = t.px[r];
+  s.z = t.pz[r];
+  s.y = t.py[r] + RESPAWN_HEIGHT + boardLift(t, r, 0, 0, time);
+  s.heading = trackHeading(t, r);
+  s.vx = 0;
+  s.vy = 0;
+  s.vz = 0;
+  s.respawn = RESPAWN_TICKS;
+  s.boost = 0;
+  s.driftDir = 0;
+  s.driftCharge = 0;
+  s.spin = 0;
+  s.stall = 0;
+  s.wing = 0;
+  s.robot = 0;
+  s.springChain = 0;
+  s.tap &= TAP_HELD;
+  s.blase = 0;
+  dropHook(s);
+  s.shield = RESPAWN_TICKS + 70;
+  s.flags = FLAG_AIR | (itemBtn ? FLAG_ITEM_HELD : 0);
+}
+
+/** Fluss (EDGE_RIVER) hier oder in den nächsten SONIC_RIVER_AHEAD Metern – dort gilt Überschall nicht. */
+const SONIC_RIVER_AHEAD = 40;
+function riverSoon(t: Track, seg: number): boolean {
+  if (t.rivers.length === 0 || seg < 0 || seg >= t.total) return false;
+  let i = seg;
+  for (let m = 0; m <= SONIC_RIVER_AHEAD; m += t.step) {
+    if ((t.edge[i] & EDGE_RIVER) !== 0) return true;
+    i = t.next[i];
+    if (i < 0) return false;
+  }
+  return false;
+}
+
 export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   const t = TRACK;
   let ev = 0;
   const mod = env.mod ?? MOD_NONE;
   // Mondscheinfahrt: dieselbe Physik wie auf der Mondbasis, nur überall (und dort noch leichter).
   const grav = t.gravity * (mod === MOD_MOON ? MOON_GRAVITY : 1);
+  // Überschall: mehr Höchsttempo, Schub und Beschleunigung (Trampoline und Sprünge des Roboters bleiben, wie sie sind).
+  // Auf dem Fluss und kurz davor nicht: Die Flöße sind auf das gewöhnliche Tempo bemessen, schneller schießt man darüber hinaus.
+  const sonic = mod === MOD_SONIC && !riverSoon(t, s.seg);
+  const speedF = env.speedFactor * (sonic ? SONIC_SPEED : 1);
 
   // --- Trampolin: Zeit seit dem letzten Federn und der Drift-Druck fürs Timing ---
   // (Vor allen Sonderfällen – auch am Drachen oder im Neuaufsetzen gilt ein gehaltener Knopf nie als frisch.)
@@ -2110,10 +2171,10 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
 
     // --- Beschleunigen und Bremsen ---
     const boosting = s.boost > 0;
-    let vmax = V_MAX * env.speedFactor * ch.vmax * (golden ? Math.max(1, ground.speed) : ground.speed) * (golden ? GOLD_VMAX : big ? BIG_VMAX : small ? SMALL_VMAX : 1);
+    let vmax = V_MAX * speedF * ch.vmax * (golden ? Math.max(1, ground.speed) : ground.speed) * (golden ? GOLD_VMAX : big ? BIG_VMAX : small ? SMALL_VMAX : 1);
     // Neben der Fahrbahn bremst es – außer mit Get Gold.
     const rough = wasOffroad && !golden;
-    if (boosting) vmax = V_BOOST * env.speedFactor;
+    if (boosting) vmax = V_BOOST * speedF;
     else if (rough) vmax *= ch.offroad;
     if (s.stall > 0) vmax *= STALL_FACTOR;
     if (s.flat > 0) vmax *= FLAT_FACTOR;
@@ -2157,7 +2218,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
       if (vf < vmax) vf = Math.min(vmax, vf + BOOST_ACCEL * DT);
       else vf = Math.max(vmax, vf - 10 * DT);
     } else if (gas && !brake) {
-      if (vf < vmax) vf = Math.min(vmax, vf + ACCEL * ch.accel * (golden ? GOLD_ACCEL : big ? BIG_ACCEL : small ? SMALL_ACCEL : 1) * (golden ? Math.max(1, ground.accel) : ground.accel) * (diving ? DIVE_ACCEL : 1) * (1 - (0.75 * Math.max(0, vf)) / vmax) * DT);
+      if (vf < vmax) vf = Math.min(vmax, vf + ACCEL * (sonic ? SONIC_ACCEL : 1) * ch.accel * (golden ? GOLD_ACCEL : big ? BIG_ACCEL : small ? SMALL_ACCEL : 1) * (golden ? Math.max(1, ground.accel) : ground.accel) * (diving ? DIVE_ACCEL : 1) * (1 - (0.75 * Math.max(0, vf)) / vmax) * DT);
       else vf = Math.max(vmax, vf - (rough ? 34 : 10) * DT);
     } else if (brake) {
       if (vf > 0.4) vf = Math.max(0, vf - BRAKE * ground.brake * DT);
@@ -2174,7 +2235,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     const speed = Math.hypot(vf, vl);
     vl *= Math.exp(-GLIDE_GRIP * DT);
     vf = (vf < 0 ? -1 : 1) * Math.sqrt(Math.max(0, speed * speed - vl * vl));
-    const cruise = (s.boost > 0 ? V_BOOST : (winged ? WING_SPEED : GLIDE_SPEED) * ch.vmax) * env.speedFactor * (s.stall > 0 ? STALL_FACTOR : 1);
+    const cruise = (s.boost > 0 ? V_BOOST : (winged ? WING_SPEED : GLIDE_SPEED) * ch.vmax) * speedF * (s.stall > 0 ? STALL_FACTOR : 1);
     if (env.canDrive && !spinning) vf += Math.max(-GLIDE_ACCEL * DT, Math.min(GLIDE_ACCEL * DT, cruise - vf));
   }
   s.vx = fx * vf + rx * vl;
@@ -2280,6 +2341,17 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     const blow = windPush(t, seg0, along0, lat0, env.time);
     if (blow !== 0) {
       const f = wasAir ? WIND_AIR : 1;
+      s.x += rightX(t, seg0) * blow * f * DT;
+      s.z += rightZ(t, seg0) * blow * f * DT;
+      if (Math.abs(blow) > 1.5 && ((env.time % 20) + 20) % 20 === 0) ev |= EV_WIND;
+    }
+  }
+
+  // Orkan (Spezialrunde): Die Böe schiebt quer über die Fahrbahn, überall – in der Luft stärker.
+  if (mod === MOD_STORM && env.canDrive) {
+    const blow = stormPush(env.time);
+    if (blow !== 0) {
+      const f = wasAir ? STORM_AIR : 1;
       s.x += rightX(t, seg0) * blow * f * DT;
       s.z += rightZ(t, seg0) * blow * f * DT;
       if (Math.abs(blow) > 1.5 && ((env.time % 20) + 20) % 20 === 0) ev |= EV_WIND;
@@ -2637,33 +2709,27 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   // --- Absturz ---
   // (Auf einem Kippbrett gemessen an der Platte, wie sie gerade liegt.)
   if (s.y < t.py[s.seg] + boardLift(t, s.seg, along, lat, env.time) - (t.edge[s.seg] & EDGE_GLIDE ? GLIDE_FALL : t.fallDepth)) {
-    const r = t.respawn[s.seg];
-    s.seg = r;
-    s.x = t.px[r];
-    s.z = t.pz[r];
-    s.y = t.py[r] + RESPAWN_HEIGHT + boardLift(t, r, 0, 0, env.time);
-    s.heading = trackHeading(t, r);
-    s.vx = 0;
-    s.vy = 0;
-    s.vz = 0;
-    s.respawn = RESPAWN_TICKS;
-    s.boost = 0;
-    s.driftDir = 0;
-    s.driftCharge = 0;
-    s.spin = 0;
-    s.stall = 0;
-    s.wing = 0;
-    s.robot = 0;
-    s.springChain = 0;
-    s.tap &= TAP_HELD;
-    s.blase = 0;
-    dropHook(s);
-    s.shield = RESPAWN_TICKS + 70;
-    s.flags = FLAG_AIR | (itemBtn ? FLAG_ITEM_HELD : 0);
+    respawnKart(s, env.time, itemBtn);
     return ev | EV_FALL;
   }
 
-  if (!air && Math.abs(lat - (t.swaying && t.floatA[s.seg] >= 0 ? swayAt(t, s.seg, along, env.time) : 0)) > t.rh[s.seg] + 0.3) flags |= FLAG_OFFROAD;
+  const sideOff = Math.abs(lat - (t.swaying && t.floatA[s.seg] >= 0 ? swayAt(t, s.seg, along, env.time) : 0)) - t.rh[s.seg];
+  if (!air && sideOff > 0.3) flags |= FLAG_OFFROAD;
+  // Der Boden ist Lava (Spezialrunde): Wer deutlich neben die Fahrbahn gerät, verbrennt sich und wird zurückgesetzt wie nach
+  // einem Absturz. Im Gold ist man feuerfest. (An Gabelung und Einmündung geht der Boden zur anderen Fahrbahn hin weiter –
+  // dort ist keine Lava; ebenso wenig auf Sonderstrecken, LAVA_SKIP.)
+  if (
+    mod === MOD_LAVA &&
+    !air &&
+    env.canDrive &&
+    sideOff > LAVA_EDGE &&
+    (t.edge[s.seg] & (LAVA_SKIP | (lat < 0 ? EDGE_FREE_L : EDGE_FREE_R))) === 0 &&
+    !goldOn(s) &&
+    s.respawn === 0
+  ) {
+    respawnKart(s, env.time, itemBtn);
+    return ev | EV_FALL | EV_BURN;
+  }
 
   // --- Geysire, Lavabomben, Stampfpressen ---
   for (const p of t.pulses) {

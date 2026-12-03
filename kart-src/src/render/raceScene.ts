@@ -119,7 +119,8 @@ import { blaseRings } from '../game/blasen';
 import { ballPose, boardGradient, boardLift, boardTurning, boardWarning, newBallPose } from '../game/brett';
 import { RACE_COUNTDOWN, RACE_RESULTS, THING_DRILL, THING_SMOKE, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
 import { PLAYER_COLORS } from '../util/players';
-import { MOD_BOBBLE, MOD_BOMB, MOD_SWAP } from '../game/mods';
+import { BOBBLE_REACH, MOD_BLIND, MOD_BOBBLE, MOD_BOMB, MOD_CHAIRS, MOD_LAVA, MOD_SONIC, MOD_SWAP, activeMod, blindSeen } from '../game/mods';
+import { ModScene } from './modScene';
 import type { PlayerLook } from '../net/protocol';
 import { toonMaterial as bombToon, withOutline as bombOutline } from './toon';
 import { BlobShadows, Bolts, ComicPops, LightPools, Particles, SkidMarks, SpeedLines } from './effects';
@@ -936,6 +937,14 @@ export class RaceScene {
   private readonly empHit: KartView[] = [];
   /** Teilchen für Bausteine, die das Teilchensystem nicht kennen (Items, Hindernisse). */
   private readonly fx: FxSink;
+  /** Spezialrunden mit eigenen Dingen in der Welt (Walze, Meteoriten, Lava, Sturm …). */
+  private readonly modScene: ModScene;
+  /** Die gerade geltende Modifikation (beim Glücksrad die gedrehte) und wer bei der Reise nach Jerusalem raus ist. */
+  private modNow = 0;
+  private outNow = 0;
+  private blindWas = 1;
+  /** Zuschauen (raus bei der Reise nach Jerusalem): wem die Kamera folgt. */
+  private watching = -1;
 
   private quality: Quality;
   private level = 1;
@@ -1068,6 +1077,15 @@ export class RaceScene {
       spark: (x, y, z, vx, vy, vz, life, size, color, gravity = 9) => this.sparks.emit(x, y, z, vx, vy, vz, life, size, c.set(color), -size * 0.8, gravity, 1),
       puff: (x, y, z, vx, vy, vz, life, size, color, grow = 0, gravity = 0) => this.puffs.emit(x, y, z, vx, vy, vz, life, size, c.set(color), grow, gravity, 1.5, 0.95),
     };
+    this.modScene = new ModScene({
+      fx: this.fx,
+      burst: (x, y, z, count, speed, hex, glow, size, life, up) => this.burst(x, y, z, count, speed, hex, glow, size, life, up),
+      popAt: (word, x, y, z, style, size) => this.pops.show(word, x, y, z, style, size),
+      sound: (kind, x, y, z, reach) => this.emitAt(kind, x, y, z, reach),
+      soundHere: (kind) => this.onEvent?.({ kind, slot: this.localSlot, local: true, pan: 0, gain: 1 }),
+      shake: (amount) => (this.shake = Math.max(this.shake, amount)),
+    });
+    this.scene.add(this.modScene.group);
     this.camera.add(this.speedLines.mesh);
     window.addEventListener('resize', () => this.resize());
     this.resize();
@@ -1082,6 +1100,7 @@ export class RaceScene {
   release(): void {
     try {
       this.disposeWorld();
+      this.modScene.dispose();
       this.renderer.dispose();
     } catch (err) {
       console.error(err);
@@ -1116,6 +1135,7 @@ export class RaceScene {
     this.grapples = new Grapples(this.level > 0);
     this.scene.add(this.world.group, this.things.group, this.glueShots.group, this.grapples.group);
     this.mechanics = buildMechanics(TRACK, this.level > 0, this.world);
+    this.modScene.setTrack(TRACK);
     this.passSide = new Int8Array(TRACK.vehicles.length);
     for (const m of this.mechanics) this.scene.add(m.group);
     this.world.group.name = 'Welt';
@@ -1153,6 +1173,11 @@ export class RaceScene {
       ['WINZIG!', 'cool'],
       ['RIESIG!', 'hot'],
       ['ZURÜCK!', 'hot'],
+      ['RAUS!', 'hot'],
+      ['BESCHERUNG!', 'warm'],
+      ['DREH!', 'warm'],
+      ['ZSSSCH!', 'hot'],
+      ['BOING!', 'cool'],
     ]);
     this.applyLevel();
   }
@@ -1213,6 +1238,9 @@ export class RaceScene {
     if (this.reticle) this.reticle.visible = false;
     this.bolts.clear();
     this.threat = 0;
+    this.modScene.reset();
+    this.watching = -1;
+    this.blindWas = 1;
     for (const k of this.karts.values()) {
       k.fresh = true;
       // (Ein Haken aus dem vorigen Rennen ist damit weg – ohne Abschiedston.)
@@ -3173,10 +3201,15 @@ export class RaceScene {
       }
       if (e.respawn > 0 && k.respawn === 0) {
         // Der Effekt gehört dorthin, wo das Kart verschwunden ist – nicht an den neuen Platz.
-        const th = this.track.def.theme;
+        // (Der Boden ist Lava: verbrannt, nicht gefallen.)
+        const th = this.modNow === MOD_LAVA ? 'glut' : this.track.def.theme;
         const p = k.visual.root.position;
         this.pops.show(th === 'klippe' ? 'PLATSCH!' : th === 'glut' ? 'ZSSSCH!' : 'HUCH!', p.x, p.y + 5, p.z, th === 'glut' ? 'hot' : 'cool', 4.4);
         this.burst(p.x, p.y + 1.5, p.z, 18, 7, th === 'glut' ? 0xff9a1f : 0xc9f4ff, th === 'glut', 0.9, 0.9, 9);
+        if (this.modNow === MOD_LAVA) {
+          this.burst(p.x, p.y + 0.6, p.z, 14, 4, 0x3a3236, false, 1.1, 1.2, 5);
+          this.emit('burn', k, local);
+        }
         this.emit('fall', k, local);
         k.hasTrail = false;
       }
@@ -3259,7 +3292,7 @@ export class RaceScene {
         this.pop('SOG!', e, 'cool', 3.2);
         this.emit('draft', k, local);
       }
-      if (e.finished && !k.finished) {
+      if (e.finished && !k.finished && (this.outNow & (1 << e.slot)) === 0) {
         this.pop('ZIEL!', e, 'warm', 4.6);
         for (const c of PLAYER_COLORS) this.burst(e.x, e.y + 2, e.z, 9, 8, parseInt(c.slice(1), 16), false, 0.4, 1.4, 9);
         this.emit('finish', k, local);
@@ -3338,6 +3371,16 @@ export class RaceScene {
     this.goldList.length = 0;
     for (const e of entities) if (goldOn(e) && e.respawn === 0) this.goldList.push(e);
     this.localSlot = localSlot;
+    // Spezialrunde: was gerade gilt (Glücksrad: die gedrehte), wer raus ist, ob die anderen gerade zu sehen sind.
+    const mod = activeMod(race.mod, race.modA);
+    this.modNow = mod;
+    this.outNow = race.mod === MOD_CHAIRS ? race.modA : 0;
+    const seen = mod === MOD_BLIND ? blindSeen(race.time) : 1;
+    // Blinde Kuh: Blitzen sie auf, zuckt um jedes andere Kart ein heller Kranz.
+    if (seen >= 0.5 && this.blindWas < 0.5) {
+      for (const e of entities) if (e.slot !== localSlot && e.respawn === 0 && !e.finished) this.burst(e.x, e.y + 1, e.z, 8, 5, 0xffffff, true, 0.5, 0.3, 1.5);
+    }
+    this.blindWas = seen;
     this.empFrom.length = 0;
     this.empHit.length = 0;
     this.shadows.begin();
@@ -3353,7 +3396,9 @@ export class RaceScene {
       const k = this.kartView(e.slot, e.char);
       k.seen = true;
       k.visual.firstPerson = local && fpWanted && !e.finished;
-      k.visual.bobble = race.mod === MOD_BOBBLE;
+      k.visual.bobble = mod === MOD_BOBBLE;
+      // Nicht zu sehen: bei der Blinden Kuh die anderen (bis auf das Aufblitzen), bei der Reise nach Jerusalem, wer raus ist.
+      const ghost = (!local && seen < 0.5) || (this.outNow & (1 << e.slot)) !== 0;
       // Spezialrunde „Bäumchen wechsel dich“: Der Platztausch ist ein Schnitt wie ein Portal – mit goldenen Wolken.
       if (race.mod === MOD_SWAP && t.portals.length === 0) {
         if (!k.fresh && e.respawn === 0 && k.respawn === 0 && e.rocket === 0 && k.rocket === 0 && Math.abs(e.x - k.lastX) + Math.abs(e.z - k.lastZ) > 10) {
@@ -3532,6 +3577,7 @@ export class RaceScene {
       // die Flunder soll man sehen.
       // (Aus dem Cockpit blinkt nichts: Das eigene Kart füllt dort das halbe Bild.)
       root.visible = k.visual.firstPerson || !(e.shield > 0 && e.spin === 0 && e.respawn === 0 && e.flat === 0 && Math.floor(this.time * 14) % 2 === 0);
+      if (ghost) root.visible = false;
       // Roboter und Klebepistole: Zeit seit dem Auslösen (weich – fremde Karts melden sie nur stoßweise); die Pistole zielt
       // auf das gezeigte Ziel (im Raum dieses Karts). Kleckse auf Gesicht und Haube, solange der Kleber klebt.
       k.robotT = followTicks(k.robotT, e.robot, dt);
@@ -3559,7 +3605,9 @@ export class RaceScene {
       }
       k.visual.update(dt, pose);
 
-      if (ground !== NO_GROUND && e.respawn === 0 && !flying && twistK) {
+      if (ghost) {
+        // (kein Schatten, kein Lichtfächer)
+      } else if (ground !== NO_GROUND && e.respawn === 0 && !flying && twistK) {
         // An der Fassade liegt der Schatten mit an der Wand: den Bodenpunkt und die Neigung mitdrehen.
         this.e1.set(groundPitch, e.heading, groundRoll);
         this.q1.setFromEuler(this.e1).premultiply(this.dq);
@@ -3580,7 +3628,7 @@ export class RaceScene {
 
       // Autopilot: Lenkrad über der Figur, zur Kamera gedreht; es lenkt mit, so wie sich das Kart gerade dreht. Nur über
       // fremden Karts – beim eigenen stünde es mitten im Blick nach vorn (dort zeigt die Anzeige oben die Restzeit).
-      k.autoK = Math.max(0, Math.min(1, e.auto > 0 && !local ? k.autoK + dt / 0.25 : k.autoK - dt / 0.2));
+      k.autoK = Math.max(0, Math.min(1, e.auto > 0 && !local && !ghost ? k.autoK + dt / 0.25 : k.autoK - dt / 0.2));
       if (k.autoK > 0) {
         // (Gold für den Super-Autopiloten – wechselt die Art, wird das Lenkrad neu gebaut.)
         const sup = e.autoLen > AUTO_TICKS;
@@ -3620,7 +3668,7 @@ export class RaceScene {
         const bombed = race.mod === MOD_BOMB && race.modA === e.slot ? 1.1 : 0;
         k.label.position.set(e.x, e.y + 2.5 + ls * 0.4 + k.autoK * 0.75 + bombed, e.z);
         if (twistK && this.twistTurn(e.x, e.z, e.seg)) this.twistApply(k.label.position);
-        k.label.visible = dist < 90 && dist > 8;
+        k.label.visible = dist < 90 && dist > 8 && !ghost;
       }
     }
     for (const k of this.karts.values()) {
@@ -3632,6 +3680,7 @@ export class RaceScene {
     }
     this.bumps(entities, localSlot);
     this.bombView(race, entities, localSlot, dt);
+    this.modScene.frame(race, mod, entities, me, things, dt, this.time);
     // Autopilot: die geplante Bahn vor dem eigenen Kart (nur hier – die anderen sehen sie nicht)
     this.autoPathView.update(me ? this.autoPath : [], me ? [me.x, me.y, me.z, me.seg] : [], !!me && autoCalcLeft(me) > 0, this.time, dt);
     // Kurzschluss: vom Auslöser springt ein Blitz zu jedem, den es erwischt hat.
@@ -3709,11 +3758,27 @@ export class RaceScene {
     }
     if (this.fpWas && !this.cockpit.active) this.camReady = false;
     this.fpWas = this.cockpit.active;
-    this.updateCamera(me, meView, race, dt);
+    // Raus bei der Reise nach Jerusalem: Die Kamera folgt dem Führenden (ein Schnitt, wenn er wechselt).
+    let camE = me;
+    let camK = meView;
+    if (me && (this.outNow & (1 << me.slot)) !== 0 && race.phase !== RACE_RESULTS) {
+      let lead: RenderEntity | null = null;
+      for (const e of entities) if ((this.outNow & (1 << e.slot)) === 0 && !e.finished && (!lead || e.place < lead.place)) lead = e;
+      const lk = lead ? this.karts.get(lead.slot) : undefined;
+      if (lead && lk) {
+        if (this.watching !== lead.slot) this.camReady = false;
+        this.watching = lead.slot;
+        camE = lead;
+        camK = lk;
+      }
+    } else this.watching = -1;
+    this.updateCamera(camE, camK, race, dt);
     // Tempostriche: voll bei Schub, sonst bei hohem Tempo – und im Windschatten wachsen sie mit der Ladung.
     const wake = me ? (me.draft >= DRAFT_PULL_FROM ? 0.8 : (me.draft / DRAFT_FULL) * 0.5) : 0;
     // (Am Enterhaken: voll, solange die Leine zieht.)
-    const fast = me ? Math.max(wake, me.boost > 0 || me.tow > 0 || me.hook > HOOK_LATCH ? 1 : Math.hypot(me.vx, me.vz) > V_MAX * 1.08 ? 0.45 : 0) : 0;
+    let fast = me ? Math.max(wake, me.boost > 0 || me.tow > 0 || me.hook > HOOK_LATCH ? 1 : Math.hypot(me.vx, me.vz) > V_MAX * 1.08 ? 0.45 : 0) : 0;
+    // Überschall: Über dem gewöhnlichen Höchsttempo ziehen die Striche immer.
+    if (mod === MOD_SONIC && me && Math.hypot(me.vx, me.vz) > V_MAX * 0.95) fast = Math.max(fast, 0.7);
     this.speedLines.update(dt, this.time, fast, this.camera.aspect);
     this.world.update(this.time, dt, this.camera.position, race.boxes, this.fx, this.mechTime);
     if (this.needsCompile) {
@@ -4004,12 +4069,15 @@ export class RaceScene {
         const a = entities[i];
         const b = entities[j];
         if (Math.abs(a.y - b.y) > 1.6 || a.respawn > 0 || b.respawn > 0) continue;
+        if ((this.outNow & ((1 << a.slot) | (1 << b.slot))) !== 0) continue;
         // (Ein Gold-Kart rempelt nicht, es haut um – das meldet der Treffer.)
         if (goldOn(a) !== goldOn(b)) continue;
         const dx = b.x - a.x;
         const dz = b.z - a.z;
         const d = Math.hypot(dx, dz);
-        if (d > 2.2 || d < 1e-3) continue;
+        // (Wackelköpfe: Die Köpfe stoßen schon aneinander, bevor sich die Karts berühren.)
+        const bobble = this.modNow === MOD_BOBBLE;
+        if (d > 2.2 + (bobble ? 2 * BOBBLE_REACH : 0) || d < 1e-3) continue;
         const closing = ((a.vx - b.vx) * dx + (a.vz - b.vz) * dz) / d;
         const ka = this.karts.get(a.slot);
         const kb = this.karts.get(b.slot);
@@ -4017,7 +4085,8 @@ export class RaceScene {
         ka.bumpCooldown = kb.bumpCooldown = 0.45;
         const local = a.slot === localSlot || b.slot === localSlot;
         this.burst((a.x + b.x) / 2, (a.y + b.y) / 2 + 0.7, (a.z + b.z) / 2, 9, 6, 0xffe9a8, true, 0.45, 0.35, 3);
-        if (closing > 6) this.pops.show('RUMMS!', (a.x + b.x) / 2, a.y + 2.4, (a.z + b.z) / 2, 'white', 2.8);
+        if (bobble && closing > 3.5) this.pops.show('BOING!', (a.x + b.x) / 2, a.y + 3.2, (a.z + b.z) / 2, 'cool', 3.2);
+        else if (closing > 6) this.pops.show('RUMMS!', (a.x + b.x) / 2, a.y + 2.4, (a.z + b.z) / 2, 'white', 2.8);
         ka.visual.squash(0.4);
         kb.visual.squash(0.4);
         this.emit('bump', a.slot === localSlot ? ka : kb, local);

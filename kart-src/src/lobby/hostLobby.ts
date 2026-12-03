@@ -23,7 +23,7 @@ import {
 import { MAX_PLAYERS } from '../game/sim';
 import { cleanMod, pickVoteOptions, tallyVotes, VOTE_OPTIONS } from '../game/mods';
 import { cleanLook, NO_LOOK, sameLook } from '../progress/cosmetics';
-import { NO_CYCLE, advanceCycle, cleanCupRaces, cupOver, makeDraw, newCup, resetSlot, scoreRace, type TrackCycle } from './cup';
+import { NO_CYCLE, advanceCycle, cleanCupRaces, cleanPool, cupOver, makeDraw, newCup, resetSlot, scoreRace, type TrackCycle } from './cup';
 import { loadCycle, saveCycle } from './cupCycle';
 
 /** Abstimmung der Spezialrunde: so lange (ms) darf gewählt werden; haben alle gewählt, endet sie nach VOTE_SETTLE_MS. */
@@ -74,6 +74,8 @@ export interface HostLobbySave {
   track?: number;
   laps?: number;
   cupRaces?: number;
+  /** Eigener Lostopf des Turniers (Strecken), fehlt/null = alle Strecken. */
+  pool?: number[] | null;
   /** Stand eines laufenden Turniers (ohne Auslosung – die beginnt nach dem Neuladen von vorn). */
   cup?: CupState | null;
 }
@@ -106,6 +108,11 @@ export class HostLobby {
   cupRaces = 0;
   /** Das laufende (oder gerade beendete) Turnier. */
   cup: CupState | null = null;
+  /**
+   * Lostopf des Turniers: null = alle angebotenen Strecken, sonst nur diese (eigene Auswahl des Hosts). Ändern lässt er
+   * sich nur, solange kein Turnier läuft.
+   */
+  pool: number[] | null = null;
   /** Strecken-Reihum aus früheren Turnieren, Stand bei Beginn des laufenden. */
   private cycleStart: TrackCycle = NO_CYCLE;
   /** So viele Strecken standen bei der letzten Auslosung zur Wahl. */
@@ -148,6 +155,7 @@ export class HostLobby {
       if (typeof saved.track === 'number') this.track = Math.max(0, saved.track | 0);
       if (typeof saved.laps === 'number') this.laps = cleanLaps(saved.laps);
       this.cupRaces = cleanCupRaces(saved.cupRaces);
+      this.pool = cleanPool(saved.pool, 64);
       if (saved.cup && Array.isArray(saved.cup.stars) && cleanCupRaces(saved.cup.races) > 0) {
         // (Ein Turnier aus einer älteren Fassung hat eine oder keine Spezialrunde; eine Abstimmung beginnt nach dem
         // Neuladen von vorn.)
@@ -227,6 +235,7 @@ export class HostLobby {
       phase: this.phase,
       players,
       cupRaces: this.cupRaces,
+      pool: this.pool,
       cup: this.cup && this.cup.vote ? { ...this.cup, vote: { ...this.cup.vote, left: this.voteLeft() } } : this.cup,
       bots: this.bots,
       aiLevel: this.aiLevel,
@@ -245,6 +254,30 @@ export class HostLobby {
     // Ein beendetes Turnier bleibt nur stehen, solange weiter Turnier eingestellt ist.
     if (this.cup && races === 0) this.cup = null;
     this.changed();
+  }
+
+  /**
+   * Lostopf des Turniers: null = alle angebotenen Strecken, sonst die eigene Auswahl (0 … offered−1; eine leere Auswahl
+   * ist erlaubt, nur starten lässt sich so nicht). Nur, solange kein Turnier läuft.
+   */
+  setPool(pool: readonly number[] | null, offered: number): void {
+    if (this.cupRunning()) return;
+    const next = cleanPool(pool, offered);
+    if (JSON.stringify(next) === JSON.stringify(this.pool)) return;
+    this.pool = next;
+    this.changed();
+  }
+
+  /** Die Strecken, aus denen im Turnier gelost wird (eigene Auswahl, sonst alle 0 … offered−1). */
+  poolFor(offered: number): number[] {
+    const n = Math.max(1, Math.floor(offered));
+    const own = this.pool?.filter((t) => t < n) ?? [];
+    return this.pool && own.length > 0 ? own : [...Array(n).keys()];
+  }
+
+  /** Lässt sich mit dieser Einstellung losfahren? (Ein Turnier mit eigenem, leerem Lostopf nicht.) */
+  poolReady(): boolean {
+    return this.cupRaces <= 0 || this.cupRunning() || this.pool === null || this.pool.length > 0;
   }
 
   /** Läuft ein Turnier, das noch Rennen vor sich hat? */
@@ -269,7 +302,7 @@ export class HostLobby {
   beginDraw(offered: number, rnd: () => number): number {
     if (!this.cup || cupOver(this.cup)) return -1;
     this.offered = offered;
-    const draw = makeDraw(this.cup, offered, rnd, ++this.drawId, this.cycleStart);
+    const draw = makeDraw(this.cup, this.poolFor(offered), rnd, ++this.drawId, this.cycleStart);
     this.cup = { ...this.cup, draw };
     this.changed();
     return draw.strip[draw.stop];
@@ -483,7 +516,7 @@ export class HostLobby {
 
   /** Alle verbundenen Mitspieler bereit? Der Host selbst zählt über den Start-Knopf. */
   canStart(): boolean {
-    return this.seats.every((s) => !s || s.isHost || !s.link || s.ready);
+    return this.poolReady() && this.seats.every((s) => !s || s.isHost || !s.link || s.ready);
   }
 
   setPhase(phase: Phase): void {
@@ -531,6 +564,7 @@ export class HostLobby {
       track: this.track,
       laps: this.laps,
       cupRaces: this.cupRaces,
+      pool: this.pool,
       cup: this.cup ? { ...this.cup, draw: null, vote: null, mod: 0 } : null,
     };
   }

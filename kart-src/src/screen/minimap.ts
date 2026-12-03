@@ -8,7 +8,7 @@
 
 import { ROCKET_MORPH_TICKS } from '../game/sim';
 import { EDGE_GAP, EDGE_GLIDE, type Track } from '../game/track';
-import { THING_DRILL, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
+import { THING_DRILL, THING_METEOR, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
 import { playerColor } from '../util/players';
 
 const INK = '#16131c';
@@ -140,6 +140,50 @@ function markDrill(g: CanvasRenderingContext2D, x: number, y: number, dir: numbe
   g.stroke();
 }
 
+/** Meteorit: roter Warnkreis mit Fadenkreuz, der schneller pocht, je näher der Einschlag; danach ein dunkler Krater. */
+function markMeteor(g: CanvasRenderingContext2D, x: number, y: number, _dir: number, th: SnapshotThing, time: number): void {
+  if (th.stage > 0) {
+    g.beginPath();
+    g.arc(x, y, 6, 0, Math.PI * 2);
+    g.fillStyle = '#3a2620';
+    g.fill();
+    return;
+  }
+  const beat = Math.sin(time * (8 + th.age * 0.25));
+  g.beginPath();
+  g.arc(x, y, 9 + 1.5 * beat, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(255, 59, 31, 0.28)';
+  g.fill();
+  g.lineWidth = 2.6;
+  g.strokeStyle = beat > 0 ? '#ff3b1f' : '#ffd23f';
+  g.stroke();
+  g.beginPath();
+  g.moveTo(x - 5, y);
+  g.lineTo(x + 5, y);
+  g.moveTo(x, y - 5);
+  g.lineTo(x, y + 5);
+  g.lineWidth = 2;
+  g.strokeStyle = INK;
+  g.stroke();
+}
+
+/** Dampfwalze: ein breiter gelber Balken quer zur Fahrtrichtung, schwarz umrandet, mit Gefahrenstreifen. */
+function markRoller(g: CanvasRenderingContext2D, x: number, y: number, dir: number): void {
+  g.save();
+  g.translate(x, y);
+  g.rotate(dir === dir ? dir : 0);
+  g.beginPath();
+  g.rect(-6, -13, 12, 26);
+  g.fillStyle = '#f2b324';
+  g.fill();
+  g.lineWidth = 3;
+  g.strokeStyle = INK;
+  g.stroke();
+  g.fillStyle = INK;
+  for (let i = -9; i <= 7; i += 8) g.fillRect(-6, i, 12, 3.2);
+  g.restore();
+}
+
 /**
  * Zeichen je Art der Dinge – was hier fehlt (liegende Ölflecken, Rauchwolken), erscheint nicht auf der Karte.
  * Ein neues bewegliches Item kommt mit einer Zeile dazu.
@@ -148,6 +192,7 @@ const THING_MARKS: Partial<Record<number, ThingMark>> = {
   [THING_TIRE]: markTire,
   [THING_TOP]: markTop,
   [THING_DRILL]: markDrill,
+  [THING_METEOR]: markMeteor,
 };
 
 /** Rakete im Flug: in der Farbe ihres Karts, die Spitze in Flugrichtung, dazu gestrichelt der Weg zum Landepunkt (Fadenkreuz). */
@@ -320,7 +365,8 @@ export class Minimap {
     return Math.atan2(by - ay, bx - ax);
   }
 
-  draw(karts: MapKart[], localSlot: number, things: SnapshotThing[] = []): void {
+  /** roller: Dampfwalze (Spezialrunde) – Ort und Fahrtrichtung in der Welt. */
+  draw(karts: MapKart[], localSlot: number, things: SnapshotThing[] = [], roller: { x: number; z: number; fx: number; fz: number } | null = null): void {
     if (!this.base) return;
     const g = this.g;
     const time = performance.now() / 1000;
@@ -353,6 +399,10 @@ export class Minimap {
           g.stroke();
         }
       }
+    }
+    if (roller) {
+      const [x, y] = this.f(roller.x, roller.z);
+      markRoller(g, x, y, this.dirOf(roller.x, roller.z, roller.fx * 4, roller.fz * 4));
     }
     // Bewegliche Dinge obenauf (sie sind kleiner als die Karts und sollen nicht unter ihnen verschwinden).
     for (const th of things) {

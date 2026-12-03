@@ -66,7 +66,7 @@ import {
 import { CRAWLER_LEG_HALF, CRAWLER_LEG_HALF_WIDTH, CRAWLER_LEG_U, CRAWLER_LEG_W, CRAWLER_SLAB, planUntil, PULSE_AVALANCHE, PULSE_BUBBLE, PULSE_KICK, PULSE_ROD, FLOOD_FROM, floodPeak, gustStrength, gustWarning, planActive, portalOpen, pulseCycle, SIZE_WARN, sizeClass, raftAt, tideLevel, tidePhase, vehicleAt, vehicleSpeed, bandLineLat } from './mechanics';
 import { TAP_HELD, TRAMP_PUSH, TRAMP_PUSH_TO, TRAMP_TURN, trampCap, trampOut, trampOwn } from './mechanics';
 import { cannonAim, cannonLeft } from './mechanics';
-import { MOD_MOON, MOON_GRAVITY } from './mods';
+import { MOD_MOON, MOD_STORM, MOON_GRAVITY, STORM_AIR, stormPush } from './mods';
 import { BLASE_INDEX, BLASE_RING_BIT, BLASE_RING_HALF, BLASE_STEER, blaseMeters } from './blasen';
 import { ballAt, flipperUntil, type Flipper } from './flipper';
 import { SURFACES } from './surface';
@@ -1949,6 +1949,11 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
     projectOnTrack(t, s.x, s.z, s.seg);
     const blow = windPush(t, proj.seg, proj.along, proj.lat, ctx.time);
     if (blow !== 0) err += Math.atan2(blow * (air ? 1.4 : 1), Math.max(v, 10)) * (b.level >= AI_MEDIUM ? 1 : 0.7);
+  }
+  // Orkan (Spezialrunde): ebenso gegen die Böe – sie weht überall.
+  if (ctx.mod === MOD_STORM) {
+    const blow = stormPush(ctx.time);
+    if (blow !== 0) err += Math.atan2(blow * (air ? STORM_AIR : 1), Math.max(v, 10)) * (b.level >= AI_MEDIUM ? 1 : 0.7);
   }
   // Kippbrett: ebenso gegen den Hangabtrieb.
   if (t.boards.length > 0 && !air && t.boardOf[s.seg] >= 0) {

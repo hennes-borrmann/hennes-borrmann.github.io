@@ -127,6 +127,15 @@
         <div class="lstep-head">
           <h2 id="track-head" class="lstep-title">Wähle die Strecke</h2>
           <p id="track-sub" class="lstep-sub"></p>
+          <div id="pool-tools" class="pool-tools" hidden>
+            <div class="seg" role="group" aria-label="Lostopf des Turniers">
+              <button type="button" data-poolmode="all">Alle Strecken</button>
+              <button type="button" data-poolmode="own">Eigene Auswahl</button>
+            </div>
+            <span id="pool-count" class="pool-count"></span>
+            <button id="pool-fill" class="btn btn-quiet btn-small" type="button">Alle rein</button>
+            <button id="pool-empty" class="btn btn-quiet btn-small" type="button">Alle raus</button>
+          </div>
         </div>
         <div class="track-pick">
           <div id="track-list" class="track-list"></div>
@@ -173,6 +182,13 @@
                   <button type="button" data-races="3">3</button>
                   <button type="button" data-races="5">5</button>
                   <button type="button" data-races="10">10</button>
+                </div>
+              </div>
+              <div id="pool-box" class="opt">
+                <span class="opt-label">Lostopf</span>
+                <div class="seg" role="group" aria-label="Lostopf des Turniers">
+                  <button type="button" data-poolmode="all">Alle</button>
+                  <button type="button" data-poolmode="own">Eigene</button>
                 </div>
               </div>
               <p id="mode-note" class="opt-note"></p>

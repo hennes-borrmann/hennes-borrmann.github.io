@@ -18,14 +18,40 @@ import { PULSE_BLAST, PULSE_FLAME, crawlerAt, PULSE_BUBBLE, PULSE_ICICLE, PULSE_
 import { EDGE_BAND, EDGE_DRUM, EDGE_GAP, EDGE_GLIDE, TRACK, getTrack, bandMeters, bandOf, heaveAt, newVehiclePose, rightX, rightZ, setTrack, swayAt, vehiclePose } from '../game/track';
 import { OFFERED_TRACKS } from './offered';
 import { ballPose, boardDegrees, boardLift, boardState, boardTurning, boardWarning, newBallPose } from '../game/brett';
-import { MOD_BOMB, MOD_MIXUP, MOD_NONE, MOD_SWAP, SWAP_WARN, modDef, nextSwapAt } from '../game/mods';
+import {
+  MOD_BLIND,
+  MOD_BOMB,
+  MOD_CHAIRS,
+  MOD_DAVID,
+  MOD_GIFT,
+  MOD_MIXUP,
+  MOD_NONE,
+  MOD_ROLLER,
+  MOD_STORM,
+  MOD_SWAP,
+  MOD_WHEEL,
+  ROLLER_DELAY,
+  SWAP_WARN,
+  WHEEL_WARN,
+  activeMod,
+  blindSeen,
+  modDef,
+  nextGiftAt,
+  nextSwapAt,
+  nextWheelAt,
+  rollerFromWire,
+  stormAt,
+} from '../game/mods';
 import { VOTE_MS } from '../lobby/hostLobby';
 import { CURRENT_ISSUE, Progress, mergeAwards, type Award } from '../progress/progress';
-import type { PlayerLook } from '../net/protocol';
-import type { RenderEntity } from '../game/view';
+import type { PlayerLook, SnapshotThing } from '../net/protocol';
+import type { RaceView, RenderEntity } from '../game/view';
+import { newRollerPose, rollerPose } from '../game/roller';
+import { ITEMS } from '../util/items';
 import { ClientLobby } from '../lobby/clientLobby';
 import { HostLobby } from '../lobby/hostLobby';
 import { cupOver, cupRanking, gridOrder } from '../lobby/cup';
+import { loadPool, savePool } from '../lobby/cupCycle';
 import { ROOM_CODE_LENGTH, isValidCode, normalizeCode, randomCode, randomToken } from '../net/codes';
 import { forwardDebugParams, readDebugParams } from '../net/debugParams';
 import { PeerEndpoint, type EndpointStatus } from '../net/endpoint';
@@ -298,6 +324,20 @@ export class App {
         } else lobby.setPhase('game');
       },
       setCupRaces: (races) => this.hostLobby?.setCupRaces(races),
+      setPoolMode: (own) => this.hostLobby?.setPool(own ? loadPool() : null, OFFERED_TRACKS),
+      togglePool: (track) => {
+        const lobby = this.hostLobby;
+        if (!lobby?.pool || track < 0 || track >= OFFERED_TRACKS) return;
+        const next = lobby.pool.includes(track) ? lobby.pool.filter((t) => t !== track) : [...lobby.pool, track];
+        lobby.setPool(next, OFFERED_TRACKS);
+        if (lobby.pool) savePool(lobby.pool);
+      },
+      fillPool: (all) => {
+        const lobby = this.hostLobby;
+        if (!lobby?.pool) return;
+        lobby.setPool(all ? [...Array(OFFERED_TRACKS).keys()] : [], OFFERED_TRACKS);
+        if (lobby.pool) savePool(lobby.pool);
+      },
       nextRace: () => {
         const lobby = this.hostLobby;
         if (!lobby || !lobby.cupRunning() || this.drawTimer !== 0 || this.voteTimer !== 0) return;
@@ -785,6 +825,7 @@ export class App {
       laps: state.laps,
       track: state.track,
       cupRaces: state.cupRaces,
+      pool: state.pool ?? null,
       cup: this.cupModel(state),
       character: me?.character ?? Math.max(0, slot),
       quality: this.quality,
@@ -1145,9 +1186,11 @@ export class App {
     if (kind === 'finallap') this.finalLapUntil = performance.now() + 2600;
   }
 
-  /** Modifikation des laufenden Rennens beim Mitspieler (aus dem letzten Snapshot). */
-  private clientMod(): number {
-    return this.clientGame?.race(performance.now() / 1000).mod ?? MOD_NONE;
+  /** Modifikation, die gerade wirkt (beim Glücksrad die, auf der es steht). */
+  private liveMod(): number {
+    if (this.hostGame) return this.hostGame.activeMod();
+    const r = this.clientGame?.race(performance.now() / 1000);
+    return r ? activeMod(r.mod, r.modA) : MOD_NONE;
   }
 
   private localState(): KartState | null {
@@ -1163,7 +1206,7 @@ export class App {
     const ctrl = this.pairing.connected ? this.pairing.input.sample() : null;
     let cmd = mergeInput(ctrl, this.keyboard.sample(), this.keyboard.steering);
     // Kopfsalat: Die Lenkung ist vertauscht – hier, bevor die Eingabe gerechnet und verschickt wird (die KI fährt normal).
-    if ((this.hostGame?.mod ?? this.clientMod()) === MOD_MIXUP) cmd = { steer: -cmd.steer, buttons: cmd.buttons };
+    if (this.liveMod() === MOD_MIXUP) cmd = { steer: -cmd.steer, buttons: cmd.buttons };
     if (this.autoBrain) {
       const state = this.localState();
       const canDrive = this.hostGame ? this.hostGame.localCanDrive() : (this.clientGame?.localCanDrive(now) ?? false);
@@ -1224,7 +1267,7 @@ export class App {
         this.updateRaceUi(race, now);
         if (race.phase === RACE_RUNNING && document.visibilityState === 'visible' && wall < 1) this.playTime.add(wall);
         this.sound.update(dt, race.phase === RACE_RESULTS ? null : this.scene.kartAudio(this.kartAudio));
-        if (++this.mapTick % 3 === 0) this.ui.drawMinimap(TRACK, this.ents, view.localSlot, things);
+        if (++this.mapTick % 3 === 0) this.drawMap(race, view.localSlot, things);
       }
     }
 
@@ -1433,7 +1476,7 @@ export class App {
     }
 
     const count = this.ents.length;
-    const modHud = this.modHud(race, names, view.localSlot, nowMs);
+    const modHud = this.modHud(race, names, view.localSlot, nowMs, me);
     this.ui.renderRaceHud({
       mod: modHud,
       visible: me !== null,
@@ -1447,6 +1490,7 @@ export class App {
       rolling: (me?.roulette ?? 0) > 0,
       speedKmh: me ? Math.round(Math.hypot(me.vx, me.vz) * 3.6) : 0,
       finished: (me?.finished ?? false) && race.phase !== RACE_RESULTS,
+      out: race.mod === MOD_CHAIRS && (race.modA & (1 << view.localSlot)) !== 0,
       order: view.standings().map((st) => ({
         slot: st.slot,
         name: names.get(st.slot) ?? `Fahrer ${st.slot + 1}`,
@@ -1500,21 +1544,55 @@ export class App {
   }
 
   /** Spezialrunde: Plakette oben in der Mitte – Name der Modifikation und, wo es etwas zu sagen gibt, ein Hinweis. */
-  private modHud(race: { phase: number; time: number; mod: number; modA: number; modB: number }, names: Map<number, string>, local: number, nowMs: number): ModHud | null {
+  /**
+   * Minikarte: Bei der Blinden Kuh fehlen die anderen (bis auf das Aufblitzen), bei der Reise nach Jerusalem, wer raus ist;
+   * bei der Dampfwalze ist sie selbst eingezeichnet.
+   */
+  private drawMap(race: RaceView, local: number, things: SnapshotThing[]): void {
+    const mod = activeMod(race.mod, race.modA);
+    const hideOthers = mod === MOD_BLIND && blindSeen(race.time) < 0.5;
+    const out = race.mod === MOD_CHAIRS ? race.modA : 0;
+    const karts = hideOthers || out !== 0 ? this.ents.filter((e) => (e.slot === local || !hideOthers) && (out & (1 << e.slot)) === 0) : this.ents;
+    let roller: { x: number; z: number; fx: number; fz: number } | null = null;
+    if (race.mod === MOD_ROLLER) {
+      const p = rollerPose(TRACK, rollerFromWire(race.modA, race.modB), this.mapRoller);
+      roller = { x: p.x, z: p.z, fx: Math.sin(p.heading), fz: Math.cos(p.heading) };
+    }
+    this.ui.drawMinimap(TRACK, karts, local, things, roller);
+  }
+
+  private readonly mapRoller = newRollerPose();
+
+  private modHud(
+    race: { phase: number; time: number; mod: number; modA: number; modB: number },
+    names: Map<number, string>,
+    local: number,
+    nowMs: number,
+    me: RenderEntity | null,
+  ): ModHud | null {
     if (race.mod === MOD_NONE || race.phase === RACE_RESULTS) return null;
-    const md = modDef(race.mod);
+    // Glücksrad: Die Plakette nennt das Rad und, worauf es gerade steht; der Hinweis ist der der aktuellen Modifikation.
+    const wheel = race.mod === MOD_WHEEL;
+    const mod = wheel ? activeMod(race.mod, race.modA) : race.mod;
+    const md = modDef(mod);
+    let name = wheel ? `Glücksrad · ${md.name}` : md.name;
     let note = md.short;
     let tone: ModHud['tone'] = 'info';
-    if (race.phase === RACE_RUNNING && race.mod === MOD_BOMB) {
-      const secs = Math.max(0, Math.ceil(race.modB / 4));
+    const running = race.phase === RACE_RUNNING;
+    const secs = (ticks: number): number => Math.max(1, Math.ceil(ticks / TICK_RATE));
+    if (!running) {
+      if (wheel) name = 'Glücksrad';
+      note = modDef(race.mod).short;
+    } else if (race.mod === MOD_BOMB) {
+      const left = Math.max(0, Math.ceil(race.modB / 4));
       if (race.modA === local) {
-        note = `Du hast die Bombe! Remple jemanden an · ${secs} s`;
+        note = `Du hast die Bombe! Remple jemanden an · ${left} s`;
         tone = 'bad';
       } else if (race.modA !== 0xff) {
-        note = `Bombe bei ${names.get(race.modA) ?? 'jemandem'} · ${secs} s`;
-        tone = secs <= 3 ? 'warn' : 'info';
+        note = `Bombe bei ${names.get(race.modA) ?? 'jemandem'} · ${left} s`;
+        tone = left <= 3 ? 'warn' : 'info';
       } else note = 'Die nächste Bombe kommt gleich …';
-    } else if (race.phase === RACE_RUNNING && race.mod === MOD_SWAP) {
+    } else if (race.mod === MOD_SWAP) {
       if (race.modB !== this.swapSeen) {
         this.swapSeen = race.modB;
         const a = race.modA & 15;
@@ -1532,8 +1610,72 @@ export class App {
         note = `Platztausch in ${Math.ceil(left / TICK_RATE)} …`;
         tone = 'warn';
       }
+    } else if (race.mod === MOD_ROLLER) {
+      if (race.time < ROLLER_DELAY) note = 'Die Walze setzt sich gleich in Bewegung …';
+      else if (me && !me.finished) {
+        // Abstand längs der Strecke, auf eine halbe Runde um das eigene Kart gefaltet.
+        const t = TRACK;
+        const seg = me.seg < t.total ? me.seg : 0;
+        let gap = rollerFromWire(race.modA, race.modB) / t.step - t.prog[seg];
+        gap -= Math.round(gap / t.n) * t.n;
+        const m = Math.round(-gap * t.step);
+        if (m > 0 && m < 400) {
+          note = `Walze ${m} m hinter dir`;
+          tone = m < 30 ? 'bad' : m < 80 ? 'warn' : 'info';
+        } else if (m <= 0 && m > -40) {
+          note = 'Die Walze ist über dich hinweg!';
+          tone = 'bad';
+        } else note = 'Die Walze rollt …';
+      }
+    } else if (mod === MOD_STORM) {
+      const st = stormAt(race.time);
+      // Schub nach rechts heißt: Der Wind kommt von links.
+      const from = st.dir > 0 ? 'links' : 'rechts';
+      if (st.k > 0) {
+        note = `Böe von ${from}! Gegenlenken`;
+        tone = 'bad';
+      } else if (st.warn > 0) {
+        note = `Böe von ${from} in ${secs((1 - st.warn) * 150)} …`;
+        tone = 'warn';
+      }
+    } else if (mod === MOD_GIFT) {
+      const left = nextGiftAt(race.time) - race.time;
+      if (left <= 180) {
+        note = `Bescherung in ${secs(left)} – jetzt noch dein Item nutzen!`;
+        tone = 'warn';
+      } else if (race.mod === MOD_GIFT && race.modA !== 0 && 600 - left < 150) {
+        note = `Für alle: ${ITEMS[race.modA]?.name ?? 'ein Item'}!`;
+        tone = 'warn';
+      }
+    } else if (race.mod === MOD_CHAIRS) {
+      const out = race.modA;
+      let left = 0;
+      for (const s of names.keys()) if ((out & (1 << s)) === 0) left++;
+      const whistle = race.modB * 4;
+      if ((out & (1 << local)) !== 0) {
+        note = 'Du bist raus – jetzt heißt es zuschauen';
+        tone = 'bad';
+      } else if (left <= 2 || race.modB === 0) {
+        note = left <= 2 ? 'Nur noch zwei im Rennen!' : 'Kein Pfiff mehr – ab ins Ziel!';
+        tone = 'warn';
+      } else if (me && me.place === left) {
+        note = `Du bist Letzter – Pfiff in ${whistle} m!`;
+        tone = 'bad';
+      } else note = `Pfiff in ${whistle} m – dann fliegt der Letzte raus`;
+    } else if (mod === MOD_DAVID && me) {
+      if (me.size < 0) {
+        note = 'Du führst – und bist winzig';
+        tone = 'warn';
+      } else if (me.size > 0) note = 'Du bist hinten – und riesig. Plätte sie!';
     }
-    return { id: race.mod, name: md.name, note, tone };
+    if (running && wheel) {
+      const left = nextWheelAt(race.time) - race.time;
+      if (left <= WHEEL_WARN) {
+        note = `Gleich: ${modDef(activeMod(race.mod, race.modB)).name} (${secs(left)} s)`;
+        tone = 'warn';
+      }
+    }
+    return { id: mod === MOD_NONE ? race.mod : mod, name, note, tone };
   }
 
   /** Nach dem Rennen: wie fandest du die Strecke? (Ein Tipp, dann geht es ohne Halt weiter.) */
@@ -1564,6 +1706,7 @@ export class App {
     // Sterne erst zeigen, wenn die Wertung dieses Rennens da ist (beim Host sofort, bei Mitspielern kurz danach).
     const cup = this.cupModel(state);
     const scored = cup !== null && state.cup !== null && state.cup.played.length > 0 && state.cup.played[state.cup.played.length - 1] === TRACK.index;
+    const race = view.race(performance.now() / 1000);
     const rows: ResultRow[] = view.standings().map((st) => ({
       place: st.place,
       slot: st.slot,
@@ -1573,9 +1716,10 @@ export class App {
       character: names.get(st.slot)?.character ?? st.slot,
       look: names.get(st.slot)?.look ?? null,
       timeSec: st.finished ? st.finishTicks / TICK_RATE : -1,
+      ...(race.mod === MOD_CHAIRS && (race.modA & (1 << st.slot)) !== 0 ? { out: true } : {}),
       ...(cup && scored ? { gain: state.cup!.last[st.slot] ?? 0 } : {}),
     }));
-    const mod = view.race(performance.now() / 1000).mod;
+    const mod = race.mod;
     this.ui.showResults(rows, this.role === 'host', mod !== MOD_NONE ? `${TRACK.def.name} · Spezialrunde: ${modDef(mod).name}` : TRACK.def.name, cup);
     return rows;
   }

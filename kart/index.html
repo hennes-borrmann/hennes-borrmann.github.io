@@ -7,9 +7,9 @@
 <meta name="robots" content="noindex">
 <title>Schräglage – Kart-Racer</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23101214'/%3E%3Cpath d='M9 24 15 8h8l-6 16z' fill='%23ffd23f'/%3E%3C/svg%3E">
-  <script type="module" crossorigin src="./assets/screen-Bh37fb4o.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/items-DmzRWDsl.js">
-  <link rel="stylesheet" crossorigin href="./assets/screen-aj3q3Ah1.css">
+  <script type="module" crossorigin src="./assets/screen-ByY6CqFD.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/wakeLock-D01b--3h.js">
+  <link rel="stylesheet" crossorigin href="./assets/screen--J9M3qRB.css">
 </head>
 <body>
 <div id="app" data-view="boot">
@@ -130,6 +130,15 @@
         <div class="lstep-head">
           <h2 id="track-head" class="lstep-title">Wähle die Strecke</h2>
           <p id="track-sub" class="lstep-sub"></p>
+          <div id="pool-tools" class="pool-tools" hidden>
+            <div class="seg" role="group" aria-label="Lostopf des Turniers">
+              <button type="button" data-poolmode="all">Alle Strecken</button>
+              <button type="button" data-poolmode="own">Eigene Auswahl</button>
+            </div>
+            <span id="pool-count" class="pool-count"></span>
+            <button id="pool-fill" class="btn btn-quiet btn-small" type="button">Alle rein</button>
+            <button id="pool-empty" class="btn btn-quiet btn-small" type="button">Alle raus</button>
+          </div>
         </div>
         <div class="track-pick">
           <div id="track-list" class="track-list"></div>
@@ -176,6 +185,13 @@
                   <button type="button" data-races="3">3</button>
                   <button type="button" data-races="5">5</button>
                   <button type="button" data-races="10">10</button>
+                </div>
+              </div>
+              <div id="pool-box" class="opt">
+                <span class="opt-label">Lostopf</span>
+                <div class="seg" role="group" aria-label="Lostopf des Turniers">
+                  <button type="button" data-poolmode="all">Alle</button>
+                  <button type="button" data-poolmode="own">Eigene</button>
                 </div>
               </div>
               <p id="mode-note" class="opt-note"></p>
