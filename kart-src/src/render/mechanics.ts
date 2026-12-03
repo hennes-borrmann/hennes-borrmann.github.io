@@ -19,6 +19,7 @@ import { buildMoon } from './mechanics/moon';
 import { buildRift } from './mechanics/rift';
 import { buildRiver } from './mechanics/river';
 import { buildDrum } from './mechanics/drum';
+import { buildFlipper } from './mechanics/flipper';
 import { buildBand } from './mechanics/band';
 import { buildMetro } from './mechanics/metro';
 import { buildAtrium } from './mechanics/atrium';
@@ -86,6 +87,9 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   if (track.def.theme === 'rampe') out.push(buildRampe(track, detail, world));
   // Uhrturm: Zahnräder (Drehscheiben), Zifferblatt mit Zeigerbrücke und ihrem Tor, Glocke, Pendelbalken, Gewichte
   if (track.def.theme === 'uhrturm') out.push(buildUhrturm(track, detail, world));
+  // Flipperhalle: Flipperarme mit Lauflicht, Pilzbumper, Stahlkugeln mit Warnpfeilen, Spinner, Lampen im Spielfeld
+  // (die Sprungtücher im Flipper-Stil meldet dieselbe Datei an: registerTrampolineSkin)
+  if (track.def.theme === 'flipper') out.push(buildFlipper(track, detail, world));
   // Kippbrett: das Brett samt Löchern, Gängen, Rutsche und Kugeln, Gestell und Antrieb, Neigungszeiger, der Holztrichter
   if (track.def.theme === 'kippbrett') out.push(buildKippbrett(track, detail, world));
   // Seifenwerk: Düsenfelder, Blasen um die Karts, Pusteringe, Schaumberge, Laugenbecken, Trockenregale, Siedekessel, Strudel,

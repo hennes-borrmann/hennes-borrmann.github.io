@@ -91,12 +91,13 @@ import {
   TURN_REACH,
   handBridges,
 } from './mechanics';
+import { BALL_RADIUS, FLIPPER_FLIGHT, POP_RADIUS, makeBall, type Ball, type Flipper, type Pop } from './flipper';
 import { SURFACE_INDEX, type SurfaceId } from './surface';
 import { boardHole, boardLift, buildBoards, type Board, type BoardBall, type BoardDef } from './brett';
 import { TRACK_DEFS } from './tracks';
 import { buildBlase, type Blase, type BlaseDef } from './blasen';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'uhrturm';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'uhrturm' | 'flipper';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -293,6 +294,14 @@ export interface PathFeatures {
    * Ein Tor mit only ('small' | 'big') lässt an seiner Abzweigung nur Karts dieser Größe durch.
    */
   sizers?: { at: number; lat0: number; lat1: number; grow?: boolean }[];
+  /** Pilzbumper (Flipperhalle, game/flipper.ts): Mitte bei at, seitlich lat (Meter); radius = Halbmesser des Schafts. */
+  pops?: { at: number; lat: number; radius?: number }[];
+  /**
+   * Flipperarme (Flipperhalle, game/flipper.ts): Schlagfeld von from bis to auf diesem Weg, der Arm liegt an der Seite side
+   * (−1 links, 1 rechts). Er schlägt alle period Sekunden (versetzt um phase); wer dann im Feld steht, fliegt in flight
+   * Sekunden (ohne Angabe 1,1) zum Landepunkt land auf demselben Weg.
+   */
+  flippers?: { from: number; to: number; land: number; side: -1 | 1; period: number; phase: number; flight?: number }[];
   /**
    * Zeigerbrücke (Uhrturm, mechanics.ts „Uhrturm“): Von from bis to liegt die Fahrbahn auf dem Minutenzeiger der Turmuhr
    * (TrackDef.clock) – einem Balken, der sich in der Mitte von [from, to] um seine Achse dreht. Zur Viertelstunde liegt er
@@ -434,6 +443,11 @@ export interface TrackDef extends PathFeatures {
    * phase in Sekunden. Die Fahrbahn über einer Scheibe muss eben sein und genau auf Höhe y liegen.
    */
   turntables?: { x: number; z: number; y: number; r: number; hub?: number; kind?: 'gang' | 'hemmung' | 'unruh' | 'minute'; spin: number; period?: number; phase?: number; on?: number }[];
+  /**
+   * Stahlkugeln (Flipperhalle, game/flipper.ts: Ball): Weg als Punkte [x, z, Höhe der Kugelmitte, Tempo in m/s] (mit scale wie
+   * die Stützpunkte), Takt und Versatz in Sekunden, radius in Metern; every/slot: nur in jedem every-ten Zyklus (Multiball).
+   */
+  pinballs?: { points: number[][]; period: number; phase: number; radius?: number; every?: number; slot?: number }[];
   /** Kippbretter (Strecke Kippbrett, brett.ts): Platten, die im festen Takt um eine waagerechte Achse kippen – samt Löchern und Stahlkugeln. */
   boards?: BoardDef[];
 }
@@ -669,6 +683,10 @@ export interface Track {
   clock: Clock | null;
   turntables: Turntable[];
   laps: number;
+  /** Flipperhalle (game/flipper.ts): Pilzbumper, Flipperarme, Stahlkugeln. */
+  pops: Pop[];
+  flippers: Flipper[];
+  pinballs: Ball[];
   /**
    * Kippbretter (brett.ts) und je Abschnitt: auf welchem (−1 = keinem) und mit welchem Gewicht (1 auf dem Brett, im
    * Übergang an den Enden weniger); dazu die Löcher in Reichweite je Abschnitt (boardHoleIdx[boardHoleAt[i] … boardHoleAt[i+1]))
@@ -1389,6 +1407,9 @@ export function buildTrack(def: TrackDef, index = 0): Track {
       };
     }),
     laps: def.laps,
+    pops: [],
+    flippers: [],
+    pinballs: (def.pinballs ?? []).map((b) => makeBall(b.points.map((q) => [q[0] * scale, q[1] * scale, q[2], q[3]]), b.period, b.phase, b.radius ?? BALL_RADIUS, b.every ?? 1, b.slot ?? 0)),
     boards: [],
     boardOf: new Int8Array(total).fill(-1),
     boardW: new Float32Array(total),
@@ -1397,6 +1418,17 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     balls: [],
   };
   for (const p of paths) {
+    // Flipperhalle: Pilzbumper und Flipperarme (game/flipper.ts)
+    for (const b of p.f.pops ?? []) {
+      const seg = segAt(p, b.at);
+      track.pops.push({ seg, lat: b.lat, x: px[seg] + rightX(track, seg) * b.lat, y: py[seg] + b.lat * bank[seg], z: pz[seg] + rightZ(track, seg) * b.lat, radius: b.radius ?? POP_RADIUS });
+    }
+    for (const f of p.f.flippers ?? []) {
+      const first = segAt(p, f.from);
+      const last = segAt(p, f.to);
+      const seg = segAt(p, f.land);
+      track.flippers.push({ first, count: Math.max(1, last - first + 1), x: px[seg], y: py[seg], z: pz[seg], seg, period: Math.round(f.period * 60), phase: Math.round(f.phase * 60), flight: f.flight ? Math.round(f.flight * 60) : FLIPPER_FLIGHT, side: f.side });
+    }
     for (const pad of p.f.pads ?? []) {
       const seg = segAt(p, pad.at);
       const half = pad.halfWidth === 0 ? rh[seg] - 0.4 : (pad.halfWidth ?? PAD_HALF_WIDTH);

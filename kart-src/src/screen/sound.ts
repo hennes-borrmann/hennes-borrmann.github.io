@@ -5,7 +5,7 @@
 import type { FxKind } from '../net/protocol';
 import type { KartAudio, SceneEvent } from '../render/raceScene';
 
-export type MusicName = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'uhrturm' | 'results';
+export type MusicName = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'uhrturm' | 'flipper' | 'results';
 
 /** Was diese Datei vom Ton-Modul braucht (deckungsgleich mit audio/GameAudio). */
 export interface AudioEngine {
@@ -135,6 +135,12 @@ const HEARD_FROM_OTHERS = new Set<SceneEvent['kind']>([
   // Trampolin: man hört andere federn – und perfekt getimt federn
   'boing',
   'boing-perfect',
+  // Flipperhalle: Flipperarme, Pilzbumper, die rollende Kugel, ihre Warnglocke und Multiball (alles ortsfest oder überall)
+  'flipper',
+  'bumper',
+  'ball',
+  'ballwarn',
+  'multiball',
   // Kippbrett: Ansage, Kippen und rollende Kugeln (alle ortsfest)
   'ratchet',
   'tilt',

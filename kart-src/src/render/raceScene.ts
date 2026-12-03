@@ -50,6 +50,7 @@ import {
   ROCKET_FLY_TICKS,
   ROCKET_MORPH_TICKS,
   ROCKET_TICKS,
+  KART_RADIUS,
   V_MAX,
   ringAt,
   thermalLift,
@@ -104,6 +105,9 @@ import { CHANNEL, CHANNEL_FLOOR, DAM_AIR, DAM_CZ, RIVER_Y } from './life/talsper
 import { FALL } from './life/baumLand';
 import { DAUER, LAEUTEN, TURM } from './life/daecherLand';
 import { RAKETE } from '../game/tracks/rampe';
+import { FLIPPER_R, feldY } from '../game/tracks/flipper';
+import { BALL_WARN, ballAt, flipperCycle } from '../game/flipper';
+import { ballCrossings, ballUntilPoint } from './mechanics/flipper';
 import type { RaceView, RenderEntity } from '../game/view';
 import { blaseRings } from '../game/blasen';
 import { ballPose, boardGradient, boardLift, boardTurning, boardWarning, newBallPose } from '../game/brett';
@@ -331,6 +335,15 @@ export interface SceneEvent {
     /** Trampolin: ein Kart federt (Tonhöhe nach Stärke, siehe pitch) / perfekt getimt. */
     | 'boing'
     | 'boing-perfect'
+    /**
+     * Flipperhalle: ein Flipperarm schlägt / ein Pilzbumper stößt ein Kart ab / die Stahlkugel rollt (alles ortsfest, slot −1;
+     * das Rollen wiederholt) / die Kugel kreuzt gleich die Fahrbahn vor dem eigenen Kart / Multiball beginnt (überall).
+     */
+    | 'flipper'
+    | 'bumper'
+    | 'ball'
+    | 'ballwarn'
+    | 'multiball'
     /** Kippbrett (ortsfest): die Zahnräder rattern vor einer Drehung / das Brett kippt (Knarzen, Rumpeln) / eine Stahlkugel rollt los. */
     | 'ratchet'
     | 'tilt'
@@ -444,6 +457,8 @@ interface KartView {
   blaseWas: number;
   ringWas: number;
   foamWas: boolean;
+  /** Flipperhalle: der Pilzbumper, an dem das Kart im vorigen Bild lag (−1 = keiner). */
+  popWas: number;
   /** Magnetwerk: in der Magnettrommel im letzten Bild; Zeit bis zum nächsten Brummen des eigenen Karts. */
   drum: boolean;
   /** Schwebeband: wie weit das Kart gerade schwebt (0 … 1, weich nachgeführt). */
@@ -845,6 +860,10 @@ export class RaceScene {
 
   /** Was die Szene gerade tut – steht in der Meldung, falls der Kontext dabei verloren geht. */
   private phase = 'Aufbau';
+  /** Flipperhalle: wo die Kugeln die Fahrbahn queren (beim ersten Gebrauch berechnet); letzte Multiball-Ansage (Ticks). */
+  private flipCross: { ball: number; at: number; seg: number }[] | null = null;
+  private flipMulti = -1e9;
+  private readonly ballProbe = { x: 0, y: 0, z: 0, vx: 0, vz: 0 };
 
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -1321,6 +1340,7 @@ export class RaceScene {
       blaseWas: 0,
       ringWas: 0,
       foamWas: false,
+      popWas: -1,
       drum: false,
       hoverK: 0,
       humWait: 0,
@@ -1386,6 +1406,76 @@ export class RaceScene {
     this.v2.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
     const pan = dist > 0.5 ? Math.max(-1, Math.min(1, this.v1.dot(this.v2) / dist)) : 0;
     this.onEvent({ kind, slot: -1, local: false, pan, gain });
+  }
+
+  /**
+   * Flipperhalle: Die Arme schlagen im Takt – man hört den, der der Kamera am nächsten ist (das Schlagfeld oder der
+   * Zierarm am Ausguss). Die Stahlkugel rollt hörbar, solange sie in der Nähe ist (die nächste, etwa alle 0,35 s). Kommt
+   * eine gleich über die Fahrbahn nicht weit vor dem eigenen Kart, klingelt die Warnglocke dort; kündigt sich ein
+   * Multiball an (die Kugeln, die nur in jedem n-ten Lauf rollen), ertönt die Ansage überall, mit „MULTIBALL!“.
+   */
+  private flipperEvents(time: number, before: number, me: RenderEntity | undefined): void {
+    const t = this.track;
+    const cam = this.camera.position;
+    // Flipperarme: Ein Zyklus ist seit dem letzten Bild über null gelaufen – der Schlag beginnt.
+    let arm: { x: number; y: number; z: number } | null = null;
+    let armD = Infinity;
+    for (const f of t.flippers) {
+      if (time <= 0 || flipperCycle(f, time) >= flipperCycle(f, before)) continue;
+      const m = f.first + (f.count >> 1);
+      const lat = f.side * t.wh[m];
+      const spots = [
+        { x: t.px[m] + rightX(t, m) * lat, y: t.py[m] + 1, z: t.pz[m] + rightZ(t, m) * lat },
+        { x: FLIPPER_R.x, y: feldY(FLIPPER_R.z) + 1, z: FLIPPER_R.z },
+      ];
+      for (const q of spots) {
+        const d = Math.hypot(q.x - cam.x, q.y - cam.y, q.z - cam.z);
+        if (d < armD) {
+          armD = d;
+          arm = q;
+        }
+      }
+    }
+    if (arm) this.emitAt('flipper', arm.x, arm.y, arm.z, 130);
+    // Rollen der nächsten Kugel
+    if (Math.floor(time / 21) !== Math.floor(before / 21)) {
+      let near: { x: number; y: number; z: number } | null = null;
+      let nearD = Infinity;
+      for (const b of t.pinballs) {
+        if (!ballAt(b, time, this.ballProbe)) continue;
+        const q = this.ballProbe;
+        const d = Math.hypot(q.x - cam.x, q.y - cam.y, q.z - cam.z);
+        if (d < nearD) {
+          nearD = d;
+          near = { x: q.x, y: q.y, z: q.z };
+        }
+      }
+      if (near) this.emitAt('ball', near.x, near.y, near.z, 110);
+    }
+    // Warnglocke: an einer Querstelle beginnt die letzte gute Sekunde, und das eigene Kart ist nicht weit davon.
+    if (me) {
+      this.flipCross ??= ballCrossings(t);
+      const W = 70;
+      for (const c of this.flipCross) {
+        const b = t.pinballs[c.ball];
+        const u1 = ballUntilPoint(b, time, c.at);
+        if (u1 > W || u1 <= 0 || ballUntilPoint(b, before, c.at) <= W) continue;
+        const x = t.px[c.seg];
+        const z = t.pz[c.seg];
+        if (Math.hypot(me.x - x, me.z - z) > 70) continue;
+        this.emitAt('ballwarn', x, t.py[c.seg] + 2, z, 140);
+        break;
+      }
+    }
+    // Multiball-Ansage (höchstens einmal je fünf Sekunden – die zusätzlichen Kugeln starten kurz nacheinander)
+    for (const b of t.pinballs) {
+      if (b.every <= 1 || time - this.flipMulti < 300) continue;
+      const u1 = ballUntilPoint(b, time, 0);
+      if (u1 > BALL_WARN || u1 <= 0 || ballUntilPoint(b, before, 0) <= BALL_WARN) continue;
+      this.flipMulti = time;
+      this.onEvent?.({ kind: 'multiball', slot: -1, local: false, pan: 0, gain: 0.85 });
+      if (me) this.popAhead('MULTIBALL!', me, 'warm', 3.6);
+    }
   }
 
   /**
@@ -1629,6 +1719,7 @@ export class RaceScene {
           if (Math.hypot(this.crawl.vx, this.crawl.vz) > 0.3) this.emitAt('crawler', this.crawl.x, cr.floor + 3, this.crawl.z, 75);
         }
       }
+      if (t.def.theme === 'flipper') this.flipperEvents(time, before, me);
       for (const p of t.pulses) {
         // (Startrampe: den Abgasstrahl meldet der Startdonner, oben.)
         if (p.kind === PULSE_FLAME) continue;
@@ -2708,6 +2799,36 @@ export class RaceScene {
           break;
         }
       }
+    }
+    // Flipperhalle: vom Arm hochgeschlagen? (Abheben mit viel Steigen im Schlagfeld) – „FLIPP!“, Funken, Startgeräusch.
+    if (!k.fresh && air && !wasAir && e.vy > 5 && e.respawn === 0) {
+      for (const f of this.track.flippers) {
+        // (ein paar Abschnitte Spielraum: im Bild nach dem Schlag kann das Kart das Feld schon verlassen haben)
+        if (e.seg < f.first || e.seg >= f.first + f.count + 4) continue;
+        this.popAhead('FLIPP!', e, 'warm', 3.5);
+        this.burst(e.x, e.y + 0.2, e.z, 12, 8, 0xff3fae, true, 0.5, 0.5, 4);
+        k.visual.squash(-0.9);
+        this.emit('launch', k, local);
+        if (local) this.shake = Math.max(this.shake, 0.3);
+        break;
+      }
+    }
+    // Flipperhalle: an einem Pilzbumper angestoßen? Knall am Pilz, Punkte über dem Kart (das Aufblitzen zeichnet
+    // mechanics/flipper.ts). Erst wieder, wenn das Kart von ihm losgekommen ist.
+    if (this.track.pops.length > 0) {
+      let at = -1;
+      if (e.respawn === 0) {
+        this.track.pops.forEach((p, i) => {
+          if (Math.hypot(e.x - p.x, e.z - p.z) < p.radius + KART_RADIUS + 0.35 && e.y < p.y + 2.6 && e.y > p.y - 2) at = i;
+        });
+      }
+      if (!k.fresh && at >= 0 && at !== k.popWas) {
+        const p = this.track.pops[at];
+        this.emitAt('bumper', p.x, p.y + 2, p.z, 110);
+        this.pop('+500', e, local ? 'warm' : 'cool', local ? 3 : 2.4);
+        if (local) this.shake = Math.max(this.shake, 0.15);
+      }
+      k.popWas = at;
     }
     // Trampolin: gefedert? (spring springt auf 1 und zählt dann hoch – auch wenn ein Bild dazwischen fehlt, wird es kleiner.)
     // Boing mit der Tonhöhe der Stärke; perfekt getimt: eigener Klang, „PERFEKT!“ (in einer Kette mit der Zahl), Sterne, Ruck.

@@ -411,6 +411,21 @@ const SHOTS = {
     ],
     when: '(window.__ub || (window.__ub = setInterval(() => window.__kart.clock(4), 50)), (window.__un = (window.__un || 0) + 1) > 20)',
   },
+  // Flipperhalle: vom Fuß des Automaten über die Schürze das schräge Spielfeld hinauf – vorn der rechte Flipperarm und die
+  // Plexiglasrampe auf Stelzen, die Abfahrt zwischen den Schleudern, in der Mitte rollt die Stahlkugel; hinten das
+  // Rückgehäuse mit Sonnenscheibe und Punkteanzeige, links ein Nachbarautomat. Karts im Schlagfeld, im Flug über das
+  // Kickerloch und zwischen den Schleudern.
+  flipper: {
+    from: { xyz: [8, 34, 270] },
+    to: { xyz: [-14, 14, 128] },
+    fov: 58,
+    karts: [
+      [1, 36, 1, 1],
+      [2, 57, 0, 1, 5],
+      [3, 1040, -1.5],
+    ],
+    moment: { period: 24, phase: -20.6, t: 4 },
+  },
 };
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */

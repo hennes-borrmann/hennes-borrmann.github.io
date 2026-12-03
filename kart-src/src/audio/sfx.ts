@@ -22,6 +22,10 @@ const MIN_GAP: Partial<Record<SfxName, number>> = {
   // (Enterhaken: Umläufe und Griffe folgen dicht aufeinander – auch von zwei Karts zugleich.)
   'hook-swing': 0.03,
   'hook-tug': 0.03,
+  // (Flipperhalle: zwei Arme schlagen im selben Augenblick – einer reicht; die Kugel rollt als Bett.)
+  flipper: 0.12,
+  ball: 0.25,
+  ballwarn: 0.6,
 };
 const DEFAULT_GAP = 0.04;
 
@@ -372,6 +376,13 @@ const LEVEL: Record<SfxName, number> = {
   siren: 1.1,
   rubble: 3.4,
   lore: 0.95,
+  // Flipperhalle: der Schlag des Arms so kräftig wie die Presse (er kommt ortsfest aus einiger Entfernung), der Pilzbumper
+  // wie ein Treffer, das Rollen der Kugel ein Bett wie die Lore, die Warnglocke wie das Sprenghorn, Multiball wie ein Jingle.
+  flipper: 2.6,
+  bumper: 2.4,
+  ball: 1.1,
+  ballwarn: 1.2,
+  multiball: 1.5,
 };
 
 interface ToneOpts {
@@ -586,6 +597,8 @@ export class SfxPlayer {
   private raftTick = 0;
   private crumbleTick = 0;
   private crackTick = 0;
+  private flipTick = 0;
+  private ballTick = 0;
 
   constructor(private readonly mx: Mixer) {}
 
@@ -2199,6 +2212,60 @@ export class SfxPlayer {
             .notes('triangle', [[91, 0.3, 0.24]], 0.05)
             .noise(900, 5200, 0.42, 0.14, { q: 1.3, at: 0.12, attack: 0.04 });
         }
+        break;
+      }
+      // --- Flipperhalle ---
+      case 'flipper': {
+        // Ein Flipperarm schlägt: Die Spule zieht an – ein sehr kurzer, harter Klick (enges Rauschband um 2,4 kHz) und ein
+        // trockenes „Klack“ des Ankers (Rechteck 300 → 120 Hz, 40 ms); der Arm prallt gegen den Anschlag: dumpfer Schlag
+        // (Sinus 95 → 45 Hz, braunes Rauschen) und ein kurzes metallisches Nachklingen (zwei unharmonische Dreiecke um
+        // 1,1 kHz). Reihum zwei Fassungen (etwas andere Tonhöhe), sonst klänge jeder Schlag gleich.
+        const k = this.flipTick++ % 2;
+        const f = k === 0 ? 1 : 1.07;
+        v.noise(2400 * f, 2000 * f, 0.025, 0.4, { q: 2.5, attack: 0.001 })
+          .tone('square', 300 * f, 120, 0.045, 0.16, { attack: 0.001 })
+          .tone('sine', 95 * f, 45, 0.16, 0.5, { at: 0.012, attack: 0.002 })
+          .noise(380, 120, 0.12, 0.3, { type: 'lowpass', brown: true, at: 0.012, attack: 0.002 })
+          .tone('triangle', 1120 * f, 1090 * f, 0.22, 0.05, { at: 0.02, attack: 0.002 })
+          .tone('triangle', 1730 * f, 1700 * f, 0.15, 0.03, { at: 0.02, attack: 0.002 });
+        break;
+      }
+      case 'bumper': {
+        // Ein Pilzbumper stößt ab: der elektrische Knall der Spule (breites Rauschen, 15 ms) mit kurzem Netzbrummen
+        // (Rechteck 100 Hz), der Ring schlägt hoch – ein dumpfer Plopp (Sinus 220 → 90 Hz) –, und dazu der helle Glockenton der
+        // Punkte: Sinus auf 1319 Hz (E6) mit Quinte und leiser Doppeloktave, kurz nachklingend.
+        v.noise(3000, 1200, 0.018, 0.5, { q: 0.7, attack: 0.001 })
+          .tone('square', 100, 96, 0.09, 0.07, { attack: 0.002 })
+          .tone('sine', 220, 90, 0.12, 0.42, { attack: 0.002 })
+          .tone('sine', 1319, 1316, 0.36, 0.2, { at: 0.02, attack: 0.003 })
+          .tone('sine', 1976, 1972, 0.26, 0.09, { at: 0.02, attack: 0.003 })
+          .tone('sine', 5274, 5270, 0.08, 0.025, { at: 0.02, attack: 0.002 });
+        break;
+      }
+      case 'ball': {
+        // Die Stahlkugel rollt (ortsfest an ihr, wiederholt): tiefes Rollen (braunes Rauschen um 90 Hz hinter einem Bandpass,
+        // dazu ein Sinus um 52 Hz, der leicht schwankt) und das feine Klirren des Stahls auf den Fugen des Spielfelds: zwei
+        // enge, leise Rauschbänder um 2,6–3,4 kHz, je Aufruf versetzt. Verschmilzt zu einem Bett.
+        const k = this.ballTick++;
+        v.noise(110, 80, 0.4, 0.3, { q: 0.8, brown: true, attack: 0.08 })
+          .tone('sine', 52, 49, 0.4, 0.16, { attack: 0.08, vibHz: 6, vibDepth: 0.05 })
+          .noise(2600 + (k % 3) * 400, 2400, 0.03, 0.06, { q: 5, at: 0.06 + (k % 2) * 0.05, attack: 0.001 })
+          .noise(3400 - (k % 2) * 300, 3100, 0.025, 0.045, { q: 5, at: 0.22, attack: 0.001 });
+        break;
+      }
+      case 'ballwarn': {
+        // Die Kugel kommt: zweimal ein heller Zweiklang wie eine Spielhallenglocke (Rechteck 25 %, B5 und G5), weich hallend.
+        v.notes('pulse25', [[83, 0, 0.09], [79, 0.1, 0.09], [83, 0.22, 0.09], [79, 0.32, 0.12]], 0.1)
+          .notes('sine', [[95, 0, 0.08], [95, 0.22, 0.08]], 0.04);
+        break;
+      }
+      case 'multiball': {
+        // Multiball: eine kurze Sirene fährt nach oben (Sägezahn 300 → 1200 Hz mit schnellem Vibrato), dann ein schneller
+        // Dur-Lauf über zwei Oktaven (C5 E5 G5 C6 E6 G6, Rechteck 25 %) mit einem Schlussakkord und Glitzern darüber.
+        v.tone('sawtooth', 300, 1200, 0.42, 0.08, { attack: 0.02, vibHz: 14, vibDepth: 0.03, sustain: 0.6 })
+          .notes('pulse25', [[72, 0.4, 0.08], [76, 0.48, 0.08], [79, 0.56, 0.08], [84, 0.64, 0.08], [88, 0.72, 0.08], [91, 0.8, 0.45]], 0.1)
+          .notes('triangle', [[60, 0.8, 0.45], [67, 0.8, 0.45], [72, 0.8, 0.45]], 0.07)
+          .noise(5200, 8000, 0.5, 0.05, { type: 'highpass', at: 0.8, attack: 0.05 });
         break;
       }
       // --- Kippbrett ---

@@ -32,6 +32,7 @@ import { buildKristallLife } from './life/kristall';
 import { buildBaumLife } from './life/baum';
 import { buildDaecherLife } from './life/daecher';
 import { buildRampeLife } from './life/rampe';
+import { buildFlipperLife } from './life/flipper';
 import { buildKippbrettLife } from './life/kippbrett';
 import { buildSeifeLife } from './life/seife';
 import { buildUhrturmLife } from './life/uhrturm';
@@ -101,6 +102,8 @@ export function buildLife(world: World): Life | null {
       return buildDaecherLife(world);
     case 'rampe':
       return buildRampeLife(world);
+    case 'flipper':
+      return buildFlipperLife(world);
     case 'kippbrett':
       return buildKippbrettLife(world);
     case 'seife':
