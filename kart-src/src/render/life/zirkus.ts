@@ -173,7 +173,12 @@ export function buildZirkusLife(world: World): Life {
   for (let i = 0; i < N; i++) {
     const [xa, za] = wandPunkt(i);
     const [xb, zb] = wandPunkt(i + 1);
-    const r = road((xa + xb) / 2, (za + zb) / 2);
+    // (An mehreren Stellen des Felds gemessen – ein breites Feld kann eine Fahrbahn sonst zwischen zwei Mitten verfehlen.)
+    let r = road((xa + xb) / 2, (za + zb) / 2);
+    for (const u of [0.1, 0.3, 0.7, 0.9]) {
+      const q = road(xa + (xb - xa) * u, za + (zb - za) * u);
+      if (q.d < r.d) r = q;
+    }
     offen.push(r.d < 5 && t.py[r.seg] <= 8);
     steg.push(r.d < 2 && t.py[r.seg] > 8 ? t.py[r.seg] : 0);
   }
