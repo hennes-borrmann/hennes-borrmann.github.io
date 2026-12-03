@@ -440,6 +440,7 @@ export const PRO_ROUTE: Record<string, number> = {
   zirkus: 2,
   krater: 1,
   lindner: 0,
+  hoelle: 3,
 };
 
 // --- Ideallinie (Profi) ---------------------------------------------------------

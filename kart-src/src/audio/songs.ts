@@ -34,6 +34,7 @@ import { UHRTURM_STUECK } from './stuecke/uhrturm';
 import { ZIRKUS_STUECK } from './stuecke/zirkus';
 import { KRATER_STUECK } from './stuecke/krater';
 import { LINDNER_STUECK } from './stuecke/lindner';
+import { HOELLE_STUECK } from './stuecke/hoelle';
 import { RUMMEL_STUECK } from './stuecke/rummel';
 import { ZIMMER_STUECK } from './stuecke/zimmer';
 import { WUESTE_STUECK } from './stuecke/wueste';
@@ -495,6 +496,8 @@ export const SONGS: Record<MusicId, SongDef> = {
   krater: KRATER_STUECK,
   // Lindner Weg: eigenes Stück (stuecke/lindner.ts)
   lindner: LINDNER_STUECK,
+  // Abfahrt der Hölle: eigenes Stück (stuecke/hoelle.ts)
+  hoelle: HOELLE_STUECK,
   results: RESULTS,
 };
 

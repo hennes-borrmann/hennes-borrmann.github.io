@@ -13,7 +13,7 @@ import { TRACK, setTrack, trackHeading } from '../../src/game/track';
 
 afterAll(() => setTrack(0));
 
-const STEEP = ['gipfel', 'neon', 'talsperre', 'kristall', 'baum', 'daecher', 'rampe', 'kippbrett', 'zirkus', 'orgel', 'seife', 'flipper', 'krater', 'lindner'];
+const STEEP = ['gipfel', 'neon', 'talsperre', 'kristall', 'baum', 'daecher', 'rampe', 'kippbrett', 'zirkus', 'orgel', 'seife', 'flipper', 'krater', 'lindner', 'hoelle'];
 
 function steepest(): number {
   let seg = 0;

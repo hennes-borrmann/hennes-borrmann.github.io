@@ -107,6 +107,15 @@ describe('Vulkaninsel: Bruchstellen', () => {
         // Kraterflug: Erdstöße lassen die rechte Hälfte des Viadukts immer wieder wegsacken – mit wiederkehrendem Plan.
         expect(t.holes.length).toBe(1);
         for (const h of t.holes) expect(h.plan.period).toBeGreaterThan(0);
+      } else if (t.def.id === 'hoelle') {
+        // Abfahrt der Hölle: Die Schranke vor dem Bohlendamm geht nach Fahrplan auf und zu – ein Tor auf der Abzweigung,
+        // keine Abkürzung (beide Wege sind gleich schnell, hoelle.test.ts); nichts bricht.
+        expect(t.holes.length).toBe(0);
+        expect(t.gates.length).toBe(1);
+        for (const g of t.gates) {
+          expect(t.branchOf[g.first]).toBeGreaterThanOrEqual(0);
+          expect(g.plan.period).toBeGreaterThan(0);
+        }
       } else {
         expect(t.holes.length).toBe(0);
         // (Größentore – Riesenkinderzimmer – haben keinen Zeitplan: Sie hängen am Kart, nicht an der Rennzeit. Das Tor

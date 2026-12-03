@@ -1310,6 +1310,11 @@ export class HostGame implements GameView {
     return this.rand / 2147483647;
   }
 
+  /** Raketenkiste: hinter dem Führenden immer eine Rakete, auf Platz 1 (und allein) das gewöhnliche Item. */
+  private rocketBoxItem(place: number, count: number, behind = 0): number {
+    return count > 1 && place > 1 ? ITEM_ROCKET : this.pickItem(place, count, behind);
+  }
+
   /** Wer vorn liegt, bekommt eher Abwehr; wer hinten liegt, eher Schub und Angriff. */
   private pickItem(place: number, count: number, behind = 0): number {
     // Raketenhagel: aus jeder Kiste kommt eine Rakete.
@@ -1993,7 +1998,9 @@ export class HostGame implements GameView {
               this.surprise(k);
               break;
             }
-            s.nextItem = isTester(this.nameOf(k.slot)) && this.mod === MOD_NONE ? ITEM_SUPER : this.pickItem(k.place, count, this.gapAhead(k));
+            // (Raketenkiste – PathFeatures.rocketRows: wer nicht vorn liegt, zieht immer eine Rakete; auf Platz 1 und allein
+            // gilt die gewöhnliche Auslosung.)
+            s.nextItem = isTester(this.nameOf(k.slot)) && this.mod === MOD_NONE ? ITEM_SUPER : b.rocket ? this.rocketBoxItem(k.place, count, this.gapAhead(k)) : this.pickItem(k.place, count, this.gapAhead(k));
             s.roulette = ROULETTE_TICKS;
             this.fx(k, 'pickup');
             break;

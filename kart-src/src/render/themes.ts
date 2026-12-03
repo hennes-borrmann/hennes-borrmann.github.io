@@ -1088,6 +1088,48 @@ export const THEMES: Record<ThemeId, Theme> = {
     snowLine: 40,
   },
 
+  // Abfahrt der Hölle: eine Bergschlucht während einer totalen Sonnenfinsternis. Oben ist es Nacht mit Sternen, die Sonne
+  // eine schwarze Scheibe mit weißem Strahlenkranz (life/hoelle.ts); rings um den ganzen Horizont glüht ein orangeroter
+  // Dämmerungsring. Das Licht ist fahl und kommt flach und kupferrot von der Seite, das Himmelslicht violett – Fels und
+  // Tannen werden zu Scherenschnitten, nur die Fenster im Dorf, die Lampen der Standseilbahn und die Sternwarte leuchten.
+  hoelle: {
+    sky: [0x07061a, 0x2c1f4c, 0xff7a34],
+    fog: 0x4a2f4a,
+    fogNear: 130,
+    fogFar: 640,
+    sunDir: [-0.55, 0.32, 0.4],
+    sunColor: 0xff9a5c,
+    sunIntensity: 1.5,
+    hemiSky: 0x7a6ab4,
+    hemiGround: 0x3a2228,
+    hemiIntensity: 1.15,
+    disc: 0x08060c,
+    discSize: 9,
+    clouds: 0x3a2a4a,
+    cloudShade: 0x1a1226,
+    noClouds: true,
+    stars: true,
+    road: 0x4a4852,
+    roadAlt: 0x52505c,
+    line: 0xffd8a0,
+    kerbA: 0xe0482c,
+    kerbB: 0xf0e6d8,
+    shoulder: 0x4a3e40,
+    wallA: 0xf0e6d8,
+    wallB: 0xe0482c,
+    wallCap: 0x221c24,
+    deck: 0x7a6e6a,
+    deckDark: 0x3e3634,
+    pillar: 0x4a4240,
+    ground: [0x4e6240, 0x3c4e36, 0x544a4e, 0x6a6064],
+    liquidY: null,
+    liquid: [0x10203a, 0x24486a, 0xff9a5c],
+    liquidGlow: false,
+    farY: 0,
+    rough: 2.4,
+    snowLine: 30,
+  },
+
   // Sturmhafen: tiefe Wolken, nasser Asphalt, graugrüne See mit Schaumkronen.
   hafen: {
     sky: [0x1d2430, 0x46525f, 0x97a6ae],

@@ -477,8 +477,18 @@ const SHOTS = {
       [2, 234, 2.5, -1, 3],
       [3, 190, 0],
     ],
-  },
-};
+  },  // Abfahrt der Hölle: über dem Dorf am Viadukt entlang nach Nordwesten (≈ 300 m) – drei Karts vor den Fließbändern,
+  // dahinter der Felstunnel mit Steinschlag, darüber die schwarze Sonne mit ihrem Strahlenkranz.
+  hoelle: {
+    from: { xyz: [12, 50, 40] },
+    to: { xyz: [-60, 50, 92] },
+    fov: 60,
+    karts: [
+      [1, 300, -2],
+      [2, 312, 3],
+      [3, 326, 0],
+    ],
+  },};
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */
 const DEFAULT_SHOT = {

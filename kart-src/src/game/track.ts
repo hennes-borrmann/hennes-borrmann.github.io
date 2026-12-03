@@ -103,7 +103,7 @@ import { boardHole, boardLift, buildBoards, type Board, type BoardBall, type Boa
 import { TRACK_DEFS } from './tracks';
 import { buildBlase, type Blase, type BlaseDef } from './blasen';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus' | 'krater' | 'lindner';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus' | 'krater' | 'lindner' | 'hoelle';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -111,6 +111,11 @@ export interface PathFeatures {
   pads?: { at: number; lat: number; halfWidth?: number }[];
   /** Reihen von Item-Kisten. */
   boxRows?: number[];
+  /**
+   * Reihen von Raketenkisten (rot, mit Rakete): Wer nicht vorn liegt, zieht aus ihnen immer eine Rakete; auf Platz 1
+   * (und allein) gibt es das gewöhnliche Item der Kiste. Seitliche Lage wie bei boxRows (boxLat).
+   */
+  rocketRows?: number[];
   /** Seitliche Lage der Kisten einer Reihe als Anteil der halben Fahrbahn (ohne Angabe: vier Kisten über die ganze Breite). */
   boxLat?: number[];
   /**
@@ -670,7 +675,8 @@ export interface Track {
   dark: boolean;
   /** Fernes Wetterleuchten einer dunklen Strecke. */
   flashes: Flash[];
-  boxes: { x: number; y: number; z: number; seg: number }[];
+  /** Item-Kisten; rocket = Raketenkiste (PathFeatures.rocketRows). */
+  boxes: { x: number; y: number; z: number; seg: number; rocket: boolean }[];
   hazards: Hazard[];
   /** Streckenmechanik (mechanics.ts): Verkehr, Geysire und Lavabomben, steigende Lava. */
   vehicles: Vehicle[];
@@ -1529,7 +1535,8 @@ export function buildTrack(def: TrackDef, index = 0): Track {
         skin: d.skin ?? '',
       });
     }
-    for (const at of p.f.boxRows ?? []) {
+    const rows: [number, boolean][] = [...(p.f.boxRows ?? []).map((at): [number, boolean] => [at, false]), ...(p.f.rocketRows ?? []).map((at): [number, boolean] => [at, true])];
+    for (const [at, rocket] of rows) {
       const seg = segAt(p, at);
       for (const f of p.f.boxLat ?? BOX_LATERALS) {
         const lat = f * rh[seg];
@@ -1538,6 +1545,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
           y: py[seg] + lat * bank[seg],
           z: pz[seg] + rightZ(track, seg) * lat,
           seg,
+          rocket,
         });
       }
     }

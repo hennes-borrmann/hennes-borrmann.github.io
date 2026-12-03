@@ -40,6 +40,7 @@ import { buildUhrturmLife } from './life/uhrturm';
 import { buildZirkusLife } from './life/zirkus';
 import { buildKraterLife } from './life/krater';
 import { buildLindnerLife } from './life/lindner';
+import { buildHoelleLife } from './life/hoelle';
 import type { World } from './world';
 
 export interface Life {
@@ -80,6 +81,8 @@ export function buildLife(world: World): Life | null {
       return buildKraterLife(world);
     case 'lindner':
       return buildLindnerLife(world);
+    case 'hoelle':
+      return buildHoelleLife(world);
     case 'ruine':
       return buildRuineLife(world);
     case 'gewitter':
