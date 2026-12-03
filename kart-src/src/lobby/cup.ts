@@ -125,12 +125,36 @@ export interface TrackCycle {
 export const NO_CYCLE: TrackCycle = { round: [], last: -1 };
 
 /**
- * Schreibt die Reihum fort: `tracks` sind nacheinander gefahren worden.
- * Ungültige Einträge (außerhalb 0 … offered−1) werden übergangen.
+ * Die Strecken, aus denen gelost wird: eine Zahl n meint alle von 0 bis n−1, eine Liste genau diese (der eigene Lostopf).
+ * Doppelte und ungültige Einträge fallen weg; die Reihenfolge bleibt.
  */
-export function advanceCycle(cycle: TrackCycle, tracks: readonly number[], offered: number): TrackCycle {
+export type TrackPool = number | readonly number[];
+
+export function poolTracks(pool: TrackPool): number[] {
+  if (typeof pool === 'number') return [...Array(Math.max(1, Math.floor(pool))).keys()];
+  const out: number[] = [];
+  for (const t of pool) if (Number.isInteger(t) && t >= 0 && !out.includes(t)) out.push(t);
+  return out.length > 0 ? out : [0];
+}
+
+/**
+ * Eigener Lostopf aus der Lobby: aufsteigend, ohne Doppelte, nur Strecken 0 … offered−1. null bleibt null (alle Strecken);
+ * eine leere Liste bleibt leer (dann kann das Turnier nicht beginnen).
+ */
+export function cleanPool(raw: unknown, offered: number): number[] | null {
+  if (!Array.isArray(raw)) return null;
   const n = Math.max(1, Math.floor(offered));
-  const ok = (t: number): boolean => Number.isInteger(t) && t >= 0 && t < n;
+  return [...new Set(raw.filter((t): t is number => Number.isInteger(t) && t >= 0 && t < n))].sort((a, b) => a - b);
+}
+
+/**
+ * Schreibt die Reihum fort: `tracks` sind nacheinander gefahren worden.
+ * Einträge außerhalb des Topfs werden übergangen; eine Runde ist voll, wenn jede Strecke des Topfs einmal dran war.
+ */
+export function advanceCycle(cycle: TrackCycle, tracks: readonly number[], offered: TrackPool): TrackCycle {
+  const list = poolTracks(offered);
+  const n = list.length;
+  const ok = (t: number): boolean => list.includes(t);
   let round = [...new Set(cycle.round.filter(ok))];
   if (round.length >= n) round = [];
   let last = ok(cycle.last) ? cycle.last : -1;
@@ -147,31 +171,32 @@ export function advanceCycle(cycle: TrackCycle, tracks: readonly number[], offer
  * Würfelt die nächste Strecke: keine zweimal, bevor nicht alle dran waren, und nie dieselbe
  * zweimal hintereinander (sofern es mehr als eine gibt). Das gilt auch über Turniere hinweg, wenn `before` den
  * Stand vom Beginn dieses Turniers mitbringt.
- * @param offered so viele Strecken (0 … offered−1) stehen zur Wahl
+ * @param offered so viele Strecken (0 … offered−1) stehen zur Wahl – oder die Liste des eigenen Lostopfs
  * @param rnd     Zufall 0 ≤ x < 1
  * @param before  Reihum-Stand aus früheren Turnieren
  */
-export function pickTrack(cup: CupState, offered: number, rnd: () => number, before: TrackCycle = NO_CYCLE): number {
-  const n = Math.max(1, Math.floor(offered));
-  const cycle = advanceCycle(before, cup.played, n);
-  let pool: number[] = [];
-  for (let t = 0; t < n; t++) if (!cycle.round.includes(t)) pool.push(t);
+export function pickTrack(cup: CupState, offered: TrackPool, rnd: () => number, before: TrackCycle = NO_CYCLE): number {
+  const list = poolTracks(offered);
+  const cycle = advanceCycle(before, cup.played, list);
+  let pool = list.filter((t) => !cycle.round.includes(t));
   if (pool.length > 1) pool = pool.filter((t) => t !== cycle.last);
   return pool[Math.min(pool.length - 1, Math.floor(rnd() * pool.length))];
 }
 
-export function makeDraw(cup: CupState, offered: number, rnd: () => number, id: number, before: TrackCycle = NO_CYCLE): CupDraw {
-  const n = Math.max(1, Math.floor(offered));
-  const pick = pickTrack(cup, n, rnd, before);
+export function makeDraw(cup: CupState, offered: TrackPool, rnd: () => number, id: number, before: TrackCycle = NO_CYCLE): CupDraw {
+  const list = poolTracks(offered);
+  const n = list.length;
+  const pick = pickTrack(cup, list, rnd, before);
   const strip = new Array<number>(STRIP_LENGTH).fill(pick);
+  // Der Streifen zeigt nur Strecken aus dem Topf – keine Nachbarn doppelt (bei zwei Strecken geht es nicht anders).
   const other = (a: number, b: number): number => {
-    if (n === 1) return 0;
+    if (n === 1) return list[0];
     for (let tries = 0; tries < 40; tries++) {
-      const t = Math.min(n - 1, Math.floor(rnd() * n));
+      const t = list[Math.min(n - 1, Math.floor(rnd() * n))];
       if (t !== a && (t !== b || n === 2)) return t;
     }
-    for (let t = 0; t < n; t++) if (t !== a && t !== b) return t;
-    return (a + 1) % n;
+    for (const t of list) if (t !== a && t !== b) return t;
+    return list[(list.indexOf(a) + 1) % n];
   };
   // Von der Haltestelle aus nach beiden Seiten füllen: so stimmen ihre Nachbarn auf jeden Fall.
   for (let i = STRIP_STOP - 1; i >= 0; i--) strip[i] = other(strip[i + 1], -1);

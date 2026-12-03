@@ -17,6 +17,7 @@ import {
   THING_SMOKE,
   THING_TIRE,
   THING_TOP,
+  THING_METEOR,
   encodeSnapshot,
   type FxKind,
   type SnapshotKart,
@@ -25,7 +26,7 @@ import {
 import { AI_MEDIUM, botCmd, botSpeed, newBrain, rubberBand, type BotBrain, type BotContext } from './ai';
 import { plannerHelper } from './plannerHelper';
 import { AutoPilot, autoPath, obstacles } from './planner';
-import { SIZE_MASS, SPRING_PERFECT, sizeClass, sizeScale } from './mechanics';
+import { SIZE_MASS, SIZE_TICKS, SIZE_WARN, SPRING_PERFECT, sizeClass, sizeScale } from './mechanics';
 import { BLASE_GRACE, BLASE_RADIUS } from './blasen';
 import {
   BOMB_FUSE,
@@ -48,9 +49,42 @@ import {
   MOD_SWAP,
   SURPRISE_DUD,
   SWAP_EVERY,
+  BOBBLE_POP,
+  BOBBLE_PUSH,
+  BOBBLE_REACH,
+  DAVID_HOLD,
+  GIFT_EVERY,
+  GIFT_FIRST,
+  METEOR_AFTER,
+  METEOR_EVERY,
+  METEOR_FALL,
+  METEOR_FIRST,
+  METEOR_LEAD,
+  METEOR_RADIUS,
+  MOD_BOBBLE,
+  MOD_CHAIRS,
+  chairsMark,
+  chairsToWire,
+  MOD_DAVID,
+  MOD_GIFT,
+  MOD_METEOR,
+  MOD_ROLLER,
+  MOD_WHEEL,
+  ROLLER_BACK,
+  ROLLER_CATCHUP,
+  ROLLER_DELAY,
+  ROLLER_FRONT,
+  ROLLER_HEIGHT,
+  ROLLER_REAR,
+  ROLLER_RUSH,
+  WHEEL_EVERY,
   cleanMod,
+  pickWheelMod,
   robinFactor,
+  rollerSpeed,
+  rollerToWire,
 } from './mods';
+import { newRollerPose, rollerLocal, rollerPose } from './roller';
 import { EntityInterp, lerpState } from './interp';
 import {
   BOX_RADIUS,
@@ -300,7 +334,16 @@ interface HostKart {
   lastSpin: number;
   /** Kettenreaktion: so lange springt kein Treffer mehr auf dieses Kart über. */
   chainLock: number;
+  /** Reise nach Jerusalem: 0 = fährt noch, sonst als wievielter es ausgeschieden ist. */
+  out: number;
+  /** David gegen Goliath: Rolle (−1 winzig, 0 normal, 1 riesig) und seit wann (Rennzeit) sie gilt. */
+  davidRole: number;
+  davidSince: number;
 }
+
+/** Bescherung: Items, die alle zugleich bekommen (keine, die nur hinter jemandem Sinn ergeben, kein Autopilot). */
+const GIFT_ITEMS: readonly number[] = [ITEM_BOOST, ITEM_TIRE, ITEM_OIL, ITEM_TOP, ITEM_GUARD, ITEM_EMP, ITEM_SMOKE, ITEM_ROBOT, ITEM_ROCKET, ITEM_WING, ITEM_GOLD, ITEM_GLUE];
+const ROLLER_POSE = newRollerPose();
 
 /** Alles, was außer Karts auf der Strecke unterwegs ist. */
 interface Thing extends SnapshotThing {
@@ -354,6 +397,20 @@ export class HostGame implements GameView {
   swapCount = 0;
   /** Kettenreaktion: ausstehende Treffer (Platz, Tick). */
   private chainQueue: { slot: number; at: number }[] = [];
+  /** Glücksrad: die Modifikation, die gerade wirkt (sonst die gewählte), und die nächste. */
+  private cur: number;
+  private wheelNext = MOD_NONE;
+  /** Dampfwalze: Weg ab der Startlinie (m, über Runden) und Tempo (m/s). */
+  rollerDist = 0;
+  rollerV = 0;
+  /** Bescherung: zuletzt verteiltes Item und Zähler. */
+  private giftItem = ITEM_NONE;
+  private giftCount = 0;
+  /** Reise nach Jerusalem: ausgeschiedene Plätze (Bitmaske), wie viele schon und wie viele insgesamt, Weg bis zum Pfiff (m). */
+  outMask = 0;
+  private outCount = 0;
+  private outTotal = 0;
+  private whistle: number | null = null;
   /** Rückmeldung an einen menschlichen Spieler (Vibration usw.). */
   onFx: ((slot: number, kind: FxKind) => void) | null = null;
 
@@ -380,6 +437,7 @@ export class HostGame implements GameView {
     this.laps = options.laps ?? TRACK.laps;
     this.aiLevel = options.aiLevel ?? AI_MEDIUM;
     this.mod = cleanMod(options.mod ?? MOD_NONE);
+    this.cur = this.mod;
     this.env.mod = this.mod;
     this.boxTimers = new Uint16Array(TRACK.boxes.length);
   }
@@ -448,6 +506,15 @@ export class HostGame implements GameView {
     this.swapPair = 0xff;
     this.swapCount = 0;
     this.chainQueue = [];
+    this.cur = this.mod === MOD_WHEEL ? pickWheelMod(() => this.random(), MOD_NONE) : this.mod;
+    this.wheelNext = this.mod === MOD_WHEEL ? pickWheelMod(() => this.random(), this.cur) : MOD_NONE;
+    this.env.mod = this.cur;
+    this.giftItem = ITEM_NONE;
+    this.giftCount = 0;
+    this.outMask = 0;
+    this.outCount = 0;
+    this.outTotal = Math.max(0, this.karts.size - 2);
+    this.whistle = null;
     for (const k of this.karts.values()) {
       copyState(k.state, gridState(this.gridIndex(k.slot), this.charOf(k.slot, k.bot)));
       copyState(k.prev, k.state);
@@ -460,9 +527,17 @@ export class HostGame implements GameView {
       k.bumpCooldown = 0;
       k.lastSpin = 0;
       k.chainLock = 0;
+      k.out = 0;
+      k.davidRole = 0;
+      k.davidSince = -DAVID_HOLD;
       k.interp.reset();
       if (k.brain) k.brain = newBrain(k.slot, this.aiLevel);
     }
+    // Dampfwalze: Sie wartet ein Stück hinter dem letzten Startplatz.
+    let back = 0;
+    for (const k of this.karts.values()) back = Math.min(back, k.progress * TRACK.step);
+    this.rollerDist = back - ROLLER_BACK;
+    this.rollerV = 0;
     this.rank();
   }
 
@@ -514,6 +589,9 @@ export class HostGame implements GameView {
     }
     const running = this.phase === RACE_RUNNING;
     const raceTime = this.tick - this.goTick;
+    // Glücksrad: Zur vollen Zeit dreht es sich weiter – ab diesem Schritt gilt die nächste Modifikation.
+    if (this.mod === MOD_WHEEL && running && raceTime > 0 && raceTime % WHEEL_EVERY === 0) this.turnWheel();
+    this.env.mod = this.cur;
 
     // Bezugspunkt für den Tempo-Ausgleich der KI: der beste Mensch, der noch fährt.
     let humanBest = Number.NEGATIVE_INFINITY;
@@ -525,7 +603,7 @@ export class HostGame implements GameView {
       const canDrive = running && !k.finished;
       this.env.canDrive = canDrive;
       // (Robin Hood: Wer hinten liegt, fährt schneller – für Menschen und KI gleich.)
-      const robin = this.mod === MOD_ROBIN ? robinFactor(k.place, this.karts.size) : 1;
+      const robin = this.cur === MOD_ROBIN ? robinFactor(k.place, this.karts.size) : 1;
       this.env.speedFactor = robin;
       this.env.time = raceTime;
 
@@ -547,7 +625,7 @@ export class HostGame implements GameView {
         this.botCtx.place = k.place;
         this.botCtx.smoke = this.inSmoke(k.state);
         this.botCtx.boxes = this.boxTimers;
-        this.botCtx.mod = this.mod;
+        this.botCtx.mod = this.cur;
         // (Der Bohrer prallt am Führenden ab, solange der einen Stoßfänger hat oder gold ist.)
         const lead = this.drillTarget(k.slot);
         this.botCtx.leaderSafe = !!lead && (lead.state.guard > 0 || lead.state.gold > 0);
@@ -608,16 +686,205 @@ export class HostGame implements GameView {
     if (this.mod !== MOD_NONE && running) this.stepMod(raceTime);
     for (const k of this.karts.values()) k.lastSpin = k.state.spin;
     this.rank();
+    if (this.cur === MOD_CHAIRS && running) this.stepChairs(raceTime);
     this.checkRaceEnd();
   }
 
   // --- Spezialrunde: was nur der Host entscheidet ------------------------------------------------------------------
 
   private stepMod(raceTime: number): void {
-    if (this.mod === MOD_LEAK) this.stepLeak(raceTime);
-    else if (this.mod === MOD_SWAP && raceTime > 0 && raceTime % SWAP_EVERY === 0) this.swapPlaces();
-    else if (this.mod === MOD_BOMB) this.stepBomb(raceTime);
-    else if (this.mod === MOD_CHAIN) this.stepChain();
+    const m = this.cur;
+    if (m === MOD_LEAK) this.stepLeak(raceTime);
+    else if (m === MOD_SWAP && raceTime > 0 && raceTime % SWAP_EVERY === 0) this.swapPlaces();
+    else if (m === MOD_BOMB) this.stepBomb(raceTime);
+    else if (m === MOD_CHAIN) this.stepChain();
+    else if (m === MOD_ROLLER) this.stepRoller(raceTime);
+    else if (m === MOD_METEOR) this.stepMeteors(raceTime);
+    else if (m === MOD_GIFT) this.stepGift(raceTime);
+    else if (m === MOD_DAVID) this.stepDavid(raceTime);
+  }
+
+  /** Die Modifikation, die gerade wirkt (beim Glücksrad die, auf der es steht). */
+  activeMod(): number {
+    return this.cur;
+  }
+
+  /** Glücksrad: weiterdrehen. Was die alte Modifikation hinterlassen hat und nicht mehr passt, läuft aus. */
+  private turnWheel(): void {
+    const was = this.cur;
+    this.cur = this.wheelNext;
+    this.wheelNext = pickWheelMod(() => this.random(), this.cur);
+    if (was === MOD_GIANTS || was === MOD_DAVID) {
+      for (const k of this.karts.values()) {
+        const s = k.state;
+        k.davidRole = 0;
+        if (s.gold === 0 && Math.abs(s.size) > SIZE_WARN) s.size = Math.sign(s.size) * SIZE_WARN;
+      }
+    }
+    for (const k of this.karts.values()) this.fx(k, 'item');
+  }
+
+  /**
+   * Dampfwalze: rollt die Hauptstrecke entlang, immer schneller – liegt sie weit hinter dem letzten Kart, holt sie auf.
+   * Wen sie erwischt (am Boden, nicht im Schutz), der ist platt.
+   */
+  private stepRoller(raceTime: number): void {
+    if (raceTime < ROLLER_DELAY) return;
+    let last = Infinity;
+    for (const k of this.karts.values()) if (!k.finished) last = Math.min(last, k.progress * TRACK.step);
+    let v = rollerSpeed(raceTime);
+    if (last < Infinity && last - this.rollerDist > ROLLER_CATCHUP) v *= ROLLER_RUSH;
+    this.rollerV = v;
+    this.rollerDist += v / 60;
+    const t = TRACK;
+    const p = rollerPose(t, this.rollerDist, ROLLER_POSE);
+    for (const k of this.karts.values()) {
+      const s = k.state;
+      if (k.finished || s.respawn > 0 || s.rocket > 0 || s.tow > 0 || s.flat > 0) continue;
+      const dy = s.y - p.y;
+      if (dy < -1.6 || dy > ROLLER_HEIGHT) continue;
+      if (Math.abs(s.x - p.x) + Math.abs(s.z - p.z) > 20) continue;
+      const l = rollerLocal(t, p, s.x, s.z);
+      if (l.along > ROLLER_FRONT + KART_RADIUS || l.along < -ROLLER_REAR || Math.abs(l.across) > p.half + 1.2) continue;
+      const r = flattenKart(s);
+      if (r === HIT_BLOCKED) this.fx(k, 'block');
+      else if (r !== HIT_NONE) this.fx(k, 'hit');
+    }
+  }
+
+  /**
+   * Meteoritenschauer: Im Takt erscheint vor einem zufälligen Kart ein Warnkreis auf der Fahrbahn – dort, wo es bei
+   * gleicher Fahrt gleich sein wird. METEOR_FALL Ticks später schlägt der Meteorit ein (stepMeteor).
+   */
+  private stepMeteors(raceTime: number): void {
+    if (raceTime < METEOR_FIRST || (raceTime - METEOR_FIRST) % METEOR_EVERY !== 0) return;
+    const pool = [...this.karts.values()].filter((k) => this.plain(k));
+    if (pool.length === 0) return;
+    const k = pool[Math.min(pool.length - 1, Math.floor(this.random() * pool.length))];
+    const t = TRACK;
+    const s = k.state;
+    const speed = Math.hypot(s.vx, s.vz);
+    let seg = s.seg < t.total ? s.seg : 0;
+    let ahead = (speed * METEOR_LEAD + 4 + this.random() * 8) / t.step;
+    while (ahead-- > 0) seg = t.next[seg];
+    if ((t.edge[seg] & EDGE_GAP) !== 0) return;
+    projectOnTrack(t, s.x, s.z, s.seg);
+    const rh = t.rh[seg];
+    const lat = Math.max(-rh + 1, Math.min(rh - 1, proj.lat + (this.random() - 0.5) * 7));
+    const x = t.px[seg] + rightX(t, seg) * lat;
+    const z = t.pz[seg] + rightZ(t, seg) * lat;
+    const y = t.py[seg] + lat * t.bank[seg];
+    const th: Thing = {
+      id: this.newId(),
+      kind: THING_METEOR,
+      ttl: (METEOR_FALL + METEOR_AFTER) / 60,
+      x,
+      y,
+      z,
+      vx: 0,
+      vz: 0,
+      seg,
+      owner: -1,
+      safe: 0,
+      life: METEOR_FALL + METEOR_AFTER,
+      bounces: 0,
+      floating: 0,
+      pos: 0,
+      lat,
+      target: -1,
+      age: 0,
+      stage: 0,
+      prog: 0,
+      speed: 0,
+      arrive: 0,
+      goal: Number.NaN,
+    };
+    this.thingList.push(th);
+  }
+
+  /** Meteorit: Einschlag nach METEOR_FALL Ticks – wer im Kreis steht (und nicht hoch darüber fliegt), wird umgehauen. */
+  private stepMeteor(th: Thing): boolean {
+    if (th.age === METEOR_FALL) {
+      th.stage = 1;
+      for (const k of this.karts.values()) {
+        const s = k.state;
+        if (k.finished || s.respawn > 0 || s.rocket > 0) continue;
+        if (s.y - th.y > 3.2 || s.y - th.y < -2) continue;
+        if (Math.hypot(s.x - th.x, s.z - th.z) > METEOR_RADIUS + KART_RADIUS * 0.5) continue;
+        const r = hitKart(s);
+        if (r === HIT_BLOCKED) this.fx(k, 'block');
+        else if (r !== HIT_NONE) {
+          this.fx(k, 'hit');
+          this.pop(k, 9);
+        }
+      }
+    }
+    th.life--;
+    th.ttl = Math.max(0, th.life) / 60;
+    return th.life <= 0;
+  }
+
+  /** Bescherung: Im Takt bekommen alle zugleich dasselbe Item – was einer noch hatte, ist weg. */
+  private stepGift(raceTime: number): void {
+    if (raceTime < GIFT_FIRST || (raceTime - GIFT_FIRST) % GIFT_EVERY !== 0) return;
+    const pool = GIFT_ITEMS.filter((i) => i !== this.giftItem);
+    this.giftItem = pool[Math.min(pool.length - 1, Math.floor(this.random() * pool.length))];
+    this.giftCount = (this.giftCount + 1) & 0xff;
+    for (const k of this.karts.values()) {
+      const s = k.state;
+      if (k.finished || s.rocket > 0) continue;
+      s.item = ITEM_NONE;
+      s.nextItem = this.giftItem;
+      s.roulette = ROULETTE_TICKS;
+      this.fx(k, 'pickup');
+    }
+  }
+
+  /**
+   * David gegen Goliath: Wer unter den Fahrenden vorn liegt, ist winzig, wer hinten liegt, riesig (alle anderen normal).
+   * Eine Größe hält mindestens DAVID_HOLD Ticks, damit zwei Karts Kopf an Kopf nicht flackern. Gold geht vor.
+   */
+  private stepDavid(raceTime: number): void {
+    const running = [...this.karts.values()].filter((k) => !k.finished).sort((a, b) => a.place - b.place);
+    for (let i = 0; i < running.length; i++) {
+      const k = running[i];
+      const want = running.length < 2 ? 0 : i === 0 ? -1 : i === running.length - 1 ? 1 : 0;
+      if (want !== k.davidRole && raceTime - k.davidSince >= DAVID_HOLD) {
+        k.davidRole = want;
+        k.davidSince = raceTime;
+        const s = k.state;
+        // Zurück auf normal: die Größe läuft mit Vorwarnung aus (wie nach einem Ring).
+        if (want === 0 && s.gold === 0 && Math.abs(s.size) > SIZE_WARN) s.size = Math.sign(s.size) * SIZE_WARN;
+      }
+      const s = k.state;
+      if (k.davidRole !== 0 && s.gold === 0) s.size = k.davidRole * SIZE_TICKS;
+    }
+  }
+
+  /**
+   * Reise nach Jerusalem: Erreicht der Führende die nächste Pfeifmarke (chairsMark – gleichmäßig über das Rennen), scheidet
+   * der Letzte der Fahrenden aus, solange mehr als zwei fahren. Wer raus ist, gilt als im Ziel (hinter allen anderen) und
+   * fährt nicht weiter.
+   */
+  private stepChairs(raceTime: number): void {
+    let lead: HostKart | null = null;
+    for (const k of this.karts.values()) if (!k.finished && (!lead || k.progress > lead.progress)) lead = k;
+    if (!lead || this.outCount >= this.outTotal) {
+      this.whistle = null;
+      return;
+    }
+    const mark = chairsMark(this.outCount + 1, this.outTotal, this.laps, TRACK.n);
+    this.whistle = Math.max(0, (mark - lead.progress) * TRACK.step);
+    if (lead.progress < mark) return;
+    const running = [...this.karts.values()].filter((k) => !k.finished);
+    if (running.length <= 2) return;
+    const last = running.reduce((a, b) => (b.place > a.place ? b : a));
+    last.out = ++this.outCount;
+    last.finished = true;
+    last.finishTicks = raceTime;
+    this.outMask |= 1 << last.slot;
+    this.fx(last, 'hit');
+    this.rank();
   }
 
   /** Kart darf versetzt, getroffen oder beworfen werden (fährt, ist nicht gerade in der Luft verwandelt usw.). */
@@ -816,6 +1083,13 @@ export class HostGame implements GameView {
   private modWire(): { mod: number; modA: number; modB: number } {
     if (this.mod === MOD_BOMB) return { mod: this.mod, modA: this.bombHolder < 0 ? 0xff : this.bombHolder, modB: Math.min(255, Math.ceil(this.bombFuse / 15)) };
     if (this.mod === MOD_SWAP) return { mod: this.mod, modA: this.swapPair, modB: this.swapCount };
+    if (this.mod === MOD_WHEEL) return { mod: this.mod, modA: this.cur, modB: this.wheelNext };
+    if (this.mod === MOD_ROLLER) {
+      const w = rollerToWire(this.rollerDist);
+      return { mod: this.mod, modA: w.a, modB: w.b };
+    }
+    if (this.mod === MOD_GIFT) return { mod: this.mod, modA: this.giftItem, modB: this.giftCount };
+    if (this.mod === MOD_CHAIRS) return { mod: this.mod, modA: this.outMask, modB: chairsToWire(this.whistle) };
     return { mod: this.mod, modA: 0, modB: 0 };
   }
 
@@ -965,6 +1239,9 @@ export class HostGame implements GameView {
       bumpCooldown: 0,
       lastSpin: 0,
       chainLock: 0,
+      out: 0,
+      davidRole: 0,
+      davidSince: -DAVID_HOLD,
     };
   }
 
@@ -1036,7 +1313,7 @@ export class HostGame implements GameView {
   /** Wer vorn liegt, bekommt eher Abwehr; wer hinten liegt, eher Schub und Angriff. */
   private pickItem(place: number, count: number, behind = 0): number {
     // Raketenhagel: aus jeder Kiste kommt eine Rakete.
-    if (this.mod === MOD_ROCKETS) return ITEM_ROCKET;
+    if (this.cur === MOD_ROCKETS) return ITEM_ROCKET;
     let table: number[];
     // Reihenfolge: Zisch, Rollreifen, Ölfleck, Brummkreisel, Stoßfänger, Kurzschluss, Nebelkerze, Kugel, Abschleppdrache, Rakete, Gleiter, Get Gold, Bohrer, Kleber, Enterhaken (+ Autopilot)
     // (Den Gleiter bekommt jeder; vorn etwas seltener. Get Gold auch – vorn selten, hinten etwa jede zehnte Kiste.
@@ -1142,7 +1419,7 @@ export class HostGame implements GameView {
     // Zu viele derselben Art: das älteste verschwindet.
     let same = 0;
     for (const t of this.thingList) if (t.kind === kind) same++;
-    if (same >= (this.mod === MOD_LEAK && kind === THING_OIL ? MAX_PER_KIND * 2 : MAX_PER_KIND)) {
+    if (same >= (this.cur === MOD_LEAK && kind === THING_OIL ? MAX_PER_KIND * 2 : MAX_PER_KIND)) {
       const i = this.thingList.findIndex((t) => t.kind === kind);
       this.thingList.splice(i, 1);
     }
@@ -1712,7 +1989,7 @@ export class HostGame implements GameView {
           if (Math.hypot(s.x - b.x, s.z - b.z) < BOX_RADIUS) {
             this.boxTimers[i] = BOX_RESPAWN_TICKS;
             // (Test-Name: immer der Super-Autopilot – siehe TESTER_HASH.)
-            if (this.mod === MOD_SURPRISE) {
+            if (this.cur === MOD_SURPRISE) {
               this.surprise(k);
               break;
             }
@@ -1740,6 +2017,10 @@ export class HostGame implements GameView {
       const th = this.thingList[i];
       if (th.safe > 0) th.safe--;
       th.age++;
+      if (th.kind === THING_METEOR) {
+        if (this.stepMeteor(th)) this.thingList.splice(i, 1);
+        continue;
+      }
       if (th.kind === THING_DRILL) {
         // Der Bohrer führt seine Restzeit selbst (bis zur Explosion) und trifft nur sein Ziel.
         const gone = this.stepDrill(th);
@@ -1997,7 +2278,9 @@ export class HostGame implements GameView {
         // Riesenkinderzimmer: Ein riesiges Kart ist breiter und viel schwerer, ein winziges schmaler und leicht.
         const sa = ga ? 1 : sizeClass(a.state.size);
         const sb = ga ? 1 : sizeClass(b.state.size);
-        const min = ga ? KART_RADIUS * GOLD_SCALE * 2 : sa === 0 && sb === 0 ? KART_RADIUS * 2 : KART_RADIUS * (sizeScale(a.state.size) + sizeScale(b.state.size));
+        const min =
+          (ga ? KART_RADIUS * GOLD_SCALE * 2 : sa === 0 && sb === 0 ? KART_RADIUS * 2 : KART_RADIUS * (sizeScale(a.state.size) + sizeScale(b.state.size))) +
+          (this.cur === MOD_BOBBLE ? 2 * BOBBLE_REACH : 0);
         if (d >= min || d < 1e-6) continue;
         const nx = dx / d;
         const nz = dz / d;
@@ -2021,11 +2304,17 @@ export class HostGame implements GameView {
             else if (r !== HIT_NONE) this.fx(small, 'hit');
           }
           // Dickschiffe: Ein Rempler wirft weit – und ab etwas Schwung auch in die Luft.
-          const giants = this.mod === MOD_GIANTS;
-          const impulse = ((-(1 + 0.45) * rel) / (1 / ma + 1 / mb)) * (giants ? GIANT_PUSH : 1);
+          const giants = this.cur === MOD_GIANTS;
+          // Wackelköpfe: Die Köpfe federn wie Gummibälle – und werfen beide ein Stück hoch.
+          const bobble = this.cur === MOD_BOBBLE;
+          const impulse = ((-(1 + 0.45) * rel) / (1 / ma + 1 / mb)) * (giants ? GIANT_PUSH : bobble ? BOBBLE_PUSH : 1);
           if (giants && rel < -3) {
             this.pop(a, GIANT_POP * Math.min(1, -rel / 10));
             this.pop(b, GIANT_POP * Math.min(1, -rel / 10));
+          }
+          if (bobble && rel < -2) {
+            this.pop(a, BOBBLE_POP * Math.min(1, -rel / 8));
+            this.pop(b, BOBBLE_POP * Math.min(1, -rel / 8));
           }
           a.state.vx -= (impulse / ma) * nx;
           a.state.vz -= (impulse / ma) * nz;
@@ -2046,6 +2335,9 @@ export class HostGame implements GameView {
 
   private rank(): void {
     const list = [...this.karts.values()].sort((a, b) => {
+      // Reise nach Jerusalem: Wer ausgeschieden ist, liegt hinter allen – wer später raus ist, vor dem, der früher raus ist.
+      if ((a.out > 0) !== (b.out > 0)) return a.out > 0 ? 1 : -1;
+      if (a.out > 0) return b.out - a.out;
       if (a.finished !== b.finished) return a.finished ? -1 : 1;
       if (a.finished) return a.finishTicks - b.finishTicks;
       return b.progress - a.progress || a.slot - b.slot;

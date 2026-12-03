@@ -66,7 +66,7 @@ function runningHost(humans: number[], mod: number, bots = false): HostGame {
 }
 
 describe('Modifikationen und Abstimmung', () => {
-  it('fünfzehn Modifikationen mit eigenem Namen, Text und Bild', () => {
+  it('fünfundzwanzig Modifikationen mit eigenem Namen, Text und Bild', () => {
     const real = MODS.filter((m) => m.id > 0);
     expect(real).toHaveLength(MOD_COUNT);
     expect(new Set(real.map((m) => m.name)).size).toBe(MOD_COUNT);
@@ -76,11 +76,11 @@ describe('Modifikationen und Abstimmung', () => {
     }
     expect(cleanMod(7)).toBe(7);
     expect(cleanMod(0)).toBe(0);
-    expect(cleanMod(16)).toBe(0);
+    expect(cleanMod(MOD_COUNT + 1)).toBe(0);
     expect(cleanMod('3')).toBe(0);
   });
 
-  it('zur Wahl stehen fünf verschiedene, und mit der Zeit kommen alle fünfzehn dran', () => {
+  it('zur Wahl stehen fünf verschiedene, und mit der Zeit kommen alle fünfundzwanzig dran', () => {
     const rnd = seeded(5);
     const seen = new Set<number>();
     for (let i = 0; i < 60; i++) {

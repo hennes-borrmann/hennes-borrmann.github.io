@@ -6,7 +6,7 @@
 import { type Cmd, type KartState } from '../game/sim';
 
 /** Wird bei jeder inkompatiblen Änderung erhöht; steckt auch in den Peer-Kennungen. */
-export const PROTOCOL_VERSION = 38;
+export const PROTOCOL_VERSION = 39;
 const ID_PREFIX = `hbkart${PROTOCOL_VERSION}`;
 
 export const roomPeerId = (code: string): string => `${ID_PREFIX}-r-${code}`;
@@ -161,6 +161,8 @@ export interface LobbyState {
   players: LobbyPlayer[];
   /** Einstellung in der Lobby: 0 = Einzelrennen, sonst die Zahl der Rennen eines Turniers. */
   cupRaces: number;
+  /** Lostopf des Turniers: null = alle Strecken, sonst die eigene Auswahl des Hosts. */
+  pool: number[] | null;
   /** Das laufende (oder gerade beendete) Turnier, sonst null. */
   cup: CupState | null;
   /** Freie Plätze im Rennen mit KI-Gegnern auffüllen. */
@@ -302,7 +304,7 @@ export function decodeCmds(view: DataView): { newestSeq: number; cmds: Cmd[]; ti
 // Ding:  [u8 id][u8 art][u8 restzeit in 1/4 s][f32 x][f32 y][f32 z][f32 vx][f32 vz][i8 ziel]
 //        [u16 alter in ticks][u16 abschnitt][u8 stufe]
 //   "Dinge" sind alles, was außer Karts auf der Strecke unterwegs ist:
-//   Rollreifen, Ölflecken, Brummkreisel, Rauchwolken, Bohrer.
+//   Rollreifen, Ölflecken, Brummkreisel, Rauchwolken, Bohrer, Meteoriten.
 
 export const RACE_COUNTDOWN = 0;
 export const RACE_RUNNING = 1;
@@ -313,6 +315,8 @@ export const THING_OIL = 2;
 export const THING_TOP = 3;
 export const THING_SMOKE = 4;
 export const THING_DRILL = 5;
+/** Meteorit (Spezialrunde Meteoritenschauer): x/y/z = Einschlagstelle, Alter = Ticks seit dem Erscheinen des Warnkreises. */
+export const THING_METEOR = 6;
 
 const STATE_SIZE = 91;
 const SNAP_HEADER = 22;

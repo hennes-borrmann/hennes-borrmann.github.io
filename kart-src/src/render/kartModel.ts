@@ -5515,7 +5515,7 @@ export class KartVisual {
       if (this.bobble) {
         const t = this.time;
         const amp = 0.14 + 0.14 * v1 + 0.3 * Math.abs(this.sq);
-        head.scale.setScalar(2.15);
+        head.scale.setScalar(2.7);
         head.rotation.z += Math.sin(t * 7.3 + this.slot * 1.7) * amp;
         head.rotation.x += Math.sin(t * 5.1 + this.slot) * amp * 0.6;
       } else head.scale.setScalar(1);

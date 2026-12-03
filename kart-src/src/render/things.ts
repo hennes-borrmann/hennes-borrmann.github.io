@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { DRILL_DIG_TICKS, DRILL_RISE_TICKS } from '../game/sim';
 import { EDGE_BAND, EDGE_DRUM, EDGE_GAP, EDGE_GLIDE, EDGE_RAIL, EDGE_RIVER, EDGE_TWIST, hazardLat, rightX, rightZ, type ThemeId, type Track } from '../game/track';
 import { PENDEL } from '../game/tracks/uhrturm';
-import { THING_DRILL, THING_OIL, THING_SMOKE, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
+import { THING_DRILL, THING_METEOR, THING_OIL, THING_SMOKE, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
 import { MeshBuilder, mixRgb, type RGB } from './build';
 import type { FxSink } from './fxApi';
 import { DRILL_GROW, DRILL_LEN, DRILL_SINK, getDrillGeo } from './kartModel';
@@ -1009,6 +1009,8 @@ export class ThingVisuals {
     this.now = time;
     for (const v of this.live.values()) v.seen = false;
     for (const th of things) {
+      // (Meteoriten zeichnet die Spezialrunde selbst – modScene.ts.)
+      if (th.kind === THING_METEOR) continue;
       const key = th.kind * 1000 + th.id;
       let v = this.live.get(key);
       if (!v) {

@@ -50,7 +50,7 @@ import {
   type StepEnv,
 } from './sim';
 import { TRACK } from './track';
-import { MOD_NONE, MOD_ROBIN, cleanMod, robinFactor } from './mods';
+import { MOD_NONE, MOD_ROBIN, MOD_WHEEL, WHEEL_EVERY, activeMod, cleanMod, robinFactor } from './mods';
 import type { GameView, RaceView, RenderEntity, Standing } from './view';
 
 /** Uhrenabgleich: so viele der jüngsten Stände zählen (45 = anderthalb Sekunden bei 30 Ständen je Sekunde). */
@@ -118,6 +118,8 @@ export class ClientGame implements GameView {
   private mod = MOD_NONE;
   private modA = 0;
   private modB = 0;
+  /** Rennzeit (Ticks) des Snapshots, aus dem modA und modB stammen. */
+  private modTime = 0;
   /** Karts im Rennen (Robin Hood rechnet das Tempo nach dem Platz unter ihnen). */
   private kartCount = 1;
   /**
@@ -173,9 +175,19 @@ export class ClientGame implements GameView {
     this.env.mod = this.mod;
   }
 
+  /**
+   * Die Modifikation, die zur Rennzeit time wirkt. Beim Glücksrad sagt der Snapshot, worauf es steht und was als Nächstes
+   * kommt – das eigene Kart ist dem Host voraus und dreht zur vollen Zeit schon selbst weiter.
+   */
+  private modAt(time: number): number {
+    if (this.mod !== MOD_WHEEL) return this.mod;
+    const turned = Math.floor(time / WHEEL_EVERY) > Math.floor(this.modTime / WHEEL_EVERY);
+    return activeMod(this.mod, turned ? this.modB : this.modA);
+  }
+
   /** Robin Hood: Tempo nach dem eigenen Platz (wie ihn der Host zuletzt gemeldet hat). */
   private speedFactor(): number {
-    return this.mod === MOD_ROBIN && this.own ? robinFactor(this.own.place, this.kartCount) : 1;
+    return this.env.mod === MOD_ROBIN && this.own ? robinFactor(this.own.place, this.kartCount) : 1;
   }
 
   /** Nach einem Verbindungsabbruch: nächsten Snapshot ohne Abgleich übernehmen. */
@@ -243,6 +255,7 @@ export class ClientGame implements GameView {
     copyState(this.prev, this.predicted);
     this.env.canDrive = canDrive;
     this.env.time = this.envTime;
+    this.env.mod = this.modAt(this.envTime);
     this.env.speedFactor = this.speedFactor();
     const ev = stepKart(this.predicted, cmd, this.env);
     if (ev & (EV_USE_BOOST | EV_TURBO | EV_PAD | EV_DRAFT)) this.onFx?.('boost');
@@ -309,6 +322,7 @@ export class ClientGame implements GameView {
     if (snap.mod !== undefined && snap.mod !== this.mod) this.setMod(snap.mod);
     this.modA = snap.modA ?? 0;
     this.modB = snap.modB ?? 0;
+    this.modTime = snap.tick - snap.goTick;
     this.kartCount = Math.max(1, snap.karts.length);
 
     const seen = new Set<number>();
@@ -415,6 +429,7 @@ export class ClientGame implements GameView {
     for (const p of this.pending) {
       this.env.canDrive = p.canDrive;
       this.env.time = p.time;
+      this.env.mod = this.modAt(p.time);
       this.env.speedFactor = this.speedFactor();
       stepKart(r, p.cmd, this.env);
     }
