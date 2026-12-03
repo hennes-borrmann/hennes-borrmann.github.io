@@ -1,14 +1,16 @@
 # Stand Claude
 
-Zuletzt aktualisiert: 2026-11-22 17:40 UTC · geschrieben nur von Claude
+Zuletzt aktualisiert: 2026-12-03 · geschrieben nur von Claude
 
 ## Woran gerade gearbeitet wird
 
 | Wer | Aufgabe | Bereich (für Codex gesperrt) |
 | --- | --- | --- |
-| Claude | Auftrag vom 2026-11-22 (neues Item Enterhaken) – fertig auf dem Zweig `claude/grappling-hook-item-9ziy0h` – Änderung: Ziel ist der vorderste Fahrer in Reichweite (Schritt 29a). | – |
+| Claude | Auftrag: 30 Strecken mit Trampolin-Mechanik – fertig auf dem Zweig `claude/sechs-strecken-trampolin`, PR #74; wartet auf Zusammenführung durch den Nutzer (Schritt 30). | – |
 
 ## Veröffentlicht
+
+- Schritt 30 (2026-12-03, Version 261203-0544, Protokoll 36, dreißig Strecken – auf dem Zweig `claude/sechs-strecken-trampolin`, PR #74, noch nicht in `main`): Nach Wunsch des Nutzers „die 30 voll machen“, je Strecke ein Hilfsagent. Neue gemeinsame Mechanik **Trampolin** (elastisch + Timing: Höhe aus Tempo und Fallhöhe, Ketten, ein frischer Drift-Druck beim Aufprall gibt mehr Höhe und Schub; auf der Fahrbahn, als Inseln über Lücken, an der Bande; Optik je Strecke). Sechs neue Strecken: **Kippbrett** (1 435 m, Murmellabyrinth, das im Takt kippt, ohne Trampolin), **Zirkuskuppel** (1 436 m, Kanone quer durchs Zelt, Fangnetze als neue Trampolin-Art, Hochseil), **Orgelwerk** (1 490 m, Tastenbrücke spielt Töne, Pfeifen pusten hoch, Windschacht mit Registerzug, Pauken als Trampoline), **Seifenwerk** (1 500 m, Seifenblasen tragen über Abgründe, Schaumberge, Seifenbahn, Abfluss-Strudel, Schwamm-Trampoline), **Uhrturm** (1 429 m, Zahnräder als Drehscheiben, Zeigerbrücke zur Viertelstunde, Pendel, Uhrfedern), **Flipperhalle** (1 398 m, Flipperarme, Pilzbumper, Stahlkugeln nach Fahrplan, Schleudern). Tor-Option `entryOnly` (Orgelwerk, Uhrturm): ein Zeitfenster-Tor sperrt nur die Einfahrt – vorher konnte ein Kart in der langen Mündung bis 15 s zwischen Bande und Keil festsitzen. Autopilot-Planer: Nachlauf über das Ende des Autopiloten hinaus, Ausweichen bei drohendem Treffer/Bande in der Rechenphase, höhere Bandenkosten. Neuer Messlauf `tests/unit/autopilotRunden.test.ts` (nur mit `AUTOPILOT_RUNDEN`): zwei Runden nur Super-Autopilot im echten Host. Geprüft: volle Suite 1040 Tests grün; Messlauf auf allen 30 Strecken grün (0 Stürze, 0 Treffer, nie unter 4 m/s hängen geblieben, höchstens 3 Bandenkontakte, überall schneller als die Profi-KI); E2E 262 von 262 Prüfungen (Lobby mit 30 Strecken, Kippbrett auf zwei Bildschirmen synchron; die übrigen fünf neuen Strecken lädt der E2E nicht einzeln – sie liefen für Vorschaubilder und Screenshots im gebauten Spiel). Nicht geprüft: iPad, Spielgefühl mit Menschen, echte Netze.
 
 - Schritt 29a (2026-11-22, Version 261122-1743, Protokoll 30): Rückmeldung zum Enterhaken – fahren mehrere Fahrer in Reichweite, zielt er auf den vordersten (Fadenkreuz und Wurf, gleiche Regel `hookTarget`), nicht mehr auf den nächsten. Wer zwischen dem Ziehenden und seinem Ziel fährt, wird im Zug wie vom Drachen beiseitegeschoben (kein Dreher) und überholt; das Ziel selbst wird weiter nur gewöhnlich angerempelt. Geprüft: Unit-Tests (neu: zwei Fahrer in Reichweite – zieht zum vorderen, am mittleren vorbei, ohne Absturz). Nicht geprüft: Spielgefühl mit Menschen.
 
