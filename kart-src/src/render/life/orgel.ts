@@ -7,7 +7,8 @@
 // Windlade (dem Tunnel vor der Empore) ein Pfeifenstock. Hinter der Empore der riesige Spieltisch: drei Manuale,
 // Registerknöpfe, das Notenpult mit dem Thema der Tastenbrücke (game/orgel.ts THEMA), die Orgelbank, das Pedal. Daneben
 // heben und senken sich zwei Blasebälge im Takt (je zwei Takte ein Hub, gegenläufig). Unter der Decke schwingen drei
-// Kronleuchter mit Kerzen; Staub tanzt im Licht.
+// Kronleuchter mit Kerzen; Staub tanzt im Licht. Auf dem Boden der Halle ein Tafelparkett mit Fries und Rauten,
+// Windkanäle aus Eichenholz und Böcke mit Ersatzpfeifen.
 //
 // Reine Kulisse: nichts steht auf einer Fahrbahn (world.clearance). Alles mit festem Zufall.
 //
@@ -46,6 +47,10 @@ const SAMT = rgb(0x6a1a22);
 const MUND_GLUT = rgb(0xffc06a);
 const FLAMME = rgb(0xffd890);
 const KERZE = rgb(0xfff4dc);
+/** Tafelparkett: heller Fries um jedes Feld, eine Raute in der Mitte; Deckel der Windkanäle. */
+const FRIES = rgb(0x6a4428);
+const RAUTE = rgb(0x5a3820);
+const KANAL_D = rgb(0x6c4426);
 
 /** Kegelstumpf um die senkrechte Achse durch (x, z) von y0 (Halbmesser r0) bis y1 (r1). */
 function frustum(mb: MeshBuilder, x: number, z: number, y0: number, y1: number, r0: number, r1: number, col: RGB, sides: number, cap?: RGB): void {
@@ -56,6 +61,30 @@ function frustum(mb: MeshBuilder, x: number, z: number, y0: number, y1: number, 
     const p = (a: number, y: number, r: number): V3 => [x + Math.cos(a) * r, y, z + Math.sin(a) * r];
     face(mb, p(a0, y0, r0), p(a1, y0, r0), p(a1, y1, r1), p(a0, y1, r1), [Math.cos(am), 0, Math.sin(am)], k % 2 ? col : shade(col, 0.9));
     if (cap) face(mb, [x, y1, z], p(a0, y1, r1), p(a1, y1, r1), [x, y1, z], [0, 1, 0], cap);
+  }
+}
+
+/** Liegender Zylinder von (ax, ay, az) bis (bx, by, bz), Halbmesser r; die Enden in der Farbe end (eine Ersatzpfeife). */
+function lying(mb: MeshBuilder, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number, col: RGB, end: RGB, sides: number): void {
+  const L = Math.hypot(bx - ax, by - ay, bz - az);
+  const u: V3 = [(bx - ax) / L, (by - ay) / L, (bz - az) / L];
+  // Quer dazu: waagrecht (p) und darüber (q)
+  const pl = Math.hypot(u[2], u[0]) || 1;
+  const p: V3 = [-u[2] / pl, 0, u[0] / pl];
+  const q: V3 = [u[1] * p[2] - u[2] * p[1], u[2] * p[0] - u[0] * p[2], u[0] * p[1] - u[1] * p[0]];
+  const ring = (x: number, y: number, z: number, a: number): V3 => {
+    const c = Math.cos(a) * r;
+    const s = Math.sin(a) * r;
+    return [x + p[0] * c + q[0] * s, y + p[1] * c + q[1] * s, z + p[2] * c + q[2] * s];
+  };
+  for (let k = 0; k < sides; k++) {
+    const a0 = (k / sides) * Math.PI * 2;
+    const a1 = ((k + 1) / sides) * Math.PI * 2;
+    const am = (a0 + a1) / 2;
+    const n: V3 = [p[0] * Math.cos(am) + q[0] * Math.sin(am), p[1] * Math.cos(am) + q[1] * Math.sin(am), p[2] * Math.cos(am) + q[2] * Math.sin(am)];
+    face(mb, ring(ax, ay, az, a0), ring(bx, by, bz, a0), ring(bx, by, bz, a1), ring(ax, ay, az, a1), n, k % 2 ? col : shade(col, 0.9));
+    face(mb, [ax, ay, az], ring(ax, ay, az, a0), ring(ax, ay, az, a1), [ax, ay, az], [-u[0], -u[1], -u[2]], end);
+    face(mb, [bx, by, bz], ring(bx, by, bz, a0), ring(bx, by, bz, a1), [bx, by, bz], u, end);
   }
 }
 
@@ -348,6 +377,102 @@ export function buildOrgelLife(world: World): Life {
       cylT(mb, T, 0, 0, 0.5, 20, 23, GOLD, GOLD, 8);
       cylT(mb, T, 0, 0, 0.35, 23, 26, KERZE, KERZE, 6);
       cylT(glow, T, 0, 0, 0.3, 26.1, 27.4, FLAMME, FLAMME, 6);
+    }
+  }
+
+  // --- Boden der Halle: Tafelparkett, Windkanäle, Ersatzpfeifen ---
+  // Die großen freien Flächen zwischen den Fahrbahnen: ein Tafelparkett aus großen Feldern mit hellem Fries und einer
+  // Raute in der Mitte; darauf Windkanäle aus Eichenholz (vom Gebläse zu den Pfeifen, mit Messingbändern) und Böcke mit
+  // Ersatzpfeifen. (Eigener Zufall: Die Kulisse davor bleibt, wie sie war.)
+  {
+    const rf = seeded(2627);
+    const fy = (x: number, z: number): number => world.groundY(x, z) + 0.06;
+    const flat = (pts: [number, number][], col: RGB): void => {
+      const v = pts.map(([x, z]): V3 => [x, fy(x, z), z]);
+      face(wall, v[0], v[1], v[2], v[3], [0, 1, 0], col);
+    };
+    // Tafelparkett: Felder von C m, nur wo das ganze Feld frei liegt.
+    const C = lo ? 24 : 16;
+    const fr = 0.45;
+    for (let x = X0 + 4; x + C < X1 - 4; x += C) {
+      for (let z = Z0 + 4; z + C < Z1 - 4; z += C) {
+        const mx = x + C / 2;
+        const mz = z + C / 2;
+        if (world.clearance(mx, mz) < C * 0.72 + 2) continue;
+        flat([[x, z], [x + C, z], [x + C, z + fr], [x, z + fr]], FRIES);
+        flat([[x, z + C - fr], [x + C, z + C - fr], [x + C, z + C], [x, z + C]], FRIES);
+        flat([[x, z + fr], [x + fr, z + fr], [x + fr, z + C - fr], [x, z + C - fr]], FRIES);
+        flat([[x + C - fr, z + fr], [x + C, z + fr], [x + C, z + C - fr], [x + C - fr, z + C - fr]], FRIES);
+        const d = C * 0.22;
+        flat([[mx - d, mz], [mx, mz - d], [mx + d, mz], [mx, mz + d]], RAUTE);
+        if (!lo) flat([[mx - d * 0.4, mz], [mx, mz - d * 0.4], [mx + d * 0.4, mz], [mx, mz + d * 0.4]], GOLD_D);
+      }
+    }
+    // Windkanäle: lange Kästen auf dem Boden, längs oder quer zur Halle.
+    const box = (x0: number, z0: number, x1: number, z1: number, h: number, wdt: number): void => {
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const ux = (x1 - x0) / len;
+      const uz = (z1 - z0) / len;
+      const px = -uz * (wdt / 2);
+      const pz = ux * (wdt / 2);
+      const y = world.groundY((x0 + x1) / 2, (z0 + z1) / 2);
+      const P = (a: number, s: number, yy: number): V3 => [x0 + ux * a + px * s, y + yy, z0 + uz * a + pz * s];
+      face(mb, P(0, -1, 0), P(len, -1, 0), P(len, -1, h), P(0, -1, h), [-px, 0, -pz], EICHE);
+      face(mb, P(0, 1, 0), P(len, 1, 0), P(len, 1, h), P(0, 1, h), [px, 0, pz], EICHE);
+      face(mb, P(0, -1, h), P(len, -1, h), P(len, 1, h), P(0, 1, h), [0, 1, 0], KANAL_D);
+      face(mb, P(0, -1, 0), P(0, 1, 0), P(0, 1, h), P(0, -1, h), [-ux, 0, -uz], NUSS);
+      face(mb, P(len, -1, 0), P(len, 1, 0), P(len, 1, h), P(len, -1, h), [ux, 0, uz], NUSS);
+      // Messingbänder rundum
+      for (let a = 2; a < len - 1; a += 5) {
+        const e = 0.18;
+        face(mb, P(a, -1.02, 0), P(a + e, -1.02, 0), P(a + e, -1.02, h + 0.02), P(a, -1.02, h + 0.02), [-px, 0, -pz], GOLD);
+        face(mb, P(a, 1.02, 0), P(a + e, 1.02, 0), P(a + e, 1.02, h + 0.02), P(a, 1.02, h + 0.02), [px, 0, pz], GOLD);
+        face(mb, P(a, -1.02, h + 0.02), P(a + e, -1.02, h + 0.02), P(a + e, 1.02, h + 0.02), P(a, 1.02, h + 0.02), [0, 1, 0], GOLD);
+      }
+    };
+    let ducts = 0;
+    for (let tries = 0; tries < 400 && ducts < (lo ? 5 : 12); tries++) {
+      const x = X0 + 12 + rf() * (X1 - X0 - 24);
+      const z = Z0 + 12 + rf() * (Z1 - Z0 - 24);
+      const len = 20 + rf() * 26;
+      const along = rf() < 0.5;
+      const x1 = along ? x + len : x;
+      const z1 = along ? z : z + len;
+      if (x1 > X1 - 12 || z1 > Z1 - 12) continue;
+      let ok = true;
+      for (let a = 0; a <= len && ok; a += 4) ok = free(along ? x + a : x, along ? z : z + a, 3);
+      if (!ok) continue;
+      box(x, z, x1, z1, 1.6 + rf() * 0.8, 2.2 + rf() * 0.8);
+      ducts++;
+    }
+    // Ersatzpfeifen: zwei Böcke, darauf vier bis sechs liegende Pfeifen (offen: dunkler Mund an den Enden).
+    let racks = 0;
+    for (let tries = 0; tries < 300 && racks < (lo ? 4 : 10); tries++) {
+      const x = X0 + 10 + rf() * (X1 - X0 - 20);
+      const z = Z0 + 10 + rf() * (Z1 - Z0 - 20);
+      if (!free(x, z, 9)) continue;
+      const a = rf() * Math.PI;
+      const ux = Math.cos(a);
+      const uz = Math.sin(a);
+      const len = 8 + rf() * 8;
+      const y = world.groundY(x, z);
+      for (const s of [-0.32, 0.32]) {
+        const bx = x + ux * s * len;
+        const bz = z + uz * s * len;
+        const T: Xform = (p, q, r) => [bx + p, y + q, bz + r];
+        cylT(mb, T, -uz * 1.2, ux * 1.2, 0.12, 0, 1.6, NUSS_D, undefined, 4);
+        cylT(mb, T, uz * 1.2, -ux * 1.2, 0.12, 0, 1.6, NUSS_D, undefined, 4);
+      }
+      const count = 4 + Math.floor(rf() * 3);
+      for (let k = 0; k < count; k++) {
+        const r = 0.28 + rf() * 0.22;
+        const off = (k - (count - 1) / 2) * 0.62;
+        const cx = x - uz * off;
+        const cz = z + ux * off;
+        const l2 = (len / 2) * (0.75 + rf() * 0.25);
+        lying(mb, cx - ux * l2, y + 1.6 + r, cz - uz * l2, cx + ux * l2, y + 1.6 + r, cz + uz * l2, r, k % 2 ? ZINN : ZINN_2, MUND, sides);
+      }
+      racks++;
     }
   }
 

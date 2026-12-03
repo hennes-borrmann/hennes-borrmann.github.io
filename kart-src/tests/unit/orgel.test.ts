@@ -627,4 +627,31 @@ describe('Orgelwerk', () => {
       v.dispose();
     }
   });
+
+  it('Kulisse: Der Boden der Halle trägt Tafelparkett, Windkanäle und Ersatzpfeifen – alles abseits der Fahrbahn', async () => {
+    const { buildOrgelLife } = await import('../../src/render/life/orgel');
+    setTrack(ORGEL);
+    // (Eine schlichte Welt: ebener Boden, Abstand zur Bande wie world.clearance.)
+    const clearance = (x: number, z: number): number => {
+      let best = Infinity;
+      for (let k = 0; k < t.total; k += 2) best = Math.min(best, Math.hypot(x - t.px[k], z - t.pz[k]) - t.wh[k]);
+      return best;
+    };
+    for (const detail of [2, 0]) {
+      const life = buildOrgelLife({ track: t, detail, clearance, groundY: () => 0 } as never);
+      const walls = life.group.getObjectByName('Orgelgehäuse – Wände') as unknown as { geometry: { getAttribute(n: string): { count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number } } };
+      const pos = walls.geometry.getAttribute('position');
+      let inlay = 0;
+      let near = Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        if (Math.abs(pos.getY(i) - 0.06) > 1e-4) continue;
+        inlay++;
+        if (i % 7 === 0) near = Math.min(near, clearance(pos.getX(i), pos.getZ(i)));
+      }
+      // Viele Felder (je Feld Fries und Raute), keines reicht bis an eine Bande.
+      expect(inlay, `Detail ${detail}`).toBeGreaterThan(detail ? 2000 : 400);
+      expect(near).toBeGreaterThan(1.5);
+      life.dispose();
+    }
+  });
 });

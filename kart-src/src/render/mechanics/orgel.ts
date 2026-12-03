@@ -1,9 +1,10 @@
 // Orgelwerk: Darstellung der Mechanik (game/tracks/orgel.ts, game/orgel.ts).
 //
-//   – Pauken: die Optik „pauke“ für die Trampoline der Strecke (registerTrampolineSkin) – ein Fell aus hellem Kalbsleder
-//     in einem runden Kupferreifen mit Spannschrauben; als Insel über dem Orchestergraben hängt darunter der Kupferkessel
-//     auf einer Säule, an der Bande steht der Kessel hinter dem Fell. Federt ein Kart, dellt das Fell ein, und der Reifen
-//     schwirrt (Wirbel).
+//   – Pauken: die Optik „pauke“ für die Trampoline der Strecke (registerTrampolineSkin) – ein rundes Fell aus hellem
+//     Kalbsleder in einem breiten Kupferreifen, rundum Spannschrauben mit Messinggriffen; ein langes Tuch trägt mehrere
+//     Pauken nebeneinander (je Fell rund, dazwischen dunkle Zwickel). Als Insel über dem Orchestergraben hängt unter jeder
+//     der Kupferkessel auf einer Säule, an der Bande steht er hinter dem Fell. Federt ein Kart, dellt das Fell ein, und
+//     der Reifen schwirrt (Wirbel).
 //   – Tastenbrücke: Reihen aus fünf riesigen Tasten über die Fahrbahn, Elfenbein und Ebenholz je nach Ton (game/orgel.ts
 //     tastenTon). Fährt ein Kart darüber, sinkt die Taste unter ihm und leuchtet warm auf; danach federt sie zurück.
 //   – Registerzug: an der Mündung des Windschachts eine Schleife (ein langes Brett mit Windlöchern), die im Takt in den
@@ -37,6 +38,8 @@ import { TrampolineCloth, registerTrampolineSkin, type TrampolinePiece, type Tra
 const FELL = rgb(0xf0e2c2);
 const FELL_RAND = rgb(0xd8c49c);
 const FELL_MITTE = rgb(0xe2cfa6);
+/** Zwickel zwischen den runden Fellen einer Pauken-Reihe. */
+const ZWICKEL = rgb(0x2a1a12);
 const KUPFER = rgb(0xc8743a);
 const KUPFER_HELL = rgb(0xe89a5a);
 const KUPFER_D = rgb(0x8e4a22);
@@ -66,36 +69,33 @@ function at(t: Track, seg: number, lat: number, dy = 0): V3 {
 
 // --- Pauke ----------------------------------------------------------------------------------------------------------
 
-/** Rand des runden Fells (Superellipse im Tuch: u = 0 … 1, v = −1 … 1) beim Winkel a; scale > 1: weiter draußen. */
-function rim(a: number, scale = 1): [number, number] {
-  const c = Math.cos(a);
-  const s = Math.sin(a);
-  return [0.5 + 0.5 * scale * Math.sign(c) * Math.sqrt(Math.abs(c)), scale * Math.sign(s) * Math.sqrt(Math.abs(s))];
-}
-
-/** Liegt (u, v) auf dem Fell? 0 = Mitte … 1 = Rand, darüber außerhalb. */
-function fellR(u: number, v: number): number {
-  return (2 * u - 1) ** 4 + v ** 4;
-}
-
 function buildPauke(spec: TrampolineSpec): TrampolinePiece {
   const p = spec.tramp;
   const group = new THREE.Group();
   group.name = `Pauke ${spec.index + 1}`;
   const L = spec.length;
   const W = spec.width / 2;
-  // Fell: hell, zum Rand etwas dunkler, in der Mitte ein matter Fleck; außerhalb des runden Fells der Kupferrand.
+  // Ein langes Tuch trägt mehrere Pauken nebeneinander, jede mit rundem Fell – eine Pauke ist rund, kein Brett.
+  const nd = Math.max(1, Math.round(L / spec.width));
+  /** Pauke d: Mitte längs (u); Halbmesser längs (in u). */
+  const uc = (d: number): number => (d + 0.5) / nd;
+  const ur = 0.5 / nd;
+  /** Rand des Fells von Pauke d beim Winkel a (scale > 1: weiter draußen). */
+  const rim = (d: number, a: number, scale = 1): [number, number] => [uc(d) + ur * scale * Math.cos(a), scale * Math.sin(a)];
+  const drumOf = (u: number): number => Math.min(nd - 1, Math.max(0, Math.floor(u * nd)));
+  // Fell: hell, zum Rand etwas dunkler, in der Mitte ein matter Fleck; zwischen den runden Fellen dunkle Zwickel.
   const cloth = new TrampolineCloth(spec, (u, v) => {
-    const r = fellR(u, v);
-    if (r > 1) return KUPFER_D;
-    if (r > 0.72) return FELL_RAND;
-    if ((2 * u - 1) ** 2 * (L / 2) ** 2 + v * v * W * W < Math.min(0.8, W * 0.3) ** 2) return FELL_MITTE;
+    const d = drumOf(u);
+    const r = ((u - uc(d)) / ur) ** 2 + v * v;
+    if (r > 1) return ZWICKEL;
+    if (r > 0.78) return FELL_RAND;
+    if (((u - uc(d)) * L) ** 2 + (v * W) ** 2 < Math.min(0.8, W * 0.3) ** 2) return FELL_MITTE;
     return FELL;
   });
   group.add(cloth.mesh);
 
   const mb = new MeshBuilder();
-  const n = spec.detail ? 40 : 20;
+  const n = spec.detail ? 32 : 16;
   const V = (u: number, v: number, lift: number): V3 => {
     const q = spec.at(u, v, lift);
     return [q.x, q.y, q.z];
@@ -105,38 +105,36 @@ function buildPauke(spec: TrampolineSpec): TrampolinePiece {
     const b = spec.at(u, v, 0);
     return [a.x - b.x, a.y - b.y, a.z - b.z];
   };
-  const outward = (u: number, v: number): V3 => {
-    const a = spec.at(u, v, 0);
-    const c = spec.at(0.5, 0, 0);
-    return [a.x - c.x, a.y - c.y, a.z - c.z];
-  };
-  // Reifen: ein Kupferband rund um das Fell, oben eine helle Kante.
-  const hoopOut = 1 + 0.16 / Math.max(1, W);
-  const top = p.wall === 0 ? 0.24 : 0.3;
-  for (let k = 0; k < n; k++) {
-    const a0 = (k / n) * Math.PI * 2;
-    const a1 = ((k + 1) / n) * Math.PI * 2;
-    const [u0, v0] = rim(a0);
-    const [u1, v1] = rim(a1);
-    const [uo0, vo0] = rim(a0, hoopOut);
-    const [uo1, vo1] = rim(a1, hoopOut);
-    const um = (u0 + u1) / 2;
-    const vm = (v0 + v1) / 2;
-    const out = outward(um, vm);
-    const inn: V3 = [-out[0], -out[1], -out[2]];
-    face(mb, V(u0, v0, -0.05), V(u1, v1, -0.05), V(u1, v1, top), V(u0, v0, top), inn, k % 2 ? KUPFER : KUPFER_HELL);
-    face(mb, V(u0, v0, top), V(u1, v1, top), V(uo1, vo1, top), V(uo0, vo0, top), up(um, vm), MESSING);
-    face(mb, V(uo0, vo0, -0.3), V(uo1, vo1, -0.3), V(uo1, vo1, top), V(uo0, vo0, top), out, k % 2 ? KUPFER : KUPFER_D);
-  }
-  // Spannschrauben rund um den Reifen (nur mit Detail): kleine Eisenböcke.
-  if (spec.detail) {
-    const lugs = Math.max(6, Math.round((Math.PI * (L / 2 + W)) / 1.6));
-    const du = 0.09 / L;
-    const dv = 0.09 / Math.max(1, W);
+  // Reifen: ein breites Kupferband rund um jedes Fell, oben eine Messingkante – von weitem der helle Ring der Pauke.
+  const hoopOut = 1 + 0.34 / Math.max(1, W);
+  const top = p.wall === 0 ? 0.3 : 0.36;
+  for (let d = 0; d < nd; d++) {
+    const c0 = spec.at(uc(d), 0, 0);
+    const outward = (u: number, v: number): V3 => {
+      const a = spec.at(u, v, 0);
+      return [a.x - c0.x, a.y - c0.y, a.z - c0.z];
+    };
+    for (let k = 0; k < n; k++) {
+      const a0 = (k / n) * Math.PI * 2;
+      const a1 = ((k + 1) / n) * Math.PI * 2;
+      const [u0, v0] = rim(d, a0);
+      const [u1, v1] = rim(d, a1);
+      const [uo0, vo0] = rim(d, a0, hoopOut);
+      const [uo1, vo1] = rim(d, a1, hoopOut);
+      const [um, vm] = rim(d, (a0 + a1) / 2);
+      const out = outward(um, vm);
+      const inn: V3 = [-out[0], -out[1], -out[2]];
+      face(mb, V(u0, v0, -0.05), V(u1, v1, -0.05), V(u1, v1, top), V(u0, v0, top), inn, k % 2 ? KUPFER : KUPFER_HELL);
+      face(mb, V(u0, v0, top), V(u1, v1, top), V(uo1, vo1, top), V(uo0, vo0, top), up(um, vm), MESSING);
+      face(mb, V(uo0, vo0, -0.35), V(uo1, vo1, -0.35), V(uo1, vo1, top), V(uo0, vo0, top), out, k % 2 ? KUPFER : KUPFER_D);
+    }
+    // Spannschrauben rund um den Reifen: Eisenstangen vom Kessel bis über den Reifen, oben ein Messinggriff (T).
+    const lugs = spec.detail ? 10 : 6;
+    const du = 0.07 / L;
+    const dv = 0.07 / Math.max(1, W);
     for (let k = 0; k < lugs; k++) {
       const a = ((k + 0.5) / lugs) * Math.PI * 2;
-      const [u, v] = rim(a, hoopOut + 0.06 / Math.max(1, W));
-      const out = outward(u, v);
+      const [u, v] = rim(d, a, hoopOut + 0.1 / Math.max(1, W));
       const c: [number, number][] = [
         [u - du, v - dv],
         [u + du, v - dv],
@@ -147,57 +145,61 @@ function buildPauke(spec: TrampolineSpec): TrampolinePiece {
         const [ua, va] = c[s];
         const [ub, vb] = c[(s + 1) % 4];
         const mid = outward((ua + ub) / 2, (va + vb) / 2);
+        const out = outward(u, v);
         const o: V3 = [mid[0] - out[0] * 0.98, mid[1] - out[1] * 0.98, mid[2] - out[2] * 0.98];
-        face(mb, V(ua, va, -0.45), V(ub, vb, -0.45), V(ub, vb, top + 0.12), V(ua, va, top + 0.12), o, EISEN);
+        face(mb, V(ua, va, -0.7), V(ub, vb, -0.7), V(ub, vb, top + 0.2), V(ua, va, top + 0.2), o, EISEN);
       }
-      face(mb, V(c[0][0], c[0][1], top + 0.12), V(c[1][0], c[1][1], top + 0.12), V(c[2][0], c[2][1], top + 0.12), V(c[3][0], c[3][1], top + 0.12), up(u, v), MESSING);
+      // Griff: quer zum Reifen, flach, aus Messing
+      const ta = a + Math.PI / 2;
+      const gu = (0.22 * Math.cos(ta)) / L;
+      const gv = (0.22 * Math.sin(ta)) / Math.max(1, W);
+      const hu = du * 1.4;
+      const hv = dv * 1.4;
+      face(mb, V(u - gu - hu, v - gv - hv, top + 0.22), V(u + gu - hu, v + gv - hv, top + 0.22), V(u + gu + hu, v + gv + hv, top + 0.22), V(u - gu + hu, v - gv + hv, top + 0.22), up(u, v), MESSING);
     }
-  }
-  // Kessel: als Insel darunter (auf einer Säule bis zum Grund des Grabens), an der Bande dahinter. Auf der Fahrbahn
-  // steckt er im Boden.
-  if (p.island || p.wall !== 0) {
-    const D = p.island ? Math.min(2.6, W * 0.8) : 1.6;
-    const rings: [number, number][] = [
-      [0.3, 1],
-      [0.35 * D, 0.97],
-      [0.65 * D, 0.84],
-      [0.88 * D, 0.6],
-      [D, 0.22],
-    ];
-    for (let r = 0; r + 1 < rings.length; r++) {
-      const [d0, s0] = rings[r];
-      const [d1, s1] = rings[r + 1];
+    // Kessel: als Insel darunter (auf einer Säule bis zum Grund des Grabens), an der Bande dahinter. Auf der Fahrbahn
+    // steckt er im Boden.
+    if (p.island || p.wall !== 0) {
+      const D = p.island ? Math.min(2.6, W * 0.8) : 1.6;
+      const rings: [number, number][] = [
+        [0.35, hoopOut],
+        [0.35 * D, 0.99 * hoopOut],
+        [0.65 * D, 0.86 * hoopOut],
+        [0.88 * D, 0.62 * hoopOut],
+        [D, 0.24 * hoopOut],
+      ];
+      const dn = up(uc(d), 0);
+      for (let r = 0; r + 1 < rings.length; r++) {
+        const [d0, s0] = rings[r];
+        const [d1, s1] = rings[r + 1];
+        for (let k = 0; k < n; k++) {
+          const a0 = (k / n) * Math.PI * 2;
+          const a1 = ((k + 1) / n) * Math.PI * 2;
+          const [ua0, va0] = rim(d, a0, s0);
+          const [ub0, vb0] = rim(d, a1, s0);
+          const [ua1, va1] = rim(d, a0, s1);
+          const [ub1, vb1] = rim(d, a1, s1);
+          const [um, vm] = rim(d, (a0 + a1) / 2);
+          const o = outward(um, vm);
+          const out: V3 = [o[0] - dn[0] * 2, o[1] - dn[1] * 2, o[2] - dn[2] * 2];
+          face(mb, V(ua0, va0, -d0), V(ub0, vb0, -d0), V(ub1, vb1, -d1), V(ua1, va1, -d1), out, (k + r) % 2 ? KUPFER : KUPFER_HELL);
+        }
+      }
+      // Boden des Kessels
+      const bottom = V(uc(d), 0, -D - 0.05);
       for (let k = 0; k < n; k++) {
-        const a0 = (k / n) * Math.PI * 2;
-        const a1 = ((k + 1) / n) * Math.PI * 2;
-        const [ua0, va0] = rim(a0, s0 * hoopOut);
-        const [ub0, vb0] = rim(a1, s0 * hoopOut);
-        const [ua1, va1] = rim(a0, s1 * hoopOut);
-        const [ub1, vb1] = rim(a1, s1 * hoopOut);
-        const [um, vm] = rim((a0 + a1) / 2, 1);
-        const o = outward(um, vm);
-        const dn = up(0.5, 0);
-        const out: V3 = [o[0] - dn[0] * 2, o[1] - dn[1] * 2, o[2] - dn[2] * 2];
-        face(mb, V(ua0, va0, -d0), V(ub0, vb0, -d0), V(ub1, vb1, -d1), V(ua1, va1, -d1), out, (k + r) % 2 ? KUPFER : KUPFER_HELL);
+        const [ua, va] = rim(d, (k / n) * Math.PI * 2, 0.24 * hoopOut);
+        const [ub, vb] = rim(d, ((k + 1) / n) * Math.PI * 2, 0.24 * hoopOut);
+        face(mb, bottom, V(ua, va, -D), V(ub, vb, -D), bottom, [-dn[0], -dn[1], -dn[2]], KUPFER_D);
       }
-    }
-    // Boden des Kessels
-    const bottom = V(0.5, 0, -D - 0.05);
-    for (let k = 0; k < n; k++) {
-      const [ua, va] = rim((k / n) * Math.PI * 2, 0.22 * hoopOut);
-      const [ub, vb] = rim(((k + 1) / n) * Math.PI * 2, 0.22 * hoopOut);
-      const a = V(ua, va, -D);
-      const b = V(ub, vb, -D);
-      const dn = up(0.5, 0);
-      face(mb, bottom, a, b, bottom, [-dn[0], -dn[1], -dn[2]], KUPFER_D);
-    }
-    if (p.island) {
-      // Säule bis zum Grund, unten ein Fuß
-      const q = spec.at(0.5, 0, -D);
-      const g = Math.max(q.y - 24, Math.min(q.y - 0.5, spec.groundY(q.x, q.z)));
-      const T: Xform = (x, y, z) => [q.x + x, y, q.z + z];
-      cylT(mb, T, 0, 0, 0.32, g + 0.4, q.y, EISEN, EISEN, spec.detail ? 8 : 6);
-      cylT(mb, T, 0, 0, 1.1, g, g + 0.4, NUSS, NUSS, spec.detail ? 10 : 6);
+      if (p.island) {
+        // Säule bis zum Grund, unten ein Fuß
+        const q = spec.at(uc(d), 0, -D);
+        const g = Math.max(q.y - 24, Math.min(q.y - 0.5, spec.groundY(q.x, q.z)));
+        const T: Xform = (x, y, z) => [q.x + x, y, q.z + z];
+        cylT(mb, T, 0, 0, 0.32, g + 0.4, q.y, EISEN, EISEN, spec.detail ? 8 : 6);
+        cylT(mb, T, 0, 0, 1.1, g, g + 0.4, NUSS, NUSS, spec.detail ? 10 : 6);
+      }
     }
   }
   const geo = mb.build();
