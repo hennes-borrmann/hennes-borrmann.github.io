@@ -171,16 +171,21 @@ export const FLIPPER: TrackDef = {
     [29.2, 30.4, 6.2, 0.3],
   ],
   banks: [
-    // Umlaufbahn: links herum, gut 27° nach innen geneigt (flach an Gabelung und Einmündung der Senkloch-Gasse)
-    [3.55, 6.45, 0.52],
+    // Umlaufbahn: links herum, knapp 30° nach innen geneigt – die Neigung beginnt erst, wo die Senkloch-Gasse sich
+    // ganz gelöst hat, und endet, bevor sie wieder einmündet (sonst lägen beide Fahrbahnen dort nicht in einer Ebene)
+    [3.74, 6.29, 0.57],
     // Kehre links herum
     [9.6, 11.6, 0.3],
     // Schleife der Drahtrampe: rechts herum, gut 22°
     [17.6, 22.4, -0.42],
-    // flach an den Gabelungen und Einmündungen
-    [2.8, 3.4, 0],
+    // an der Gabelung zur Senkloch-Gasse quer so geneigt wie das Spielfeld: die Gasse löst sich in seiner Ebene
+    [2.6, 3.68, 0.065],
+    // flach an den übrigen Gabelungen und Einmündungen
     [6.6, 7.2, 0],
     [30.2, 31.2, 0],
+    // dahinter der Bogen links herum zum Ausguss, leicht nach innen geneigt: so liegt die Flipperrampe, die sich hier im
+    // Bogen nach Osten löst, bis zuletzt in seiner Ebene
+    [31.3, 31.8, 0.06],
     [41.8, 42.8, 0],
   ],
   decks: [
@@ -226,23 +231,23 @@ export const FLIPPER: TrackDef = {
     { points: kugelweg(-7, 0), period: KUGELTAKT.period, phase: KUGELTAKT.phase - 5, every: 3, slot: 2 },
   ],
   branches: [
-    // a) Senkloch-Gasse: geradeaus quer über das obere Spielfeld statt außen in der Umlaufbahn herum – über das Senkloch
-    //    trägt eine Kette aus drei Sprungtüchern (Inseln in der Lücke). Die Gasse liegt quer zur Neigung, also waagerecht.
+    // a) Senkloch-Gasse: quer über das obere Spielfeld statt außen in der Umlaufbahn herum – über das Senkloch trägt eine
+    //    Kette aus drei Sprungtüchern (Inseln in der Lücke), dahinter ein Schlenker. Die Gasse liegt quer zur Neigung, also
+    //    fast waagerecht.
     {
-      from: 3.15,
-      to: 6.85,
-      points: [P(62, -106), P(40, -107), P(10, -107), P(-20, -107), P(-50, -105), P(-72, -100)],
+      from: 2.8,
+      to: 7.25,
+      points: [P(78, -105.5), P(40, -107), P(10, -107), P(-20, -107), P(-48, -97), P(-78, -105.5)],
       roadHalf: 5.6,
       shoulder: 0.8,
       // Kette wie in trampolin.test.ts („Kette über eine Lücke“), nur mit drei Inseln: Lücke 57 m, Inseln je 15 m mit 3 m
-      // Luft, versetzt. (Meter ab der Kante bei 2,1: 3, 21, 39 – die Stützpunkte 2 … 5 liegen 30 m auseinander.)
+      // Luft, versetzt. (Inseln ab der Kante bei 2,1: 1, 20 und 38 m – die Stützpunkte 2 … 5 liegen 30 m auseinander.)
       ramps: [{ at: 2.1, length: 1, height: 0, gap: 57 }],
       trampolines: [
-        { at: 2.2, length: 15, halfWidth: 3.5, lat: -1.5, rise: 2, skin: 'flipper' },
+        { at: 2.14, length: 15, halfWidth: 3.5, lat: -1.5, rise: 2, skin: 'flipper' },
         { at: 2.8, length: 15, halfWidth: 3.5, lat: 1.5, rise: 2, skin: 'flipper' },
         { at: 3.4, length: 15, halfWidth: 3.5, lat: -1.5, rise: 2, skin: 'flipper' },
       ],
-      pads: [{ at: 4.6, lat: 0, halfWidth: 0 }],
     },
     // b) Flipperrampe: Nur wer im Schlagfeld des linken Arms steht, wenn er schlägt, kommt hinauf – über das Kickerloch
     //    hinweg auf die Plexiglasrampe, über den Ausguss und den rechten Arm hinab in die Abschussrinne.
@@ -250,11 +255,11 @@ export const FLIPPER: TrackDef = {
       from: 30.6,
       to: 42.45,
       shortcut: 'window',
-      points: [P(-18, 188), P(-6, 187), P(12, 186, 6.5), P(36, 188, 9), P(62, 193, 10), P(88, 184, 9), P(98, 162, 6), P(98, 140, 3.5)],
+      points: [P(-27.9, 191.4), P(-2, 196.5), P(16, 195, 6.5), P(38, 194, 9), P(62, 193, 10), P(86, 185, 9), P(94, 162, 6), P(98, 140, 3.5)],
       roadHalf: 5.4,
       shoulder: 0.6,
       surface: 'panel',
-      flippers: [{ from: 0.8, to: 1.98, land: 3.3, side: -1, period: FLIPPERTAKT.period, phase: FLIPPERTAKT.phase }],
+      flippers: [{ from: 1.25, to: 1.98, land: 3.3, side: -1, period: FLIPPERTAKT.period, phase: FLIPPERTAKT.phase }],
       ramps: [{ at: 2.05, length: 1, height: 0, gap: 16 }],
       decks: [[2.0, 7.4]],
       surfaces: [[0, 2.05, 'asphalt']],
