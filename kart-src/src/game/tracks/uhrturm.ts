@@ -232,8 +232,10 @@ export const UHRTURM: TrackDef = {
         [0, 0.9, 0],
         [3.6, 5, 0],
       ],
-      // Offen von einer Sekunde vor dem Einrasten (Viertel nach bzw. vor) bis 4 s vor dem nächsten Sprung.
-      gates: [{ every: 30, closes: 5, opens: 29 }],
+      // Offen von einer Sekunde vor dem Einrasten (Viertel nach bzw. vor) bis 4 s vor dem nächsten Sprung. Es sperrt nur die
+      // Einfahrt: Die Mündung ist lang – wer beim Zugehen schon drin ist, fährt weiter, statt von der durchlaufenden Bande
+      // der Hauptstrecke gegen den Keil gedrückt zu werden (er säße sonst fest, bis das Tor wieder aufgeht).
+      gates: [{ every: 30, closes: 5, opens: 29, entryOnly: true }],
     },
   ],
 };

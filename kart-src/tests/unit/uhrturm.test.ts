@@ -9,7 +9,8 @@
 //   – Drehscheiben: Wer auf einem Zahnrad steht, dreht genau mit – gleichmäßig, ruckweise, hin und her bzw. nur, wenn der
 //     Zeiger schwenkt;
 //   – Zeigerbrücke: trägt nur, solange der Zeiger flach liegt; wer zu spät ist, wird abgeworfen und vor der Gabelung
-//     wieder aufgesetzt; das Tor ist nur offen, solange man hinüberkommt; ohne Streckenmechanik spart sie 1,5–4 s;
+//     wieder aufgesetzt; das Tor ist nur offen, solange man hinüberkommt, und sperrt nur die Einfahrt (wer beim Zugehen
+//     schon in der langen Mündung steckt, fährt weiter – niemand sitzt fest); ohne Streckenmechanik spart sie 1,5–4 s;
 //   – Uhrfedern: Die Kette über dem Gewichtsschacht ist für jede Stärke planbar, alle Stufen federn ohne Sturz, im Federhaus
 //     lohnt das Timing, die Federwand wirft von der Bande zurück; eigene Optik.
 
@@ -17,7 +18,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { TRACK_DEFS } from '../../src/game/tracks';
 import { GLOCKE, PENDEL, ZIFFERBLATT } from '../../src/game/tracks/uhrturm';
-import { NO_GROUND, TRACK, addProgress, getTrack, groundNow, progDelta, rightX, rightZ, setTrack, trackHeading, turntableUnder } from '../../src/game/track';
+import { NO_GROUND, TRACK, addProgress, gateShut, getTrack, groundNow, progDelta, rightX, rightZ, setTrack, trackHeading, turntableUnder } from '../../src/game/track';
 import {
   HAND_TILT,
   SPRING_PERFECT,
@@ -37,7 +38,7 @@ import {
   turnAngle,
 } from '../../src/game/mechanics';
 import { AI_EASY, AI_HARD, AI_LEVEL_NAMES, AI_MEDIUM, AI_PRO, AI_VERY_EASY, botCmd, newBrain, trampPlan } from '../../src/game/ai';
-import { BTN_DRIFT, EV_FALL, EV_RESPAWNED, EV_WALL, gridState, springEvent, stepKart, type Cmd, type KartState } from '../../src/game/sim';
+import { BTN_DRIFT, BTN_GAS, EV_FALL, EV_RESPAWNED, EV_WALL, FLAG_AIR, gridState, springEvent, stepKart, type Cmd, type KartState } from '../../src/game/sim';
 import { withoutMechanics } from './helpers';
 
 const UHR = TRACK_DEFS.findIndex((d) => d.id === 'uhrturm');
@@ -264,6 +265,106 @@ describe('Uhrturm', () => {
     // offen ist es in jeder halben Stunde einige Sekunden lang
     console.log(`Tor der Zeigerbrücke: offen ${((open * 5) / 60 / 4).toFixed(1)} s je Viertelstunde (im Mittel), Weg bis zum Zeigerende ${dist.toFixed(0)} m`);
     expect(open * 5).toBeGreaterThan(2 * 4 * 60);
+  });
+
+  it('Zeigerbrücke: Das Tor sperrt nur die Einfahrt – wer in der Mündung steckt, fährt weiter, und niemand sitzt fest', () => {
+    // Ein Mensch steuert vor der Gabelung auf die Zeigerbrücke; ist das Tor zu, bevor er drin ist, bleibt er auf der
+    // Hauptstrecke. Gemessen: wie lange er höchstens auf der Stelle steht (in 1,5 m Umkreis) und wohin er kommt – über den
+    // ganzen Zeiger („drüber“), abgeworfen („Sturz“: zu langsam, der Zeiger schwenkt schon) oder auf der Hauptstrecke weiter.
+    // Angefahren wird die Gabelung vom Öffnen des Tors bis kurz nach dem Schließen, voll und mit wenig Tempo. (Die Mündung
+    // ist lang: Schöbe das Tor beim Zugehen zurück, drückte die durchlaufende Bande der Hauptstrecke ein Kart, das tief in
+    // ihr steckt, gegen den Keil der Abzweigung – es säße fest, bis das Tor wieder aufgeht.)
+    const tr = setTrack(UHR);
+    const gate = tr.gates.find((g) => g.only === 0)!;
+    expect(gate.entryOnly).toBe(true);
+    const k = tr.branchOf[gate.first];
+    const b = tr.branches[k];
+    const P = gate.plan.period;
+    const close = gate.plan.spans[0];
+    // offen ist es vom Ende des Sperrens (spans[1]) bis zum nächsten Schließen
+    const openFor = P + close - gate.plan.spans[1];
+    const fork = tr.twin[gate.first];
+    // „drüber“: hinter dem Ende des Zeigers
+    const far = hand.first + hand.count + 4;
+    const near = (s: KartState, from: number): number => {
+      let best = from;
+      let bd = Infinity;
+      for (let q = Math.max(0, from - 5); q < Math.min(b.count, from + 30); q++) {
+        const d = Math.hypot(tr.px[b.first + q] - s.x, tr.pz[b.first + q] - s.z);
+        if (d < bd) {
+          bd = d;
+          best = q;
+        }
+      }
+      return best;
+    };
+    /** v: so schnell fährt er höchstens (am Boden, Gas los darüber; 0 = Vollgas); lead: so viele Ticks vor dem Schließen ist er an der Gabelung (ungefähr). */
+    const drive = (v: number, lead: number): { at: number; out: 'drüber' | 'Haupt' | 'Sturz'; stuck: number } => {
+      const s = gridState(0);
+      let m0 = fork;
+      for (let q = 0; q < 12; q++) m0 = tr.prev[m0];
+      const v0 = v > 0 ? v : 26;
+      const t0 = P * 10 + close - lead - Math.round(((12 * tr.step) / v0) * 60);
+      placeAt(s, m0, 0, v0, t0);
+      let j = 0;
+      let ax = s.x;
+      let az = s.z;
+      let still = t0;
+      let stuck = 0;
+      let main = false;
+      let at = NaN;
+      let gone = 0;
+      for (let tick = t0; tick < t0 + 20 * 60; tick++) {
+        if (Number.isNaN(at) && (s.seg === fork || tr.branchOf[s.seg] === k)) at = tick - P * 10 - close;
+        // Ist das Tor zu und er auf der Hauptstrecke, gibt er auf und fährt dort weiter.
+        if (!main && !Number.isNaN(at) && tr.branchOf[s.seg] < 0 && gateShut(tr, gate.first, tick, 0)) main = true;
+        let to: number;
+        if (!main) {
+          j = near(s, j);
+          to = b.first + Math.min(b.count - 1, j + 8);
+        } else {
+          to = tr.branchOf[s.seg] >= 0 && tr.twin[s.seg] >= 0 ? tr.twin[s.seg] : s.seg;
+          for (let q = 0; q < 10; q++) to = tr.next[to];
+          gone++;
+        }
+        let err = Math.atan2(tr.px[to] - s.x, tr.pz[to] - s.z) - s.heading;
+        while (err > Math.PI) err -= 2 * Math.PI;
+        while (err < -Math.PI) err += 2 * Math.PI;
+        const gas = v === 0 || (s.flags & FLAG_AIR) !== 0 || Math.hypot(s.vx, s.vz) < v;
+        const ev = stepKart(s, { steer: Math.max(-127, Math.min(127, Math.round(-err * 400))), buttons: gas ? BTN_GAS : 0 }, { canDrive: true, speedFactor: 1, time: tick });
+        if (ev & EV_FALL) return { at, out: 'Sturz', stuck };
+        if (Math.hypot(s.x - ax, s.z - az) > 1.5) {
+          ax = s.x;
+          az = s.z;
+          still = tick;
+        } else stuck = Math.max(stuck, tick - still);
+        if (!main && s.seg >= far && tr.branchOf[s.seg] === k) return { at, out: 'drüber', stuck };
+        if (main && gone > 240) return { at, out: 'Haupt', stuck };
+      }
+      return { at, out: main ? 'Haupt' : 'Sturz', stuck };
+    };
+    const lines: string[] = [];
+    let worst = 0;
+    let over = 0;
+    for (const v of [0, 12, 6]) {
+      const row: string[] = [];
+      // vom Öffnen des Tors (openFor Ticks vor dem Schließen) bis kurz danach
+      for (let lead = openFor; lead >= -15; lead -= 5) {
+        const r = drive(v, lead);
+        row.push(`${r.at}:${r.out}${r.stuck > 15 ? ` ${(r.stuck / 60).toFixed(2)} s` : ''}`);
+        worst = Math.max(worst, r.stuck);
+        if (r.out === 'drüber') over++;
+        expect(r.stuck, `${v || 'Vollgas'} m/s, an der Gabelung ${r.at} Ticks vor dem Schließen`).toBeLessThan(30);
+        // Wer erst bei geschlossenem Tor an der Gabelung ist, kommt nicht hinein.
+        if (r.at >= 0) expect(r.out, `${v || 'Vollgas'} m/s, an der Gabelung ${r.at} Ticks nach dem Schließen`).toBe('Haupt');
+        // Voll: Wer bei offenem Tor bis eine Sekunde vor dem Schließen an der Gabelung ist, kommt über den ganzen Zeiger,
+        // bevor er schwenkt.
+        if (v === 0 && r.at >= -openFor && r.at < -60) expect(r.out, `voll, an der Gabelung ${r.at} Ticks vor dem Schließen`).toBe('drüber');
+      }
+      lines.push(`${v || 'Vollgas'}${v ? ' m/s' : ''}: ${row.join(' ')}`);
+    }
+    expect(over).toBeGreaterThan(0);
+    console.log(`Zeigerbrücke, Mündung (an der Gabelung, Ticks relativ zum Schließen : Ausgang): längstes Stehen ${(worst / 60).toFixed(2)} s\n  ${lines.join('\n  ')}`);
   });
 
   it('Zeigerbrücke: spart ohne Streckenmechanik 1,5–4 s gegenüber der Galerie', () => {
