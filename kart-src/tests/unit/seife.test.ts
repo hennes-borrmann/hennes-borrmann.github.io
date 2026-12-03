@@ -135,10 +135,11 @@ function steerTo(s: KartState, want: number): Cmd {
 }
 
 describe('Seifenwerk: Aufbau', () => {
-  it('steht direkt vor der Magnetfabrik, ist freigegeben und gut anderthalb Kilometer lang', () => {
+  it('steht vor der Magnetfabrik, ist freigegeben und gut anderthalb Kilometer lang', () => {
     const i = TRACK_DEFS.indexOf(SEIFE);
     expect(i).toBe(TI);
-    expect(TRACK_DEFS[i + 1].id).toBe('magnet');
+    // (Dahinter können weitere freigegebene Strecken folgen – zurzeit der Uhrturm.)
+    expect(TRACK_DEFS.findIndex((d) => d.id === 'magnet')).toBeGreaterThan(i);
     expect(i).toBeLessThan(RELEASED_TRACKS);
     const t = setTrack(TI);
     expect(t.length).toBeGreaterThan(1400);

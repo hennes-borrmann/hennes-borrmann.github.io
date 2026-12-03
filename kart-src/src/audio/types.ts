@@ -1,6 +1,6 @@
 // Öffentliche Typen des Audio-Moduls.
 
-export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'results';
+export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'uhrturm' | 'results';
 
 export type SfxName =
   | 'ui-click'
@@ -141,6 +141,12 @@ export type SfxName =
   | 'blase' // Seifenwerk: eine Seifenblase schließt ein Kart ein (auch fremde) bzw. es fliegt durch einen Pustering (pitch höher): wabbelnd hinaufgleitender Ton, Schimmer (~0,4 s)
   | 'blase-platzt' // Seifenwerk: die Blase platzt (an der Landung oder getroffen): trockenes „Plopp“, Sprühnebel, abperlende Tröpfchen (~0,25 s)
   | 'schaum' // Seifenwerk: ein Schaumberg quillt aus seinem Gitter (ortsfest): dumpfes Aufwallen mit Blubbern (~0,9 s)
+  | 'escapement' // Uhrturm: das Hemmungsrad rückt einen Zahn weiter (ortsfest an ihm, alle 0,5 s): abwechselnd ein heller „Tick“ und ein tieferes „Tack“ mit dumpfem Nachdruck des Rads (~0,2 s)
+  | 'chime' // Uhrturm: Viertelstunden-Geläut, wenn der Minutenzeiger losschwenkt (ortsfest am Zifferblatt, überall zu hören): vier kleine Glocken in d-Moll, vier Fassungen reihum (~3,2 s)
+  | 'hourchime' // Uhrturm: Stundengeläut vor dem Glockenschlag (ortsfest am Zifferblatt, überall zu hören): zwei Gänge der kleinen Glocken, der zweite endet auf dem Grundton (~4,6 s)
+  | 'handclunk' // Uhrturm: der Minutenzeiger rastet ein (ortsfest an seiner Achse): Sperrklinke, schwerer Eisenschlag, der Balken schwingt nach (~1 s)
+  | 'hourbell' // Uhrturm: die große Glocke schlägt die Stunde (ortsfest in der Glockenstube, überall zu hören) – das ist der Stoß: tiefer Schlag mit langem Nachklang (~5 s)
+  | 'gatebell' // Uhrturm: die Schranke der Zeigerbrücke bimmelt, kurz bevor sie schließt (ortsfest an ihr): helles, rasches Läuten (~2,8 s)
   | 'wind' // Fahrtwind im Gleitflug, nur eigenes Kart (wird etwa alle 0,42 s aufgerufen und verschmilzt zu einem Rauschen)
   | 'win'
   | 'lose'; // Ergebnis: Platz 1 bzw. hinten

@@ -354,6 +354,15 @@ const LEVEL: Record<SfxName, number> = {
   blase: 2.4,
   'blase-platzt': 2.6,
   schaum: 1.6,
+  // Uhrturm: Das Ticken ein leises Bett (es kommt alle halbe Sekunde), die Geläute so deutlich wie die Glocken der
+  // Dächerjagd (sie kündigen den Zeiger und den Schlag an), das Einrasten wie ein Schlag aus der Nähe, der Stundenschlag so
+  // mächtig wie der Startdonner, das Bimmeln der Schranke wie das Piepen des Countdowns.
+  escapement: 1.1,
+  chime: 2.2,
+  hourchime: 2.3,
+  handclunk: 2.4,
+  hourbell: 3.2,
+  gatebell: 1.7,
   rumble: 1.2,
   charge: 2,
   // Kristallmine: die Sprengung so kräftig wie der Meteorit (sie kommt ortsfest und muss aus 30 m über Motor und Musik
@@ -563,6 +572,8 @@ export class SfxPlayer {
   private liftTick = 0;
   private crawlTick = 0;
   private tiltTick = 0;
+  private escTick = 0;
+  private chimeTick = 0;
   private meteorTick = 0;
   private gustTick = 0;
   private smashTick = 0;
@@ -2235,6 +2246,92 @@ export class SfxPlayer {
           at += 0.32 - i * 0.025;
         }
         v.tone('sine', 1900, 1890, 1.6, 0.02, { attack: 0.3, vibHz: 5, vibDepth: 0.004 }).tone('sine', 3100, 3090, 1.2, 0.012, { attack: 0.3, at: 0.1 });
+        break;
+      }
+      // --- Uhrturm ---
+      case 'escapement': {
+        // Das Hemmungsrad rückt einen Zahn weiter (ortsfest an ihm, alle 0,5 s): abwechselnd „Tick“ – ein trockener, heller
+        // Klick (enges Rauschband um 3,4 kHz) mit kurzem Metallkörper (Dreieck 1150 → 950 Hz) – und „Tack“: dunkler (Band um
+        // 1,9 kHz, Körper 640 → 520 Hz), dazu der dumpfe Ruck des schweren Rads (Sinus 95 → 70 Hz).
+        const tick = this.escTick++ % 2 === 0;
+        if (tick) v.noise(3400, 3000, 0.025, 0.16, { q: 3.5, attack: 0.001 }).tone('triangle', 1150, 950, 0.05, 0.06, { attack: 0.001 });
+        else {
+          v.noise(1900, 1600, 0.03, 0.17, { q: 3, attack: 0.001 }).tone('triangle', 640, 520, 0.07, 0.07, { attack: 0.001 });
+          v.tone('sine', 95, 70, 0.16, 0.14, { attack: 0.004 });
+        }
+        break;
+      }
+      case 'chime':
+      case 'hourchime': {
+        // Geläut der Turmuhr (ortsfest am Zifferblatt): kleine Glocken, je Schlag die Teiltöne einer Glocke – Prime, kleine
+        // Terz (1,2), Quinte (1,5), Oktave (2) und ein heller Schlagton (2,7) –, die hohen klingen schneller aus; dazu der
+        // metallische Anschlag (Rauschband um 2,5 kHz). Eigene Folgen in d-Moll, passend zum Rennstück: zur Viertelstunde ein
+        // Gang aus vier Schlägen (vier Fassungen reihum), vor der vollen Stunde zwei Gänge, der zweite endet auf dem d.
+        const D5 = 587.3;
+        const A4 = 440;
+        const F4 = 349.2;
+        const C5 = 523.3;
+        const G4 = 392;
+        const E5 = 659.3;
+        const GAENGE = [
+          [D5, A4, C5, F4],
+          [F4, C5, A4, D5],
+          [A4, D5, E5, C5],
+          [C5, G4, A4, F4],
+        ];
+        const folge = name === 'hourchime' ? [...GAENGE[1], A4, C5, E5, D5] : GAENGE[this.chimeTick++ % 4];
+        const step = name === 'hourchime' ? 0.56 : 0.62;
+        folge.forEach((f, i) => {
+          const at = i * step;
+          const last = name === 'hourchime' && i === folge.length - 1;
+          const len = last ? 2.4 : 1.5;
+          v.tone('sine', f, f * 0.998, len, 0.16, { at, attack: 0.004 })
+            .tone('sine', f * 1.2, f * 1.197, len * 0.7, 0.07, { at, attack: 0.003 })
+            .tone('sine', f * 1.5, f * 1.497, len * 0.55, 0.05, { at, attack: 0.003 })
+            .tone('sine', f * 2, f * 1.996, len * 0.45, 0.06, { at, attack: 0.002, tremHz: 5 })
+            .tone('triangle', f * 2.7, f * 2.69, 0.25, 0.025, { at, attack: 0.001 })
+            .noise(2500, 2000, 0.03, 0.06, { q: 3, at, attack: 0.001 });
+        });
+        break;
+      }
+      case 'handclunk': {
+        // Der Minutenzeiger rastet ein (ortsfest an seiner Achse, ~1 s): drei rasche Klicks der Sperrklinke (Band um
+        // 2,4 kHz), dann der schwere Eisenschlag – ein Sinus-Stoß 72 → 40 Hz mit dunklem Rumpeln (braunes Rauschen 420 → 130 Hz)
+        // und einem Band um 900 Hz für den Stahl –, danach schwingt der lange Balken nach (Dreieck um 180 Hz mit 9 Hz Flattern).
+        for (let i = 0; i < 3; i++) v.noise(2400, 2100, 0.02, 0.1, { q: 4, at: i * 0.06, attack: 0.001 });
+        v.tone('sine', 72, 40, 0.4, 0.4, { at: 0.2, attack: 0.003 })
+          .noise(420, 130, 0.3, 0.3, { type: 'lowpass', brown: true, at: 0.2, attack: 0.003 })
+          .noise(900, 760, 0.12, 0.12, { q: 2.5, at: 0.2, attack: 0.001 })
+          .tone('triangle', 182, 176, 0.8, 0.05, { at: 0.24, attack: 0.01, tremHz: 9 });
+        break;
+      }
+      case 'hourbell': {
+        // Die große Glocke schlägt die Stunde (ortsfest in der Glockenstube, ~5 s) – zugleich der Stoß über die Bahn. Tief
+        // (A, 110 Hz) mit den Teiltönen einer großen Glocke: Unterton (½), Prime, kleine Terz (1,19), Quinte (1,5), Oktave (2),
+        // dazu die hellen Schlagtöne (2,5 und 3), die schnell vergehen; der Klöppel ist ein harter Anschlag (Band um 900 Hz)
+        // mit dumpfem Stoß (Sinus 70 → 45 Hz). Der Grundton summt lange nach und schwebt dabei leicht (Tremolo 1,6 Hz).
+        const f = 110;
+        v.tone('sine', f * 0.5, f * 0.5, 5, 0.12, { attack: 0.02 })
+          .tone('sine', f, f * 0.998, 4.6, 0.24, { attack: 0.005, tremHz: 1.6 })
+          .tone('sine', f * 1.19, f * 1.188, 3.4, 0.11, { attack: 0.004 })
+          .tone('sine', f * 1.5, f * 1.497, 2.6, 0.08, { attack: 0.004 })
+          .tone('sine', f * 2, f * 1.996, 2.2, 0.1, { attack: 0.003, tremHz: 3 })
+          .tone('sine', f * 2.5, f * 2.49, 1.1, 0.05, { attack: 0.002 })
+          .tone('triangle', f * 3, f * 2.99, 0.7, 0.04, { attack: 0.002 })
+          .noise(900, 600, 0.08, 0.2, { q: 1.8, attack: 0.001 })
+          .tone('sine', 70, 45, 0.3, 0.3, { attack: 0.002 });
+        break;
+      }
+      case 'gatebell': {
+        // Die Schranke der Zeigerbrücke bimmelt, kurz bevor sie schließt (ortsfest an ihr, ~2,8 s): ein kleiner Wecker,
+        // acht rasche Schläge auf eine helle Schale (1,45 kHz mit den Teiltönen 2,76 und 5,4), abwechselnd etwas lauter.
+        for (let i = 0; i < 8; i++) {
+          const at = i * 0.35;
+          const g = i % 2 === 0 ? 0.1 : 0.075;
+          v.tone('sine', 1450, 1444, 0.3, g, { at, attack: 0.002 })
+            .tone('sine', 1450 * 2.76, 1450 * 2.74, 0.16, g * 0.4, { at, attack: 0.001 })
+            .tone('sine', 1450 * 5.4, 1450 * 5.36, 0.07, g * 0.2, { at, attack: 0.001 });
+        }
         break;
       }
       // --- Seifenwerk ---

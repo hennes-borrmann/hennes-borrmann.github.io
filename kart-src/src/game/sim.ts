@@ -128,6 +128,7 @@ import {
   type Trampoline,
   FOAM_DRAG,
   PULSE_FOAM,
+  turnAngle,
 } from './mechanics';
 import { BLASE_INDEX, BLASE_MARGIN, BLASE_RING_BIT, BLASE_RING_HALF, BLASE_RING_PUSH, BLASE_RISE, BLASE_STEER, blaseField, blaseHeight, blaseMeters, blaseRings } from './blasen';
 import {
@@ -187,6 +188,7 @@ import {
   crawlerPose,
   trampAt,
   trampWallAt,
+  turntableUnder,
 } from './track';
 import { SURFACES } from './surface';
 import { BALL_HIT_SPEED, ballPose, boardLift, boardPull, newBallPose } from './brett';
@@ -2147,6 +2149,28 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
       s.vx = vx * cos + s.vz * sin;
       s.vz = -vx * sin + s.vz * cos;
       s.heading = wrapAngle(s.heading + a);
+    }
+  }
+
+  // Drehscheibe (Uhrturm): Das Zahnrad dreht sich unter dem Kart und nimmt es mit – Lage, Fahrt und Blickrichtung drehen
+  // um seine Achse (wie auf dem Wagendach im Bogen, nur um einen festen Punkt). Wer springt, bleibt in der Luft, wo er ist.
+  if (!wasAir && t.turntables.length > 0) {
+    const k = turntableUnder(t, x0, y0, z0);
+    if (k >= 0) {
+      const tt = t.turntables[k];
+      const a = turnAngle(tt, env.time, t.clock) - turnAngle(tt, env.time - 1, t.clock);
+      if (a !== 0) {
+        const cos = Math.cos(a);
+        const sin = Math.sin(a);
+        const dx = s.x - tt.x;
+        const dz = s.z - tt.z;
+        s.x = tt.x + dx * cos - dz * sin;
+        s.z = tt.z + dx * sin + dz * cos;
+        const vx = s.vx;
+        s.vx = vx * cos - s.vz * sin;
+        s.vz = vx * sin + s.vz * cos;
+        s.heading = wrapAngle(s.heading - a);
+      }
     }
   }
 

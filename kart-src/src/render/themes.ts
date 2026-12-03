@@ -95,6 +95,45 @@ export interface Theme {
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
+  // Uhrturm: eine Uhrmacherstadt auf einem Hügel in der goldenen Stunde – tiefes Abendblau oben, ein warmer, honigfarbener
+  // Horizont, lange Schatten. Sandstein und Schiefer, Eichenbalken, Messing und blankes Eisen am Uhrwerk; die Pflaster der
+  // Stadt hell und warm, die Fahrbahn im Turm aus geöltem Eichenholz.
+  uhrturm: {
+    sky: [0x26457e, 0x7f9fcb, 0xf7c88c],
+    fog: 0xe8cfae,
+    fogNear: 230,
+    fogFar: 900,
+    sunDir: [-0.62, 0.42, 0.55],
+    sunColor: 0xffd9a8,
+    sunIntensity: 2.4,
+    hemiSky: 0xcbd8ee,
+    hemiGround: 0xb98f62,
+    hemiIntensity: 1.3,
+    disc: 0xfff0cc,
+    discSize: 34,
+    clouds: 0xfff3e2,
+    cloudShade: 0xb08e8a,
+    stars: false,
+    road: 0x6b6258,
+    roadAlt: 0x736a5f,
+    line: 0xf4e6c4,
+    kerbA: 0xb8432e,
+    kerbB: 0xf4e6c4,
+    shoulder: 0xa7865d,
+    wallA: 0xd8b98a,
+    wallB: 0xb8432e,
+    wallCap: 0x4a3a2c,
+    deck: 0xa47548,
+    deckDark: 0x6a4a2e,
+    pillar: 0x8a6a48,
+    ground: [0x9cae62, 0x7f9a52, 0xa8957a, 0xc9b48a],
+    liquidY: null,
+    liquid: [0x2f6f9f, 0x5ca8cf, 0xdff4ff],
+    liquidGlow: false,
+    farY: -6,
+    rough: 1.2,
+    snowLine: 200,
+  },
   // Kippbrett: ein Spielepark am späten Nachmittag – hoher, klarer Himmel mit Haufenwolken, warmes, tief stehendes Licht von
   // Westen, sattes Wiesengrün. Alles Gebaute ist Holz: helles Ahorn (das Brett), Buche und Nussbaum (Gestell, Bahnen),
   // dazu das Rot und Blau der Drehknöpfe und Messing an der Mechanik. Die Start- und Zielgerade ist eine rote Tartanbahn.

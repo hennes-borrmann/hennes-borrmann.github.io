@@ -419,6 +419,7 @@ export const PRO_ROUTE: Record<string, number> = {
   baum: 3,
   daecher: 3,
   rampe: 1,
+  uhrturm: 3,
   kippbrett: 1,
   seife: 2,
 };
@@ -1087,7 +1088,10 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
             take = s.gold === 0 && sizeClass(s.size) === g.only && Math.abs(s.size) > arrive - ctx.time + 45;
             continue;
           }
-          if (!planActive(g.plan, arrive) && !planActive(g.plan, arrive + 30)) {
+          // (Zeitfenster: Die Mündung ist lang – auch an ihrem Ende muss das Tor noch offen sein, sonst läuft dort die
+          // Bande der Hauptstrecke durch.)
+          const through = cut === 'window' && t.branchOf[g.first] === k ? arrive + (g.count * t.step * 60) / Math.max(v, 12) : arrive;
+          if (!planActive(g.plan, arrive) && !planActive(g.plan, arrive + 30) && !planActive(g.plan, through)) {
             // Offen – und das ist es nicht immer: Wer aufpasst, nimmt den Weg meistens, solange es ihn gibt.
             if (timed && t.branchOf[g.first] === k) take = random(b) < TRAIN_DARE[b.level];
             else if (t.branchOf[g.first] === k && b.level >= AI_MEDIUM && !take && known === undefined) take = random(b) < 0.6;
@@ -1119,6 +1123,12 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
         // Die Größe reicht nicht (mehr) bis zur Mündung: zurück auf die Hauptstrecke.
         if (s.gold > 0 || sizeClass(s.size) !== g.only || Math.abs(s.size) < arrive - ctx.time + 20) b.route &= ~(1 << k);
       } else if (planActive(g.plan, arrive) && planActive(g.plan, arrive + 90)) b.route &= ~(1 << k);
+      else if (t.def.branches?.[k]?.shortcut === 'window') {
+        // Zeitfenster: Schließt das Tor, bevor man durch die Mündung ist, liefe dort die Bande der Hauptstrecke durch –
+        // dann lieber gleich auf ihr bleiben (sie liegt ja noch daneben).
+        const rest = on === k ? Math.max(0, g.first + g.count - s.seg) : d + g.count;
+        if (planActive(g.plan, ctx.time + (rest * t.step * 60) / Math.max(v, 12))) b.route &= ~(1 << k);
+      }
     }
   }
   pathAhead(t, s.seg, b.route, PATH);

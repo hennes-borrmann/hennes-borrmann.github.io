@@ -90,6 +90,11 @@ import {
   VEH_STADTBAHN,
   BAND_HOVER,
   SPRING_PERFECT,
+  clockQuarterOf,
+  clockSince,
+  clockSwingIn,
+  planUntil,
+  TURN_TICK,
 } from '../game/mechanics';
 import { clearStep, isCareful, markStep, readCrash, skipList } from './gfxGuard';
 import { buildMechanics, type MechanicView } from './mechanics';
@@ -334,7 +339,18 @@ export interface SceneEvent {
      *  Schaumberg quillt aus seinem Gitter (ortsfest). */
     | 'blase'
     | 'blase-platzt'
-    | 'schaum';
+    | 'schaum'
+    /**
+     * Uhrturm (ortsfest): das Hemmungsrad tickt / das Viertelstunden-Geläut, wenn der Minutenzeiger losschwenkt (vor der
+     * vollen Stunde das Stundengeläut) / der Zeiger rastet ein / die Glocke schlägt die Stunde (der Stoß) / die Schranke der
+     * Zeigerbrücke bimmelt, kurz bevor sie schließt.
+     */
+    | 'escapement'
+    | 'chime'
+    | 'hourchime'
+    | 'handclunk'
+    | 'hourbell'
+    | 'gatebell';
   slot: number;
   local: boolean;
   /** -1 links … 1 rechts, aus Sicht der Kamera */
@@ -1386,7 +1402,8 @@ export class RaceScene {
       // Sturmhafen: eine Böe setzt ein – zu hören von der Mitte ihres Bereichs.
       // (Startrampe: Der Abgasstoß kommt mit dem Start – den hört man als Startdonner, unten.)
       for (const w of t.winds) {
-        if (t.def.theme === 'rampe') break;
+        // (Uhrturm: Der Stoß ist der Glockenschlag – den meldet der Block der Turmuhr, unten.)
+        if (t.def.theme === 'rampe' || t.def.theme === 'uhrturm') break;
         if (gustStrength(w, time) > 0 && gustStrength(w, before) === 0) {
           const mid = w.first + (w.count >> 1);
           this.emitAt('gust', t.px[mid], t.py[mid], t.pz[mid]);
@@ -1420,6 +1437,40 @@ export class RaceScene {
         this.ballU[k] = this.ballP.u;
         if (was !== undefined && was !== this.ballP.u && (was === 0 || was === 1)) this.emitAt('marble', this.ballP.x, this.ballP.y, this.ballP.z, 120);
       });
+      // Uhrturm: Das Hemmungsrad tickt; schwenkt der Minutenzeiger los, läutet das Geläut der Viertelstunde (vor der vollen
+      // Stunde das Stundengeläut), rastet er ein, kracht es; zur vollen Stunde schlägt die Glocke (der Stoß); kurz bevor die
+      // Schranke der Zeigerbrücke schließt, bimmelt sie.
+      const clock = t.clock;
+      if (clock && time > 0) {
+        for (const tt of t.turntables) {
+          if (tt.kind === TURN_TICK && Math.floor((time + tt.phase) / tt.period) !== Math.floor((before + tt.phase) / tt.period)) this.emitAt('escapement', tt.x, tt.y, tt.z, 80);
+        }
+        const hand = t.pontoons.find((p) => p.hand !== null);
+        if (hand) {
+          const mid = hand.first + (hand.count >> 1);
+          if (clockSwingIn(clock, time) === 0 && clockSwingIn(clock, before) > 0) {
+            this.emitAt(clockQuarterOf(clock, time + clock.swing) === 0 ? 'hourchime' : 'chime', t.px[mid], t.py[mid], t.pz[mid], 600);
+          }
+          if (clockSince(clock, time) < clockSince(clock, before)) this.emitAt('handclunk', t.px[mid], t.py[mid], t.pz[mid], 160);
+        }
+        for (const w of t.winds) {
+          if (gustStrength(w, time) > 0 && gustStrength(w, before) === 0) {
+            const mid = w.first + (w.count >> 1);
+            this.emitAt('hourbell', t.px[mid], t.py[mid], t.pz[mid], 600);
+            if (me && me.seg < t.total && me.seg >= w.first && me.seg < w.first + w.count) {
+              this.shake = Math.max(this.shake, 0.3);
+              this.pop('BONG!', me, 'warm', 3.2);
+            }
+          }
+        }
+        for (const g of t.gates) {
+          if (planActive(g.plan, time) || planActive(g.plan, before)) continue;
+          if (planUntil(g.plan, time) <= 3 * 60 && planUntil(g.plan, before) > 3 * 60) {
+            const seg = g.first + Math.max(0, g.count - 3);
+            this.emitAt('gatebell', t.px[seg], t.py[seg], t.pz[seg], 140);
+          }
+        }
+      }
       // Vulkaninsel: Platten bröckeln und brechen, Wege schließen und öffnen sich.
       // (Mit Zeitaltern geschieht beim Sprung alles auf einmal – das sagt der Riss; einzeln zu hören ist nur, was mit Verzögerung einstürzt.)
       for (const h of t.holes) {

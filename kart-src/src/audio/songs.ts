@@ -28,6 +28,7 @@ import { DAECHER_STUECK } from './stuecke/daecher';
 import { RAMPE_STUECK } from './stuecke/rampe';
 import { KIPPBRETT_STUECK } from './stuecke/kippbrett';
 import { SEIFE_STUECK } from './stuecke/seife';
+import { UHRTURM_STUECK } from './stuecke/uhrturm';
 import { RUMMEL_STUECK } from './stuecke/rummel';
 import { ZIMMER_STUECK } from './stuecke/zimmer';
 import { WUESTE_STUECK } from './stuecke/wueste';
@@ -471,6 +472,8 @@ export const SONGS: Record<MusicId, SongDef> = {
   kippbrett: KIPPBRETT_STUECK,
   // Seifenwerk: eigenes Stück (stuecke/seife.ts)
   seife: SEIFE_STUECK,
+  // Uhrturm: eigenes Stück (stuecke/uhrturm.ts)
+  uhrturm: UHRTURM_STUECK,
   results: RESULTS,
 };
 
