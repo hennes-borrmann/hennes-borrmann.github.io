@@ -287,6 +287,13 @@ export const PULSE_BLAST = 10;
  * Countdown (warn: Anzeigetafeln, Piepen); Takt und Versatz aller Abgasstrahlen einer Strecke sind gleich.
  */
 export const PULSE_FLAME = 11;
+/**
+ * Schaumberg (Seifenwerk): Im Takt quillt aus einem Bodengitter ein Berg aus weichem Schaum und fällt wieder zusammen.
+ * Kein Treffer – wer hineinfährt, steckt im Schaum (FOAM_DRAG je Tick) und sieht kurz nichts. Vorher brodelt es (warn).
+ */
+export const PULSE_FOAM = 12;
+/** Schaumberg: so viel Tempo bleibt je Tick im Schaum (nach einer Viertelsekunde gut die Hälfte). */
+export const FOAM_DRAG = 0.955;
 
 // --- Raupentransporter (Startrampe) --------------------------------------------------
 // Ein Raupentransporter kriecht auf seinem Kriechweg hin und her: Der Kriechweg liegt in einem Graben, so tief, wie die

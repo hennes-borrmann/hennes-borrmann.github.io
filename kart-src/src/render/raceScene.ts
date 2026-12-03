@@ -72,6 +72,7 @@ import {
   PULSE_ROD,
   PULSE_PRESS,
   PULSE_VENT,
+  PULSE_FOAM,
   WATER_FROM,
   ERA_WARN,
   eraSince,
@@ -99,6 +100,7 @@ import { FALL } from './life/baumLand';
 import { DAUER, LAEUTEN, TURM } from './life/daecherLand';
 import { RAKETE } from '../game/tracks/rampe';
 import type { RaceView, RenderEntity } from '../game/view';
+import { blaseRings } from '../game/blasen';
 import { ballPose, boardGradient, boardLift, boardTurning, boardWarning, newBallPose } from '../game/brett';
 import { RACE_COUNTDOWN, RACE_RESULTS, THING_DRILL, THING_SMOKE, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
 import { PLAYER_COLORS } from '../util/players';
@@ -327,7 +329,12 @@ export interface SceneEvent {
     /** Kippbrett (ortsfest): die Zahnräder rattern vor einer Drehung / das Brett kippt (Knarzen, Rumpeln) / eine Stahlkugel rollt los. */
     | 'ratchet'
     | 'tilt'
-    | 'marble';
+    | 'marble'
+    /** Seifenwerk: in eine Seifenblase eingeschlossen bzw. durch einen Pustering (pitch höher) / die Blase platzt / ein
+     *  Schaumberg quillt aus seinem Gitter (ortsfest). */
+    | 'blase'
+    | 'blase-platzt'
+    | 'schaum';
   slot: number;
   local: boolean;
   /** -1 links … 1 rechts, aus Sicht der Kamera */
@@ -417,6 +424,10 @@ interface KartView {
   boostWas: number;
   /** Trampolin: KartState.spring im vorigen Bild (wird es kleiner oder springt es von 0 an, hat das Kart gefedert). */
   springWas: number;
+  /** Seifenwerk: KartState.blase und die durchflogenen Pusteringe im vorigen Bild; im Schaum gesteckt. */
+  blaseWas: number;
+  ringWas: number;
+  foamWas: boolean;
   /** Magnetwerk: in der Magnettrommel im letzten Bild; Zeit bis zum nächsten Brummen des eigenen Karts. */
   drum: boolean;
   /** Schwebeband: wie weit das Kart gerade schwebt (0 … 1, weich nachgeführt). */
@@ -1291,6 +1302,9 @@ export class RaceScene {
       slopeWas: 0,
       boostWas: 0,
       springWas: 0,
+      blaseWas: 0,
+      ringWas: 0,
+      foamWas: false,
       drum: false,
       hoverK: 0,
       humWait: 0,
@@ -1598,6 +1612,11 @@ export class RaceScene {
               const d = Math.hypot(me.x - p.x, me.z - p.z);
               if (d < 55) this.shake = Math.max(this.shake, 0.7 * (1 - d / 55));
             }
+            continue;
+          }
+          if (p.kind === PULSE_FOAM) {
+            // Seifenwerk: Ein Schaumberg quillt aus seinem Gitter – ein weiches Blubbern, ortsfest; kein Beben.
+            this.emitAt('schaum', p.x, p.y + 1, p.z, 55);
             continue;
           }
           if (p.kind > PULSE_BUBBLE) {
@@ -2658,6 +2677,49 @@ export class RaceScene {
         } else if (local && e.springChain === 1) this.pop('BOING!', e, 'cool', 2.8);
       }
       k.springWas = sp;
+    }
+    // Seifenwerk: in eine Blase eingeschlossen (blase springt von 0 an), durch einen Pustering (die Ringe zählen hoch),
+    // geplatzt (an der Landung oder getroffen). Im stehenden Schaumberg: Schaumflocken ums Kart, beim eigenen auch vor der
+    // Kamera – man sieht kurz nichts.
+    if (this.track.blasen.length > 0) {
+      const rings = e.blase > 0 ? blaseRings(e.blaseK) : 0;
+      if (!k.fresh && e.respawn === 0) {
+        const gain = local ? 1 : Math.max(0, 1 - k.audio.distance / 70);
+        if (e.blase > 0 && k.blaseWas === 0) {
+          if (gain > 0.02) this.onEvent?.({ kind: 'blase', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch: 1 });
+          if (local) this.pop('BLUBB!', e, 'cool', 3);
+        } else if (e.blase > 0 && rings > k.ringWas) {
+          if (gain > 0.02) this.onEvent?.({ kind: 'blase', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch: 1.35 + 0.15 * rings });
+          this.burst(e.x, e.y + 0.8, e.z, 12, 6, 0xffd0ee, true, 0.45, 0.4, 3);
+          if (local) this.popAhead(rings >= 2 ? 'PUSTE ×2!' : 'PUSTE!', e, 'warm', 3.2);
+        } else if (e.blase === 0 && k.blaseWas > 0) {
+          this.emit('blase-platzt', k, local);
+        }
+      }
+      k.blaseWas = e.blase;
+      k.ringWas = rings;
+    }
+    if (this.track.pulses.length > 0 && this.track.def.theme === 'seife') {
+      let foam = false;
+      if (e.respawn === 0) {
+        for (const p of this.track.pulses) {
+          if (p.kind !== PULSE_FOAM || pulseCycle(p, this.mechTime) >= p.on || Math.abs(e.y - p.y) > 3) continue;
+          if (Math.hypot(e.x - p.x, e.z - p.z) < p.radius + 0.8) foam = true;
+        }
+      }
+      if (foam) {
+        if (Math.random() < dt * 30) this.fx.puff(e.x + (Math.random() - 0.5) * 2.4, e.y + 0.3 + Math.random() * 1.4, e.z + (Math.random() - 0.5) * 2.4, (Math.random() - 0.5) * 3, 0.6 + Math.random() * 1.5, (Math.random() - 0.5) * 3, 0.7, 0.5 + Math.random() * 0.5, Math.random() < 0.3 ? 0xffe4f2 : 0xfff8fc, 0.8, -0.5);
+        if (local) {
+          // Vor der Kamera: dichte Flocken für einen Augenblick
+          if (Math.random() < dt * 40) {
+            const c = this.camera.position;
+            this.v1.set(0, 0, -1.6).applyQuaternion(this.camera.quaternion);
+            this.fx.puff(c.x + this.v1.x + (Math.random() - 0.5) * 1.6, c.y + this.v1.y + (Math.random() - 0.5) * 0.9, c.z + this.v1.z + (Math.random() - 0.5) * 1.6, 0, 0.3, 0, 0.35, 0.9 + Math.random() * 0.6, 0xfff8fc, 0.6, 0);
+          }
+          if (!k.foamWas && !k.fresh) this.pop('SCHAUM!', e, 'cool', 3);
+        }
+      }
+      k.foamWas = foam;
     }
     if (!k.fresh) {
       if (dive !== k.dive && e.respawn === 0 && k.respawn === 0) {

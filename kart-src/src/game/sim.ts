@@ -126,7 +126,10 @@ import {
   trampOut,
   trampOwn,
   type Trampoline,
+  FOAM_DRAG,
+  PULSE_FOAM,
 } from './mechanics';
+import { BLASE_INDEX, BLASE_MARGIN, BLASE_RING_BIT, BLASE_RING_HALF, BLASE_RING_PUSH, BLASE_RISE, BLASE_STEER, blaseField, blaseHeight, blaseMeters, blaseRings } from './blasen';
 import {
   BOUNCE_BACK,
   BOUNCE_UP,
@@ -436,6 +439,10 @@ export interface KartState {
   springChain: number;
   /** Trampolin, Timing: der Drift-Druck – TAP_HELD, darunter der Zustand des Versuchs (mechanics.ts: TAP_WINDOW, TAP_SPENT). */
   tap: number;
+  /** Seifenblase (Seifenwerk, blasen.ts): Ticks in der Blase (bis 255; 0 = keine). Springt sie auf 0, ist sie geplatzt. */
+  blase: number;
+  /** Seifenblase: welche Blasenbahn (BLASE_INDEX), darüber je ein Bit pro durchflogenem Pustering (BLASE_RING_BIT). */
+  blaseK: number;
 }
 
 // --- Ereignisse eines Schritts (Rückgabewert von stepKart) -------------------
@@ -813,6 +820,8 @@ export function newState(): KartState {
     springKind: 0,
     springChain: 0,
     tap: 0,
+    blase: 0,
+    blaseK: 0,
   };
 }
 
@@ -864,6 +873,8 @@ export function copyState(dst: KartState, src: KartState): KartState {
   dst.springKind = src.springKind;
   dst.springChain = src.springChain;
   dst.tap = src.tap;
+  dst.blase = src.blase;
+  dst.blaseK = src.blaseK;
   return dst;
 }
 
@@ -1814,6 +1825,9 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   if (s.hook === HOOK_LATCH + 1 && hookAhead(t, s.seg, 0) >= 2) dropHook(s);
   if (s.hook > HOOK_LATCH) return ev | stepHook(s, cmd, env, itemBtn);
 
+  // --- Seifenblase (Seifenwerk): eingeschlossen schwebt das Kart seinen festen Weg entlang ---
+  if (s.blase > 0) return ev | stepBlase(s, cmd, env, spinning);
+
   // --- Schiene (Achterbahn-Rummel): das Kart sitzt auf einer Schiene und rollt wie ein Achterbahnwagen ---
   // Bergab schießt es los, bergauf verliert es Schwung, den Lifthügel zieht die Kette hinauf. Lenken wechselt die
   // Schiene; herunterfallen kann man nicht. Wer (nach einem Satz) hoch über der Schiene fliegt, landet erst.
@@ -2057,7 +2071,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
     // Steigung in Fahrtrichtung: s.vy ist am Boden die Geschwindigkeit, mit der das Kart dem Hang folgt.
     const slope = Math.max(-0.3, Math.min(0.3, s.vy / Math.max(6, v)));
-    vmax *= 1 - slope * SLOPE_EFFECT * (vf < 0 ? -1 : 1);
+    vmax *= 1 - slope * SLOPE_EFFECT * (ground.slope ?? 1) * (vf < 0 ? -1 : 1);
 
     if (!env.canDrive) {
       // Countdown oder Ziel: zügig zum Stehen kommen.
@@ -2503,6 +2517,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     s.robot = 0;
     s.springChain = 0;
     s.tap &= TAP_HELD;
+    s.blase = 0;
     dropHook(s);
     s.shield = RESPAWN_TICKS + 70;
     s.flags = FLAG_AIR | (itemBtn ? FLAG_ITEM_HELD : 0);
@@ -2551,6 +2566,14 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
       if (dx * dx + dz * dz > reach * reach) continue;
     }
     if (pulseCycle(p, env.time) >= p.on) continue;
+    if (p.kind === PULSE_FOAM) {
+      // Schaumberg (Seifenwerk): weich – kein Treffer, aber man steckt im Schaum, und das Tempo ist schnell weg.
+      s.vx *= FOAM_DRAG;
+      s.vz *= FOAM_DRAG;
+      s.driftDir = 0;
+      s.driftCharge = 0;
+      continue;
+    }
     if (p.kind === PULSE_BUBBLE) {
       // Der Blasenschlot hebt an: kein Treffer, sondern ein Sprungbrett (solange man in der Säule ist).
       if (s.vy < BUBBLE_LIFT) {
@@ -2611,6 +2634,22 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
   }
 
+  // --- Seifenblase: Wer über das Düsenfeld fährt (oder knapp darüber springt), wird eingeschlossen ---
+  // (Die Blase fängt auch ein schleuderndes Kart auf: Das Schleudern ist vorbei, ein Roboter wird wieder ein Kart.)
+  if (t.blasen.length > 0 && (!air || (g > NO_GROUND / 2 && s.y - g < 1.5))) {
+    const bk = blaseField(t, s.seg, lat);
+    if (bk >= 0) {
+      s.blase = 1;
+      s.blaseK = bk;
+      s.spin = 0;
+      s.robot = 0;
+      s.driftDir = 0;
+      s.driftCharge = 0;
+      s.springChain = 0;
+      flags |= FLAG_AIR;
+    }
+  }
+
   // --- Kugel: nach kurzem Rollen ein Satz – auf den Landepunkt auf der Strecke zu ---
   // (Mindestens ROBOT_LEAP schnell; vom Boden aus auch nach oben. Wer gerade in der Luft ist, wird nur schneller.)
   if (s.robot === ROBOT_LEAP_AT && drive) {
@@ -2644,6 +2683,82 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
 
   s.flags = flags;
   return ev;
+}
+
+// --- Seifenblase (Seifenwerk, blasen.ts) -----------------------------------------------------------------------------
+
+/** Die Blase platzt: Das Kart ist frei und fällt (ein kleiner Hüpfer vom Platzen) – die Ringe verfallen. */
+export function popBlase(s: KartState): void {
+  s.blase = 0;
+  s.blaseK &= BLASE_INDEX;
+  s.vy = Math.max(s.vy, 1.5);
+  s.flags |= FLAG_AIR;
+}
+
+/**
+ * Ein Schritt in der Blase: Sie gleitet mit festem Tempo die Mittellinie ihres Wegs entlang, die Höhe folgt dem Bogen
+ * (blaseHeight), Lenken verschiebt sie quer. Durchflogene Pusteringe merkt sie sich; an der Landung platzt sie, und es
+ * gibt den Schub der Ringe. Getroffen (oder an einer Stelle, die nicht auf ihrem Weg liegt – etwa nach einem Platztausch)
+ * platzt sie sofort.
+ */
+function stepBlase(s: KartState, cmd: Cmd, env: StepEnv, spinning: boolean): number {
+  const t = TRACK;
+  const b = t.blasen[s.blaseK & BLASE_INDEX];
+  if (spinning || !b) {
+    popBlase(s);
+    return 0;
+  }
+  if (s.blase < 255) s.blase++;
+  projectOnTrack(t, s.x, s.z, s.seg);
+  const seg0 = proj.seg;
+  const m0 = blaseMeters(t, b, seg0, proj.along);
+  if (!(m0 > -2 && m0 < b.meters + 2)) {
+    popBlase(s);
+    return 0;
+  }
+  const steer = env.canDrive ? Math.max(-1, Math.min(1, cmd.steer / 127)) : 0;
+  const room = Math.max(0, t.rh[seg0] - BLASE_MARGIN);
+  const lat = Math.max(-room, Math.min(room, proj.lat + steer * BLASE_STEER * DT));
+  const x0 = s.x;
+  const z0 = s.z;
+  const y0 = s.y;
+  const speed = b.speed * (1 + BLASE_RING_PUSH * blaseRings(s.blaseK));
+  s.x += t.tx[seg0] * speed * DT;
+  s.z += t.tz[seg0] * speed * DT;
+  projectOnTrack(t, s.x, s.z, seg0);
+  const seg = proj.seg;
+  s.x += rightX(t, seg) * (lat - proj.lat);
+  s.z += rightZ(t, seg) * (lat - proj.lat);
+  s.seg = seg;
+  const m = blaseMeters(t, b, seg, proj.along);
+  const want = blaseHeight(b, m);
+  s.y = want > y0 ? Math.min(want, y0 + BLASE_RISE * DT) : want;
+  s.vx = (s.x - x0) / DT;
+  s.vy = (s.y - y0) / DT;
+  s.vz = (s.z - z0) / DT;
+  // Die Nase folgt dem Weg; wer lenkt, dreht sie ein wenig mit.
+  const head = wrapAngle(trackHeading(t, seg) - steer * 0.22);
+  s.heading = wrapAngle(s.heading + wrapAngle(head - s.heading) * Math.min(1, 6 * DT));
+  // Pusteringe: Wer beim Durchgang nah genug an der Mitte ist, hat ihn.
+  for (let i = 0; i < b.rings.length; i++) {
+    const r = b.rings[i];
+    if (m < r.m || m - speed * DT >= r.m) continue;
+    if (Math.abs(lat - r.lat) <= BLASE_RING_HALF && Math.abs(s.y + 0.6 - r.y) <= BLASE_RING_HALF + 0.6) s.blaseK |= BLASE_RING_BIT << i;
+  }
+  s.driftDir = 0;
+  s.driftCharge = 0;
+  s.draft = 0;
+  s.springChain = 0;
+  // In der Blase gehen keine Items. Wer die Taste hält, löst bei der Landung aus (erst dort zählt der Druck als neu) –
+  // so geht auch ein Druck kurz vor der Landung nicht verloren.
+  s.flags = FLAG_AIR;
+  // Landung: Die Blase platzt, das Kart setzt mit ihrem Tempo auf (mit den Ringen schneller).
+  if (m >= b.meters) {
+    s.blase = 0;
+    s.blaseK &= BLASE_INDEX;
+    s.vy = 0;
+  }
+  return 0;
 }
 
 // --- Trampolin ------------------------------------------------------------------------------------------------------

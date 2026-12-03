@@ -386,6 +386,17 @@ const SHOTS = {
     ],
     when: '(window.__kb || (window.__kb = setInterval(() => window.__kart.clock(1), 50)), (window.__kn = (window.__kn || 0) + 1) > 20)',
   },
+  // Seifenwerk: über die Wanne mit dem Abfluss-Strudel, den Blasensteg mit seinem Düsenfeld und die Seifenbahn dahinter
+  seife: {
+    from: { xyz: [-215, 22, 20] },
+    to: { xyz: [-275, -6, 80] },
+    fov: 60,
+    karts: [
+      [1, 1290, 3],
+      [2, 1262, -2],
+      [3, 1318, 5],
+    ],
+  },
 };
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */
