@@ -386,6 +386,19 @@ const SHOTS = {
     ],
     when: '(window.__kb || (window.__kb = setInterval(() => window.__kart.clock(1), 50)), (window.__kn = (window.__kn || 0) + 1) > 20)',
   },
+  // Zirkuskuppel: vom Hochsteg (520 m) neben der Kanone über die beiden Fangnetze zum Hochseil; die Zielscheibe überm
+  // Podest, ein Kart fliegt, dahinter die Ostmanege mit den Paukenwagen, Ränge und die gestreifte Kuppel.
+  zirkus: {
+    from: [528, -17, 11],
+    to: [604, 3, 3],
+    fov: 52,
+    karts: [
+      [1, 568, -1, -1, 10],
+      [2, 594, 4, -1, 5],
+      [3, 645, 0],
+      [0, 534, 1],
+    ],
+  },
 };
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */
