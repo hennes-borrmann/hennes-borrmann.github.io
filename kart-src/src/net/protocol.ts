@@ -6,7 +6,7 @@
 import { type Cmd, type KartState } from '../game/sim';
 
 /** Wird bei jeder inkompatiblen Änderung erhöht; steckt auch in den Peer-Kennungen. */
-export const PROTOCOL_VERSION = 36;
+export const PROTOCOL_VERSION = 38;
 const ID_PREFIX = `hbkart${PROTOCOL_VERSION}`;
 
 export const roomPeerId = (code: string): string => `${ID_PREFIX}-r-${code}`;
@@ -147,8 +147,8 @@ export interface CupState {
   played: number[];
   /** Laufende Auslosung, sonst null. */
   draw: CupDraw | null;
-  /** Das wievielte Rennen (ab 0 gezählt) ist die Spezialrunde? −1 = keins (ältere Turniere). */
-  special: number;
+  /** Welche Rennen (ab 0 gezählt) sind Spezialrunden? Aufsteigend; leer bei älteren Turnieren. */
+  specials: number[];
   /** Laufende Abstimmung über die Modifikation der Spezialrunde, sonst null. */
   vote: CupVote | null;
   /** Modifikation des laufenden Rennens (game/mods.ts), 0 = keine. */

@@ -164,8 +164,9 @@ export const ORGEL: TrackDef = {
     { at: 14.7, length: 12, wall: 1, tilt: 25, skin: 'pauke' },
     // Pfeifenwald: eine schmale Pauke rechts am Rand
     { at: 20.2, length: 6, lat: 4.2, halfWidth: 1.8, skin: 'pauke' },
-    // Paukenkette über den Orchestergraben: drei Inseln von 15 m, je 3 m Luft dazwischen, leicht versetzt
-    { at: 44.233, length: 15, halfWidth: 3.5, lat: -1.5, rise: 2, skin: 'pauke' },
+    // Paukenkette über den Orchestergraben: drei Inseln, je 3 m Luft dazwischen, leicht versetzt. Die erste beginnt 1 m
+    // hinter der Kante (17 m lang) – sonst fiele, wer langsam ankommt, schon vor ihr hinunter.
+    { at: 44.167, length: 17, halfWidth: 3.5, lat: -1.5, rise: 2, skin: 'pauke' },
     { at: 44.833, length: 15, halfWidth: 3.5, lat: 1.5, rise: 2, skin: 'pauke' },
     { at: 45.433, length: 15, halfWidth: 3.5, lat: -1.5, rise: 2, skin: 'pauke' },
   ],

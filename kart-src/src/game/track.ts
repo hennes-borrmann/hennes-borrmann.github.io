@@ -208,7 +208,10 @@ export interface PathFeatures {
    *   Fahrbahn gefallen ist – so fängt es, wer von einem schmalen Steg fällt (Zirkuskuppel: unter dem Hochseil). up gilt
    *   dann nicht; die KI steuert es nie an. Es teilt seine Abschnitte mit keinem anderen Tuch.
    * - Liegt es in einer Lücke (ramps mit gap), ist es eine Insel: Dort trägt nur das Tuch – wer daneben fällt, stürzt ab.
-   *   Höhe der Insel = Höhe der Stützpunkte dort (+ up).
+   *   Höhe der Insel = Höhe der Stützpunkte dort (+ up). Von einer Insel endet kein Sprung in der Lücke: Das Tuch führt
+   *   ihn auf tragenden Boden voraus (mechanics.ts „Trampoline“: geführter Absprung) – auch ohne Timing, bei jedem Tempo.
+   *   Hinauf muss man aber erst einmal kommen: Die erste Insel einer Kette beginnt höchstens 1 m hinter der Kante (wer
+   *   langsam ankommt, fällt sonst schon davor hinunter).
    * - wall: −1 / 1 = an der linken / rechten Bande statt auf der Fahrbahn: Wer hineinfährt, wird quer zurückgeworfen;
    *   tilt (Grad, 0 … 70) neigt das Tuch nach hinten, dann wirft es zugleich hoch. (lat, halfWidth und up gelten dann nicht.)
    * - aim: Die KI steuert es an (Inseln immer; auf der Fahrbahn nur mit aim – etwa vor einer Stufe, die man nur im Sprung

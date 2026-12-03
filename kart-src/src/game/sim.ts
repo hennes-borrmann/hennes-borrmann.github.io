@@ -122,7 +122,15 @@ import {
   TAP_SPENT,
   TAP_STATE,
   TAP_WINDOW,
+  TRAMP_AIM_HOP,
+  TRAMP_AIM_IN,
+  TRAMP_AIM_LOOK,
+  TRAMP_AIM_ROAD,
+  TRAMP_AIM_ROAD_END,
+  TRAMP_AIM_SIDE,
+  TRAMP_AIM_STEP,
   TRAMP_BOOST,
+  TRAMP_CREEP,
   TRAMP_PUSH,
   TRAMP_PUSH_TO,
   TRAMP_TURN,
@@ -2608,9 +2616,11 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     // ist vorbei, und wer in der Luft zu früh gedrückt hat, hat wieder einen Versuch.
     const tk = t.trampolines.length > 0 ? trampLanding(t, s.seg, lat, g) : -1;
     if (tk >= 0) {
-      trampBounce(s, t.trampolines[tk], -fall, grav, drive, env.speedFactor);
-      if (t.trampolines[tk].net !== null) netSwing(t, s, lat - t.trampolines[tk].lat);
+      const p = t.trampolines[tk];
+      trampBounce(s, p, -fall, grav, drive, env.speedFactor);
+      if (p.net !== null) netSwing(t, s, lat - p.lat);
       liftOff(s, g, GRAVITY * grav);
+      if (p.island || p.net !== null) trampGuide(t, s, p, grav);
       ev &= ~EV_LAND;
     } else {
       s.springChain = 0;
@@ -3113,6 +3123,232 @@ function trampWall(s: KartState, p: Trampoline, nx: number, nz: number, grav: nu
   s.driftCharge = 0;
   springDone(s, p.push, perfect, true, speedFactor);
   return s.vy > 1;
+}
+
+/** So viele Schritte rechnet der geführte Absprung einen Flug höchstens voraus (gut drei Sekunden). */
+const TRAMP_FLIGHT = 200;
+
+/**
+ * Flug ab dem Abheben vom Tuch: Lage (x, y, z) bei Abschnitt seg, Steigen vy, waagerecht (vx, vz) – das bleibt in der Luft,
+ * wie man auch lenkt. Schritt für Schritt wie stepKart (ohne Streckenmechanik), bis zur ersten Berührung. true = er endet
+ * auf tragendem Boden (Fahrbahn, Tuch, Netz); false = in einer Lücke, mehr als TRAMP_AIM_STEP unter einer Kante oder an
+ * der Bande. ga = Fallbeschleunigung (m/s²).
+ */
+function flightLands(t: Track, x: number, y: number, z: number, seg: number, vx: number, vy: number, vz: number, ga: number): boolean {
+  for (let n = 0; n < TRAMP_FLIGHT; n++) {
+    const y0 = y;
+    x += vx * DT;
+    z += vz * DT;
+    projectOnTrack(t, x, z, seg);
+    seg = proj.seg;
+    const side = proj.lat > 0 ? 1 : -1;
+    if (Math.abs(proj.lat) > sideLimit(t, seg, side) - KART_RADIUS && (t.edge[seg] & (side > 0 ? EDGE_OPEN_R : EDGE_OPEN_L)) === 0) return false;
+    const g = groundAt(t, seg, proj.along, proj.lat);
+    if (g !== NO_GROUND && g > y0 + TRAMP_AIM_STEP) return false;
+    vy -= ga * DT;
+    y += vy * DT;
+    if (g !== NO_GROUND && y <= g) return true;
+    if (y < t.py[seg] - t.fallDepth) return false;
+  }
+  return false;
+}
+
+/**
+ * Flugzeit (s) bis zur Höhe drop unter dem Abheben (negativ: darüber) bei Steigen vy – so, wie stepKart Schritt für Schritt
+ * rechnet (erst die Geschwindigkeit, dann die Lage). NaN, wenn der Sprung so hoch nicht kommt.
+ */
+function flightTime(vy: number, drop: number, ga: number): number {
+  const b = vy - (ga * DT) / 2;
+  const d = b * b + 2 * ga * drop;
+  return d < 0 ? Number.NaN : (b + Math.sqrt(d)) / ga;
+}
+
+/** Steigen (m/s), mit dem ein Sprung nach time Sekunden drop Meter unter dem Abheben endet (Umkehrung von flightTime). */
+function riseFor(time: number, drop: number, ga: number): number {
+  return -drop / time + (ga * (time + DT)) / 2;
+}
+
+/** Was an einem Abschnitt trägt: Nummer eines Tuchs, TRAMP_ROAD (Fahrbahn) oder TRAMP_NONE (Lücke). lat: wo man ist. */
+const TRAMP_ROAD = -1;
+const TRAMP_NONE = -2;
+function carrier(t: Track, seg: number, lat: number): number {
+  const a = t.trampA[seg] >= 0 && floorCloth(t.trampolines[t.trampA[seg]]) ? t.trampA[seg] : -1;
+  const b = t.trampB[seg] >= 0 && floorCloth(t.trampolines[t.trampB[seg]]) ? t.trampB[seg] : -1;
+  if (a >= 0 && b >= 0) return Math.abs(lat - t.trampolines[a].lat) <= Math.abs(lat - t.trampolines[b].lat) ? a : b;
+  if (a >= 0 || b >= 0) return Math.max(a, b);
+  return (t.edge[seg] & EDGE_GAP) !== 0 ? TRAMP_NONE : TRAMP_ROAD;
+}
+/** Ein Tuch, auf dem man landen soll: auf der Fahrbahn bzw. als Insel – nicht an der Bande, kein Fangnetz. */
+function floorCloth(p: Trampoline): boolean {
+  return p.wall === 0 && p.net === null;
+}
+
+/** Ziele des geführten Absprungs (trampGuide): Wegpunkt-Bereich in Abschnitten ab dem Kart, Träger, Fenster in Metern. */
+const AIM_FROM = new Int32Array(16);
+const AIM_TO = new Int32Array(16);
+const AIM_KIND = new Int32Array(16);
+const AIM_COST = new Float64Array(16);
+const AIM_D = new Float64Array(16);
+const AIM_H = new Float64Array(16);
+const AIM_ORDER: number[] = [];
+const AIM_SEGS = new Int32Array(1024);
+
+/**
+ * Geführter Absprung (mechanics.ts „Trampoline“): nach dem Federn auf einem Tuch über einer Lücke (Insel oder Fangnetz),
+ * schon in der Luft. Erst das Mindesttempo längs der Strecke; dann, auf einer Insel, der Flug: Endet er ohnehin auf
+ * tragendem Boden, bleibt alles, wie es ist. Sonst wählt das Tuch unter den Zielen voraus (diese Insel weiter vorn, die
+ * nächsten, die Fahrbahn hinter der Lücke) das, für das sich das Steigen am wenigsten ändert, und stellt Steigen und
+ * Richtung darauf ein – höchstens bis zur Obergrenze der Steighöhe; reicht das nicht, schiebt es so weit nach vorn wie
+ * nötig. Jedes Ziel wird vorausgeflogen (flightLands); trägt keins, bleibt der Sprung, wie er war.
+ */
+function trampGuide(t: Track, s: KartState, p: Trampoline, grav: number): void {
+  const ga = GRAVITY * grav;
+  const keepSeg = proj.seg;
+  const keepLat = proj.lat;
+  const keepAlong = proj.along;
+  projectOnTrack(t, s.x, s.z, s.seg);
+  const seg = proj.seg;
+  const lat = proj.lat;
+  const along = proj.along;
+  // Mindesttempo längs der Strecke: Niemand hüpft über einer Lücke auf der Stelle.
+  const tx = t.tx[seg];
+  const tz = t.tz[seg];
+  const f = s.vx * tx + s.vz * tz;
+  if (f < TRAMP_CREEP) {
+    s.vx += tx * (TRAMP_CREEP - f);
+    s.vz += tz * (TRAMP_CREEP - f);
+  }
+  if (p.island && s.wing === 0 && !flightLands(t, s.x, s.y, s.z, seg, s.vx, s.vy, s.vz, ga)) guideJump(t, s, p, seg, lat, along, ga);
+  proj.seg = keepSeg;
+  proj.lat = keepLat;
+  proj.along = keepAlong;
+}
+
+/**
+ * Der Flug von einer Insel endete in der Lücke: auf ein Ziel voraus führen (siehe trampGuide). seg, lat, along: Lage des
+ * Karts (along: längs, gegenüber der Mitte des Abschnitts).
+ */
+function guideJump(t: Track, s: KartState, p: Trampoline, seg: number, lat: number, along: number, ga: number): void {
+  const h = Math.hypot(s.vx, s.vz);
+  const fwd = s.vx * t.tx[seg] + s.vz * t.tz[seg];
+  if (fwd < 1) return;
+  // Steigen (wie nach dem Abheben, siehe liftOff): bis zur Obergrenze, und ein Sprung von mindestens TRAMP_AIM_HOP s –
+  // außer der gewöhnliche ist kürzer.
+  const cap = Math.sqrt(Math.max(0, trampCap(p.rise, ga) ** 2 - 2 * ga * TRAMP_LIFT_OFF));
+  const low = Math.min(cap, s.vy, riseFor(TRAMP_AIM_HOP, 0, ga));
+  // Bereiche voraus: je Träger (Tuch, Fahrbahn) von wo bis wo (Abschnitte ab dem Kart).
+  const look = Math.min(AIM_SEGS.length, Math.round(TRAMP_AIM_LOOK / t.step));
+  let n = 0;
+  let kind = TRAMP_NONE - 1;
+  for (let i = 0, g = seg; i < look; i++, g = t.next[g]) {
+    AIM_SEGS[i] = g;
+    const k = carrier(t, g, lat);
+    if (k !== kind) {
+      if (k !== TRAMP_NONE) {
+        if (n === AIM_FROM.length) break;
+        AIM_FROM[n] = i;
+        AIM_KIND[n] = k;
+        n++;
+      }
+      kind = k;
+    }
+    if (k !== TRAMP_NONE) AIM_TO[n - 1] = i;
+    // Die Fahrbahn hinter der Lücke: weit genug gesucht.
+    if (k === TRAMP_ROAD && (i - AIM_FROM[n - 1]) * t.step >= TRAMP_AIM_ROAD_END) break;
+  }
+  const step = t.step;
+  const vyNat = s.vy;
+  AIM_ORDER.length = 0;
+  for (let z = 0; z < n; z++) {
+    const from = AIM_FROM[z];
+    const to = AIM_TO[z];
+    // Ein Fenster, in dem der Sprung enden soll (Meter ab dem Kart; ein Abschnitt reicht eine halbe Länge vor und hinter
+    // seine Mitte).
+    const head = (from - 0.5) * step - along;
+    const tail = (to + 0.5) * step - along;
+    let w0: number;
+    let w1: number;
+    if (AIM_KIND[z] === TRAMP_ROAD) {
+      // Fahrbahn: nur die hinter einer Lücke (vor ihr ist man schon vorbei).
+      if (from === 0) continue;
+      w0 = head + TRAMP_AIM_ROAD;
+      w1 = Math.min(tail, head + TRAMP_AIM_ROAD_END);
+    } else {
+      w0 = from === 0 ? 0.5 : head + TRAMP_AIM_IN;
+      w1 = tail - TRAMP_AIM_IN;
+    }
+    if (w1 < w0) continue;
+    const mid = AIM_SEGS[Math.min(look - 1, Math.round(((w0 + w1) / 2 + along) / step))];
+    const drop = s.y - t.py[mid];
+    // Flugzeiten, die das Steigen erlaubt: vom niedrigsten Sprung (der dort oben überhaupt ankommt) bis zur Obergrenze.
+    const hi = flightTime(cap, drop, ga);
+    if (Number.isNaN(hi)) continue;
+    let lo = flightTime(low, drop, ga);
+    if (Number.isNaN(lo)) lo = flightTime(Math.sqrt(Math.max(0, -2 * ga * drop)) + 0.5, drop, ga);
+    if (Number.isNaN(lo) || lo > hi) continue;
+    // … und die, mit denen er bei diesem Tempo im Fenster endet. Gewählt: die dem gewöhnlichen Sprung am nächsten.
+    const a = Math.max(w0 / fwd, lo);
+    const b = Math.min(w1 / fwd, hi);
+    if (a <= b) {
+      const tn = flightTime(vyNat, drop, ga);
+      const time = Math.max(a, Math.min(b, Number.isNaN(tn) ? a : tn));
+      AIM_COST[z] = Math.abs(riseFor(time, drop, ga) - vyNat);
+      AIM_D[z] = fwd * time;
+      AIM_H[z] = h;
+    } else if (w0 / fwd > hi) {
+      // Zu langsam: so viel Schub, dass es mit der Obergrenze gerade bis an den Anfang des Fensters reicht.
+      AIM_COST[z] = 1000 + w0 / hi - fwd;
+      AIM_D[z] = w0;
+      AIM_H[z] = h + (w0 / hi - fwd);
+    } else continue;
+    AIM_ORDER.push(z);
+  }
+  AIM_ORDER.sort((a, b) => AIM_COST[a] - AIM_COST[b] || a - b);
+  const x = s.x;
+  const z0 = s.z;
+  const ux = s.vx / h;
+  const uz = s.vz / h;
+  for (let o = 0; o < Math.min(4, AIM_ORDER.length); o++) {
+    const z = AIM_ORDER[o];
+    const g = AIM_SEGS[Math.min(look - 1, Math.max(0, Math.round((AIM_D[z] + along) / step)))];
+    // Seitlich: wo die Flugbahn diesen Abschnitt kreuzt – auf das Tuch (bzw. die Fahrbahn) gezogen, nicht zu nah am Rand.
+    const cx = t.px[g];
+    const cz = t.pz[g];
+    const rx = rightX(t, g);
+    const rz = rightZ(t, g);
+    const ahead = ux * t.tx[g] + uz * t.tz[g];
+    let want = lat;
+    if (ahead > 0.2) {
+      const l = ((cx - x) * t.tx[g] + (cz - z0) * t.tz[g]) / ahead;
+      want = (x + ux * l - cx) * rx + (z0 + uz * l - cz) * rz;
+    }
+    const k = AIM_KIND[z];
+    const c = k >= 0 ? t.trampolines[k].lat : 0;
+    const half = Math.max(0, (k >= 0 ? t.trampolines[k].halfWidth : t.rh[g]) - TRAMP_AIM_SIDE);
+    want = Math.max(c - half, Math.min(c + half, want));
+    const px = cx + rx * want;
+    const pz = cz + rz * want;
+    const drop = s.y - groundAt(t, g, 0, want);
+    const dw = Math.hypot(px - x, pz - z0);
+    if (dw < 0.5) continue;
+    // Gebremst wird nie: Braucht der Sprung mehr als die Obergrenze, geht es nur schneller (oder gar nicht).
+    let hv = AIM_H[z];
+    let vy = riseFor(dw / hv, drop, ga);
+    if (vy > cap) {
+      const tc = flightTime(cap, drop, ga);
+      if (Number.isNaN(tc) || dw / tc < hv) continue;
+      vy = cap;
+      hv = dw / tc;
+    }
+    if (vy < low) continue;
+    const vx = ((px - x) / dw) * hv;
+    const vz = ((pz - z0) / dw) * hv;
+    if (!flightLands(t, x, s.y, z0, seg, vx, vy, vz, ga)) continue;
+    s.vx = vx;
+    s.vz = vz;
+    s.vy = vy;
+    return;
+  }
 }
 
 /** Ereignis des letzten Schritts: SPRING_HOP (gefedert), SPRING_PERFECT (perfekt gefedert) oder 0 – dazu SPRING_WALL. */

@@ -37,8 +37,11 @@ interface Lauf {
   walls: number;
   /** Sekunden mit weniger als 4 m/s nach dem Start (Hängenbleiben, Warten). */
   stand: number;
-  /** Wie oft der Autopilot eingeschaltet wurde. */
+  /** Wie oft der Autopilot eingeschaltet wurde (nur gelungene Einschaltungen). */
   activations: number;
+  /** Sekunden, in denen der Autopilot aus war und sich nicht einschalten ließ (etwa in einer Seifenblase: dort wirkt kein
+   * Item). Früher zählte jeder dieser Ticks als Einschaltung. */
+  refused: number;
 }
 
 /** Zwei Runden allein im Host: mit Autopilot (auto) oder mit dem Profi-Gehirn als eigener Eingabe. */
@@ -59,20 +62,25 @@ function lauf(ti: number, auto: boolean): Lauf {
   const limit = LAPS * 120 * 60;
   let stand = 0;
   let activations = 0;
+  let refused = 0;
   let ticks = 0;
   let finished = false;
   for (; ticks < limit; ticks++) {
     let cmd: Cmd = NEUTRAL;
+    const press = auto && me.auto === 0;
     if (auto) {
-      if (me.auto === 0) {
+      if (press) {
         host.giveItem(0, ITEM_SUPER);
         cmd = { steer: 0, buttons: BTN_ITEM };
-        activations++;
       }
     } else {
       cmd = botCmd(me, brain, [], true, { tick: host.tick, time: host.tick - host.goTick, place: 1, smoke: false });
     }
     host.step(cmd);
+    if (press) {
+      if (me.auto > 0) activations++;
+      else refused++;
+    }
     if (ticks > 180 && forwardSpeed(me) < 4) stand++;
     if ((count.finish ?? 0) > 0) {
       finished = true;
@@ -87,6 +95,7 @@ function lauf(ti: number, auto: boolean): Lauf {
     walls: count.wall ?? 0,
     stand: stand / 60,
     activations,
+    refused: refused / 60,
   };
 }
 
@@ -105,7 +114,7 @@ describe.skipIf(WANT === '')('Autopilot über ganze Runden (Messlauf)', () => {
       const p = lauf(ti, false);
       const name = TRACK.def.name;
       zeilen.push(
-        `${name.padEnd(20)} ${a.seconds.toFixed(1).padStart(6)} s | ${p.seconds.toFixed(1).padStart(6)} s  (${(a.seconds - p.seconds >= 0 ? '+' : '') + (a.seconds - p.seconds).toFixed(1)} s) · Stürze ${a.falls} | ${p.falls} · Treffer ${a.hits} | ${p.hits} · Bande ${a.walls} | ${p.walls} · Stand ${a.stand.toFixed(1)} | ${p.stand.toFixed(1)} s · eingeschaltet ${a.activations}×`,
+        `${name.padEnd(20)} ${a.seconds.toFixed(1).padStart(6)} s | ${p.seconds.toFixed(1).padStart(6)} s  (${(a.seconds - p.seconds >= 0 ? '+' : '') + (a.seconds - p.seconds).toFixed(1)} s) · Stürze ${a.falls} | ${p.falls} · Treffer ${a.hits} | ${p.hits} · Bande ${a.walls} | ${p.walls} · Stand ${a.stand.toFixed(1)} | ${p.stand.toFixed(1)} s · eingeschaltet ${a.activations}× (gesperrt ${a.refused.toFixed(1)} s)`,
       );
       expect(a.finished, `${name}: nicht ins Ziel gekommen`).toBe(true);
       expect(a.falls, `${name}: Stürze`).toBe(0);
@@ -113,6 +122,8 @@ describe.skipIf(WANT === '')('Autopilot über ganze Runden (Messlauf)', () => {
       expect(a.stand, `${name}: Sekunden unter 4 m/s`).toBeLessThan(1);
       expect(a.walls, `${name}: Bandenkontakte`).toBeLessThanOrEqual(LAPS * 2);
       expect(a.seconds, `${name}: langsamer als der Profi`).toBeLessThanOrEqual(p.seconds + 0.5);
+      // Ein Super-Autopilot läuft 30 s: Mehr als drei Einschaltungen je Runde (plus Reserve) hieße, dass er vorzeitig endet.
+      expect(a.activations, `${name}: Autopilot zu oft eingeschaltet`).toBeLessThanOrEqual(LAPS * 3 + 2);
     });
   }
 });
