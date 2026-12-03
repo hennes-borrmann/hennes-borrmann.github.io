@@ -1082,7 +1082,12 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
             take = s.gold === 0 && sizeClass(s.size) === g.only && Math.abs(s.size) > arrive - ctx.time + 45;
             continue;
           }
-          if (!planActive(g.plan, arrive) && !planActive(g.plan, arrive + 30)) {
+          // Windschacht (Orgelwerk): Die Mündung ist lang – die Abzweigung löst sich in weitem Bogen, und vor der Gabelung
+          // bremst die KI für die Kurve. Wer noch in der Mündung steckt, wenn der Register einfährt, sitzt zwischen Schleife
+          // und Keil fest: Also muss er auch dann noch gezogen sein, wenn sie hindurch ist (mit Abschlag aufs Tempo).
+          const deep = t.branchOf[g.first] === k && t.pipes.some((w) => t.branchOf[w.first] === k);
+          const through = deep ? ctx.time + ((DECIDE_AT + g.count) * t.step * 60) / Math.max(0.9 * v, 12) : arrive + 30;
+          if (!planActive(g.plan, arrive) && !planActive(g.plan, through)) {
             // Offen – und das ist es nicht immer: Wer aufpasst, nimmt den Weg meistens, solange es ihn gibt.
             if (timed && t.branchOf[g.first] === k) take = random(b) < TRAIN_DARE[b.level];
             else if (t.branchOf[g.first] === k && b.level >= AI_MEDIUM && !take && known === undefined) take = random(b) < 0.6;

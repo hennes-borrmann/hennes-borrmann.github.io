@@ -18,8 +18,9 @@ function bestLap(char: number, drifter: boolean): number {
   // Jede Figur auf ihrem besten Weg – so wie ein Mensch den Weg wählt, der ihm liegt. (Mit gewürfelten Wegen
   // mäße der Test die Abzweigungen statt der Figuren; und auf manchem Weg patzt die KI je nach Figur an einer
   // Stelle, etwa in der Steilkurve hinter der Werkshof-Brücke – das soll den Vergleich der Fahrwerke nicht trüben.)
-  // (Abkürzungen über ein Zugdach – Neonhochbahn – gibt es nur mit Zug; ohne Mechanik sind sie ein Graben.)
-  const trainBits = (TRACK.def.branches ?? []).reduce((m, b, k) => (b.shortcut === 'train' ? m | (1 << k) : m), 0);
+  // (Abkürzungen über ein Zugdach – Neonhochbahn – gibt es nur mit Zug; ohne Mechanik sind sie ein Graben. Ebenso der
+  // Windschacht des Orgelwerks: Hinüber trägt nur der Wind der blasenden Pfeifen.)
+  const trainBits = (TRACK.def.branches ?? []).reduce((m, b, k) => (b.shortcut === 'train' || (b.pipes?.length ?? 0) > 0 ? m | (1 << k) : m), 0);
   let best = Infinity;
   for (let route = 0; route < 1 << TRACK.branches.length; route++) {
     if (route & trainBits) continue;

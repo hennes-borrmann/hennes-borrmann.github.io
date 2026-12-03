@@ -215,10 +215,11 @@ describe('Orgelwerk', () => {
     expect(far).toBeGreaterThan(lip);
     expect(t.py[far] - t.py[lip]).toBeGreaterThan(3);
     expect(w.top).toBeGreaterThan(t.py[far] + 0.5);
-    /** Ein Kart fährt mit Tempo v und seitlich lat auf die Kante zu (Start in Schlag start des Zyklus). */
-    const cross = (v: number, lat: number, start: number, mod = 0): { fell: boolean; maxY: number; farLat: number } => {
+    const gate = t.gates.find((g) => t.branchOf[g.first] === 0)!;
+    /** Ein Kart fährt mit Tempo v und seitlich lat auf die Kante zu (Start zur Rennzeit start, from: Abschnitt). */
+    const cross = (v: number, lat: number, start: number, mod = 0, from = w.first - 12): { fell: boolean; maxY: number; farLat: number } => {
       const s = gridState(0);
-      placeAt(s, w.first - 12, lat, v);
+      placeAt(s, from, lat, v);
       let maxY = -Infinity;
       let farLat = Number.NaN;
       for (let tick = start; tick < start + 6 * 60; tick++) {
@@ -250,10 +251,10 @@ describe('Orgelwerk', () => {
     }
     // Auch bei geringer Schwerkraft (Mondscheinfahrt) trägt er.
     expect(cross(22, 0, 10 * P, MOD_MOON).fell).toBe(false);
-    // Bläst er nicht: Man fällt in den Schacht.
-    expect(cross(26, 0, 10 * P + w.on + 5).fell).toBe(true);
+    // Bläst er nicht: Man fällt in den Schacht. (Start hinter der Mündung – ist der Register eingefahren, sperrt sie.)
+    expect(gate.first + gate.count).toBeLessThan(w.first);
+    expect(cross(26, 0, 10 * P + w.on + 5, 0, gate.first + gate.count).fell).toBe(true);
     // Wer im letzten Augenblick durch die offene Mündung fährt, kommt mit 12 m/s noch hinüber: Der Wind bläst lange genug.
-    const gate = t.gates.find((g) => t.branchOf[g.first] === 0)!;
     const s = gridState(0);
     const lastOpen = 10 * P + REGISTER.open * TAKT.beat - 1;
     placeAt(s, gate.first + gate.count - 1, 0, 12);
@@ -281,11 +282,14 @@ describe('Orgelwerk', () => {
     let best = Infinity;
     let used = 0;
     let runs = 0;
+    let worst = 0;
     for (const level of [AI_HARD, AI_PRO]) {
       for (let t0 = 600; t0 < 600 + gate.plan.period; t0 += 20) {
         const r = run(start, goal, -1, t0, k, level);
         runs++;
         expect(r.falls).toBe(0);
+        // Nie in der langen Mündung eingesperrt, weil der Register einfuhr, als sie noch darin war (das kostete Sekunden).
+        worst = Math.max(worst, r.time);
         if (r.onBranch) {
           used++;
           best = Math.min(best, r.time);
@@ -294,8 +298,9 @@ describe('Orgelwerk', () => {
         }
       }
     }
-    console.log(`Orgelwerk Windschacht: außen herum ${around.time.toFixed(2)} s · über den Schacht (bestes Zeitfenster) ${best.toFixed(2)} s · genommen in ${used} von ${runs} Anfahrten`);
+    console.log(`Orgelwerk Windschacht: außen herum ${around.time.toFixed(2)} s · über den Schacht (bestes Zeitfenster) ${best.toFixed(2)} s · genommen in ${used} von ${runs} Anfahrten · langsamste Anfahrt ${worst.toFixed(2)} s`);
     expect(used).toBeGreaterThan(0);
+    expect(worst).toBeLessThan(around.time + 1);
     expect(around.time - best).toBeGreaterThan(1.5);
     expect(around.time - best).toBeLessThan(4);
   });

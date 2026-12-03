@@ -21,9 +21,10 @@
 //
 // Eine echte Abkürzung mit Preis:
 //   a) Windschacht ('window'): Der Registerzug an der Mündung fährt im Takt heraus und hinein – gezogen ist der Weg offen
-//      (vier Schläge von sechzehn: der erste Takt jeder Viertaktgruppe des Orgelstücks), und dann blasen die Pfeifen im
-//      Schacht lange genug, dass jeder hinüberkommt, der durch die offene Mündung gefahren ist. Ohne Wind fiele man in den
-//      Schacht.
+//      (sechs Schläge von sechzehn: die ersten anderthalb Takte jeder Viertaktgruppe des Orgelstücks), und dann blasen die
+//      Pfeifen im Schacht lange genug, dass jeder hinüberkommt, der durch die offene Mündung gefahren ist. Ohne Wind fiele
+//      man in den Schacht. Die Mündung ist lang (die Abzweigung löst sich in weitem Bogen): Wer erst einfährt, wenn die
+//      Lampen gelb blinken, steckt noch darin, wenn der Register einfährt.
 // Der Weg außen um den Orchestergraben (b) ist keine Abkürzung: etwa so schnell wie die Paukenkette ohne Timing – mit
 // perfektem Timing ist die Kette etwas schneller.
 
@@ -40,7 +41,7 @@ const schlag = (n: number): number => (n * TAKT.beat) / 60;
  * den Schlägen 0 … open, der Wind bläst im Schacht von Schlag 0 bis blow, und die Pfeifen holen breath Schläge vorher
  * hörbar Luft.
  */
-export const REGISTER = { beats: 16, open: 4, blow: 10, breath: 2 };
+export const REGISTER = { beats: 16, open: 6, blow: 11, breath: 2 };
 
 /**
  * Tastenbrücke: von from bis to (Stützpunkt-Einheiten der Hauptstrecke) Tastenreihen von row Metern, je lanes Tasten
@@ -102,7 +103,7 @@ export const ORGEL: TrackDef = {
     [75, 56, 2],
     [45, 66, 2],
     [15, 58, 2],
-    // 24–30: Gabelung (a) bei 24,4; der Bogen um den Pfeifenstock hinauf zur Galerie
+    // 24–30: Gabelung (a) bei 23,95; der Bogen um den Pfeifenstock hinauf zur Galerie
     [-12, 52, 2.2],
     [-38, 30, 3.2],
     [-55, -10, 5],
@@ -110,7 +111,7 @@ export const ORGEL: TrackDef = {
     [-105, -75, 9],
     [-145, -72, 10.5],
     [-172, -45, 11],
-    // 31–32: Galerie an der Pfeifenfront, über die eigene Strecke
+    // 31–32: Galerie an der Pfeifenfront, über die eigene Strecke (bei 32,9 mündet der Windschacht von links)
     [-192, -10, 11],
     [-212, 18, 11],
     // 33–42: Steilkurve rechts herum um die 32-Fuß-Pfeife (drei Viertel), hinunter
@@ -147,8 +148,8 @@ export const ORGEL: TrackDef = {
     // Steilkurve rechts herum um die 32-Fuß-Pfeife, gut 26° nach innen geneigt
     [33.3, 41.7, -0.5],
     // flach an Gabelungen und Einmündungen
-    [24, 25, 0],
-    [30.2, 31, 0],
+    [23.7, 25, 0],
+    [32, 33.1, 0],
     [43, 43.8, 0],
     [47.1, 47.9, 0],
   ],
@@ -166,29 +167,36 @@ export const ORGEL: TrackDef = {
     { at: 45.433, length: 15, halfWidth: 3.5, lat: -1.5, rise: 2, skin: 'pauke' },
   ],
   pads: [{ at: 0.3, lat: 0 }],
-  boxRows: [0.7, 18.5, 31.5, 42.7],
+  boxRows: [0.7, 18.5, 33.1, 42.7],
   branches: [
-    // a) Windschacht: geradeaus über den Schacht – nur, wenn der Registerzug gezogen ist.
+    // a) Windschacht: geradeaus über den Schacht – nur, wenn der Registerzug gezogen ist. Drüben im Bogen um den
+    // Pfeifenstock herum und neben der Galerie her; er mündet flach von links kurz vor der Steilkurve.
     {
-      from: 24.15,
-      to: 30.6,
+      from: 23.95,
+      to: 32.9,
       shortcut: 'window',
       points: [
-        [-36, 47, 3.4],
+        [-36, 49, 3.4],
         [-56, 42, 5],
         [-71, 36, 8.5],
         [-90, 27, 8.8],
         [-112, 15, 9.6],
-        [-132, 0, 10.4],
-        [-150, -14, 11],
+        [-127, -1, 10.4],
+        [-141, -16, 10.8],
+        [-156, -24, 11],
+        [-167, -21, 11],
+        [-173, -6, 11],
+        [-182, 9, 11],
+        [-194, 22, 11],
+        [-209, 27.5, 11],
       ],
       roadHalf: 5,
       shoulder: 0.6,
-      decks: [[1.4, 7.9]],
+      decks: [[1.4, 13.9]],
       gates: [{ every: schlag(REGISTER.beats), closes: schlag(REGISTER.open), opens: schlag(REGISTER.beats) }],
       // Der Schacht: hinter der Kante 14 m ohne Boden; drüben liegt die Galerie 3,5 m höher.
       ramps: [{ at: 2, length: 1, height: 0, gap: 14 }],
-      // Die Pfeifen im Schacht: blasen vom Ziehen des Registers an zehn Schläge lang, tragen bis 4,3 m über die Kante.
+      // Die Pfeifen im Schacht: blasen vom Ziehen des Registers an elf Schläge lang, tragen bis 4,3 m über die Kante.
       pipes: [{ from: 1.65, to: 3.2, top: 5.9, carry: 16, period: schlag(REGISTER.beats), on: schlag(REGISTER.blow), warn: schlag(REGISTER.breath) }],
     },
     // b) Außen um den Orchestergraben herum – fester Boden statt der Paukenkette.

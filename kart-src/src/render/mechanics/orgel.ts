@@ -8,7 +8,8 @@
 //     tastenTon). Fährt ein Kart darüber, sinkt die Taste unter ihm und leuchtet warm auf; danach federt sie zurück.
 //   – Registerzug: an der Mündung des Windschachts eine Schleife (ein langes Brett mit Windlöchern), die im Takt in den
 //     Boden fährt, wenn der Register gezogen ist; daneben der große Registerknopf, der herausfährt, und Lampen:
-//     grün offen, rot zu, gelb im Takt der letzten vier Schläge vor dem Ziehen (Einzählen) und im letzten Schlag davor.
+//     grün offen, rot zu, gelb im Takt der letzten vier Schläge vor dem Ziehen (Einzählen) und der letzten zwei vor dem
+//     Einfahren.
 //   – Windschacht: Pfeifen stehen im Schacht. Bevor sie blasen, holen sie Luft (sie ziehen sich zusammen, Staub zittert
 //     und wird hineingesogen); solange sie blasen, strömt der Wind sichtbar nach oben (Windsäulen, Wolken aus Luft).
 //
@@ -632,11 +633,12 @@ export function buildOrgel(track: Track, detail: boolean, _world: World): Mechan
           const out = 0.9 * down;
           knob.position.set(h[0] + knobDir[0] * out, h[1], h[2] + knobDir[2] * out);
         }
-        // Lampen: grün offen, rot zu; gelb im Takt beim Einzählen (letzte vier Schläge) und im letzten Schlag offen.
+        // Lampen: grün offen, rot zu; gelb im Takt beim Einzählen (letzte vier Schläge) und in den letzten zwei Schlägen offen
+        // (wer dann erst einfährt, ist nicht mehr durch die lange Mündung, bevor der Register einfährt).
         const beat = Math.floor(c / TAKT.beat);
         const inBeat = (c % TAKT.beat) / TAKT.beat;
         let state: number;
-        if (!closed) state = c >= openUntil - TAKT.beat && inBeat < 0.5 ? 2 : 1;
+        if (!closed) state = c >= openUntil - 2 * TAKT.beat && inBeat < 0.5 ? 2 : 1;
         else state = beat >= REGISTER.beats - 4 && inBeat < 0.5 ? 2 : c >= REGISTER.beats * TAKT.beat - 4 * TAKT.beat ? 3 : 0;
         if (state !== lampState) {
           lampState = state;
