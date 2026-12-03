@@ -372,6 +372,87 @@ const SHOTS = {
     ],
     moment: { period: 40, phase: 20, t: 2.2 },
   },
+  // Kippbrett: das Murmel-Labyrinth von Südosten über das Gestell hinweg – das Brett liegt nach Süden gekippt (die Rennzeit
+  // wird bei 1 s festgehalten: Dann steht es still, und die Kugeln liegen an ihren tiefen Enden); Karts im Lochgang, auf dem
+  // Randsteg und im Ostgang neben der Kugel, links der rote Drehknopf und der Neigungszeiger.
+  kippbrett: {
+    from: { xyz: [92, 34, 82] },
+    to: { xyz: [0, 11, 8] },
+    fov: 52,
+    karts: [
+      [1, 768, -1.5],
+      [2, 18, 0, 1],
+      [3, 700, 1.5],
+    ],
+    when: '(window.__kb || (window.__kb = setInterval(() => window.__kart.clock(1), 50)), (window.__kn = (window.__kn || 0) + 1) > 20)',
+  },
+  // Orgelwerk: von Südosten hoch über das Ende der Tastenbrücke – zwei Karts drücken Tasten hinunter (sie leuchten warm
+  // auf); rechts die Paukenkehre mit den Pauken an der Bande, dahinter der Pfeifenwald mit seinen Gehäusetürmen und die
+  // 32-Fuß-Pfeife, ringsum die Prospekte an den Wänden, Kirchenfenster, Fensterrose und Lichtbahnen.
+  orgel: {
+    from: { xyz: [262, 44, 140] },
+    to: { xyz: [150, 2, 50] },
+    fov: 52,
+    karts: [
+      [1, 384, -2.5],
+      [2, 398, 2.5],
+      [3, 466, -1],
+    ],
+  },
+  // Seifenwerk: von Südwesten über die Packstraße und die Wanne mit dem Abfluss-Strudel aufs Werk – Siedehof mit den
+  // Kupferkesseln, Siedehaus mit Turm, Schornsteine voller Seifenblasen, Tankhof und Seifenspender-Turm
+  seife: {
+    from: { xyz: [-305, 28, 180] },
+    to: { xyz: [-195, 0, 85] },
+    fov: 60,
+    karts: [
+      [1, 1462, 1],
+      [2, 1440, -3],
+      [3, 1415, 3],
+    ],
+  },
+  // Uhrturm: von Nordosten über die Galerie auf das Zifferblatt – der Minutenzeiger liegt zur Viertelstunde waagrecht als
+  // Brücke davor, drei Karts fahren darüber (die Rennzeit wird bei 4 s festgehalten: Zeiger still, Tor offen); links der
+  // Pendelbalken und die Schranke, rechts oben die Glocke in der Glockenstube.
+  uhrturm: {
+    from: { xyz: [34, 42, -152] },
+    to: { xyz: [-2, 25, -84] },
+    fov: 52,
+    karts: [
+      [1, 38, -1, 1],
+      [2, 58, 1.5, 1],
+      [3, 78, -0.5, 1],
+    ],
+    when: '(window.__ub || (window.__ub = setInterval(() => window.__kart.clock(4), 50)), (window.__un = (window.__un || 0) + 1) > 20)',
+  },
+  // Flipperhalle: vom Fuß des Automaten über die Schürze das schräge Spielfeld hinauf – vorn der rechte Flipperarm und die
+  // Plexiglasrampe auf Stelzen, die Abfahrt zwischen den Schleudern, in der Mitte rollt die Stahlkugel; hinten das
+  // Rückgehäuse mit Sonnenscheibe und Punkteanzeige, links ein Nachbarautomat. Karts im Schlagfeld, im Flug über das
+  // Kickerloch und zwischen den Schleudern.
+  flipper: {
+    from: { xyz: [8, 34, 270] },
+    to: { xyz: [-14, 14, 128] },
+    fov: 58,
+    karts: [
+      [1, 36, 1, 1],
+      [2, 57, 0, 1, 5],
+      [3, 1040, -1.5],
+    ],
+    moment: { period: 24, phase: -20.6, t: 4 },
+  },
+  // Zirkuskuppel: vom Hochsteg (520 m) neben der Kanone über die beiden Fangnetze zum Hochseil; die Zielscheibe überm
+  // Podest, ein Kart fliegt, dahinter die Ostmanege mit den Paukenwagen, Ränge und die gestreifte Kuppel.
+  zirkus: {
+    from: [528, -17, 11],
+    to: [604, 3, 3],
+    fov: 52,
+    karts: [
+      [1, 568, -1, -1, 10],
+      [2, 594, 4, -1, 5],
+      [3, 645, 0],
+      [0, 534, 1],
+    ],
+  },
 };
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */

@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { DRILL_DIG_TICKS, DRILL_RISE_TICKS } from '../game/sim';
 import { EDGE_BAND, EDGE_DRUM, EDGE_GAP, EDGE_GLIDE, EDGE_RAIL, EDGE_RIVER, EDGE_TWIST, hazardLat, rightX, rightZ, type ThemeId, type Track } from '../game/track';
+import { PENDEL } from '../game/tracks/uhrturm';
 import { THING_DRILL, THING_OIL, THING_SMOKE, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
 import { MeshBuilder, mixRgb, type RGB } from './build';
 import type { FxSink } from './fxApi';
@@ -81,6 +82,8 @@ const DROP_DELAY = 0.24;
 /** Bohrer: Drehzahl des Bohrkopfs (rad/s) beim Eindrehen (von … bis) und beim Durchbruch. */
 const DRILL_SPIN_DIG = [3, 46] as const;
 const DRILL_SPIN_RISE = 44;
+/** Uhrturm: Höhe der Mitte der Pendellinse über der Straße, wenn sie durch die Mitte schwingt. */
+const PENDEL_BOB = 2.0;
 /** Bohrer: Farben der Erde (aufgeworfen, dunkel, Staub) und der Funken am Bohrkopf. */
 const EARTH = [0x9a6438, 0xb47a44, 0x7c4e2c, 0xa66e3e] as const;
 const EARTH_DARK = 0x4a2e1c;
@@ -796,6 +799,55 @@ export class ThingVisuals {
       for (const x of [-0.85, 0.85]) for (const z of [-0.62, 0.62]) put(b, new THREE.CylinderGeometry(0.34, 0.34, 0.16, 10), 0x5a5f6a, x, 0.36, z, 1, 1, 1, Math.PI / 2);
       for (const x of [-1.5, 1.5]) put(b, new THREE.CylinderGeometry(0.16, 0.16, 0.3, 8), 0xffcf3a, x, 0.75, 0, 1, 1, 1, 0, 0, Math.PI / 2);
       put(b, new THREE.SphereGeometry(0.2, 8, 6), 0xffb02e, 1.2, 1.95, 0.6);
+    } else if (this.theme === 'uhrturm') {
+      // Pendel der Turmuhr: Ursprung im Drehpunkt am Querbalken (mechanics/uhrturm.ts), darunter das Rostpendel aus
+      // Stahl- und Messingstangen und die Pendellinse – eine Messingscheibe, die quer zur Fahrt schwingt und dem Fahrer ihre
+      // Fläche zeigt; rot-weißer Rand, damit man sie vor dem dunklen Turm sieht.
+      const h = track.hazards[0];
+      const len = h ? Math.max(4, PENDEL.top - track.py[h.seg] - PENDEL_BOB) : 20;
+      const MESSING = 0xd9a441;
+      const MESSING_D = 0x9a6a24;
+      const EISEN = 0x3a3d46;
+      put(b, new THREE.CylinderGeometry(1.75, 1.75, 0.5, 24), MESSING, 0, -len, 0, 1, 1, 1, Math.PI / 2);
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        put(b, new THREE.BoxGeometry(0.72, 0.3, 0.58), k % 2 === 0 ? 0xd8382e : 0xfff2c8, Math.sin(a) * 1.82, -len + Math.cos(a) * 1.82, 0, 1, 1, 1, 0, 0, -a);
+      }
+      put(b, new THREE.CylinderGeometry(0.55, 0.55, 0.72, 12), MESSING_D, 0, -len, 0, 1, 1, 1, Math.PI / 2);
+      // Sonne auf beiden Seiten der Linse
+      for (const z of [-0.27, 0.27]) for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        put(b, new THREE.BoxGeometry(0.16, 0.7, 0.04), 0xfff0b8, Math.sin(a) * 0.95, -len + Math.cos(a) * 0.95, z, 1, 1, 1, 0, 0, -a);
+      }
+      // Rostpendel: zwei Messingstangen außen, eine Stahlstange innen, Querjoche; darüber die Stellmutter
+      const rod = len - 1.75;
+      for (const x of [-0.32, 0.32]) put(b, new THREE.BoxGeometry(0.16, rod, 0.16), MESSING_D, x, -rod / 2, 0);
+      put(b, new THREE.BoxGeometry(0.2, rod, 0.2), EISEN, 0, -rod / 2, 0);
+      for (let y = 1.2; y < rod; y += Math.max(4, rod / 6)) put(b, new THREE.BoxGeometry(0.95, 0.22, 0.3), EISEN, 0, -y, 0);
+      put(b, new THREE.CylinderGeometry(0.36, 0.36, 0.5, 8), EISEN, 0, -len + 2.1, 0);
+      put(b, new THREE.BoxGeometry(0.9, 1.0, 0.6), EISEN, 0, -0.5, 0);
+    } else if (this.theme === 'zirkus') {
+      // Paukenwagen der Zirkusparade: ein roter Wagen mit goldenen Leisten auf vier Speichenrädern, quer zur Fahrbahn (er
+      // zieht quer durch die Ostmanege), obenauf eine große Pauke mit Sternen und ein Wimpel.
+      const RED = 0xd8282f;
+      const GOLD = 0xf2b632;
+      put(b, new THREE.BoxGeometry(2.7, 1.2, 1.7), RED, 0, 1.15, 0);
+      put(b, new THREE.BoxGeometry(2.85, 0.16, 1.85), GOLD, 0, 1.78, 0);
+      put(b, new THREE.BoxGeometry(2.85, 0.16, 1.85), GOLD, 0, 0.55, 0);
+      for (const z of [-0.86, 0.86]) for (const x of [-0.9, 0, 0.9]) put(b, new THREE.OctahedronGeometry(0.22, 0), GOLD, x, 1.15, z, 1, 1, 0.35);
+      for (const x of [-0.95, 0.95]) {
+        for (const z of [-0.95, 0.95]) {
+          put(b, new THREE.CylinderGeometry(0.52, 0.52, 0.16, 12), GOLD, x, 0.52, z, 1, 1, 1, Math.PI / 2);
+          put(b, new THREE.CylinderGeometry(0.22, 0.22, 0.2, 8), RED, x, 0.52, z, 1, 1, 1, Math.PI / 2);
+        }
+      }
+      // Pauke: Kessel creme, Felle rot gerändert
+      put(b, new THREE.CylinderGeometry(0.85, 0.85, 1.1, 14), 0xf4ead2, 0, 2.7, 0, 1, 1, 1, Math.PI / 2);
+      for (const z of [-0.58, 0.58]) put(b, new THREE.TorusGeometry(0.85, 0.09, 5, 14), RED, 0, 2.7, z);
+      put(b, new THREE.OctahedronGeometry(0.3, 0), GOLD, 0, 2.7, 0.6, 1, 1, 0.3);
+      // Wimpel am Stab
+      put(b, new THREE.CylinderGeometry(0.05, 0.05, 1.6, 5), 0x5a3a2e, 1.15, 2.6, 0);
+      put(b, new THREE.ConeGeometry(0.3, 0.9, 3), 0xffd23a, 1.45, 3.15, 0, 1, 1, 0.3, 0, 0, -Math.PI / 2);
     } else {
       // Kehrroboter mit Warnlicht
       b.box(0, 0.75, 0, 2.3, 1.0, 1.9, rgb(0x1fd6c8), 0, rgb(0x16a79c));
@@ -1487,6 +1539,17 @@ export class ThingVisuals {
         // Die Lore rumpelt über die Schienenstöße: leichtes Rucken und Schaukeln.
         inner.position.y = 0.03 * Math.abs(Math.sin(time * 9 + i));
         inner.rotation.z = Math.sin(time * 7 + i) * 0.025;
+      } else if (this.theme === 'uhrturm') {
+        // Das Pendel hängt fest am Querbalken: Der Drehpunkt bleibt über der Straßenmitte, die Linse läuft auf dem Kreisbogen
+        // durch die Stelle, an der sie trifft – am Umkehrpunkt ein Stück höher.
+        const top = PENDEL.top - o.position.y;
+        const len = Math.max(4, top - PENDEL_BOB);
+        inner.position.set(lat, top, 0);
+        inner.rotation.z = -Math.asin(Math.max(-1, Math.min(1, lat / len)));
+      } else if (this.theme === 'zirkus') {
+        // Der Wagen rumpelt über die Sägespäne und neigt sich am Umkehrpunkt leicht in die Kurve.
+        inner.position.y = 0.05 * Math.abs(Math.sin(time * 7 + i));
+        inner.rotation.z = -(lat / Math.max(1, h.amp)) * 0.05;
       } else {
         inner.position.y = 0.04 * Math.sin(time * 20);
       }

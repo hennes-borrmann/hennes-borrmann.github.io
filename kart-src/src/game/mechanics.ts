@@ -287,6 +287,13 @@ export const PULSE_BLAST = 10;
  * Countdown (warn: Anzeigetafeln, Piepen); Takt und Versatz aller Abgasstrahlen einer Strecke sind gleich.
  */
 export const PULSE_FLAME = 11;
+/**
+ * Schaumberg (Seifenwerk): Im Takt quillt aus einem Bodengitter ein Berg aus weichem Schaum und fällt wieder zusammen.
+ * Kein Treffer – wer hineinfährt, steckt im Schaum (FOAM_DRAG je Tick) und sieht kurz nichts. Vorher brodelt es (warn).
+ */
+export const PULSE_FOAM = 12;
+/** Schaumberg: so viel Tempo bleibt je Tick im Schaum (nach einer Viertelsekunde gut die Hälfte). */
+export const FOAM_DRAG = 0.955;
 
 // --- Raupentransporter (Startrampe) --------------------------------------------------
 // Ein Raupentransporter kriecht auf seinem Kriechweg hin und her: Der Kriechweg liegt in einem Graben, so tief, wie die
@@ -733,6 +740,11 @@ export interface Pontoon {
   /** Seitliches Pendeln: Ausschlag in Metern (nach rechts positiv) und Periode in Ticks (0 = pendelt nicht). */
   sway: number;
   swayPeriod: number;
+  /**
+   * Zeigerbrücke (Uhrturm): Das Stück liegt auf dem Minutenzeiger dieser Uhr. Hub = Steigung (handSlope), das Gewicht
+   * je Abschnitt (Track.floatWA) ist der Abstand zur Zeigerachse in Metern (zum vorderen Ende hin positiv). Sonst null.
+   */
+  hand: Clock | null;
 }
 
 /** Länge des Übergangs an jedem Ende eines Pontons (Meter): je zur Hälfte auf ihm und davor. */
@@ -740,6 +752,7 @@ export const PONTOON_LINK = 6;
 
 /** So weit liegt der Ponton zur Rennzeit time über (oder unter) seiner Ruhelage. */
 export function pontoonLift(p: Pontoon, time: number): number {
+  if (p.hand) return handSlope(p.hand, time);
   return p.amp * Math.sin(((time + p.phase) / p.period) * 2 * Math.PI);
 }
 
@@ -828,6 +841,12 @@ export interface Gate {
    * bzw. nur für riesige Karts (KartState.size), für alle anderen läuft die Bande durch – unabhängig von der Zeit.
    */
   only: number;
+  /**
+   * Sperrt nur die Einfahrt (TrackDef gates entryOnly): Wer beim Zugehen schon jenseits der Bandenlinie der Hauptstrecke
+   * auf der Abzweigung ist, wird nicht zurückgeschoben und fährt weiter – in einer langen Mündung säße er sonst zwischen
+   * der durchlaufenden Bande und dem Keil der Abzweigung fest, bis das Tor wieder aufgeht.
+   */
+  entryOnly?: boolean;
 }
 
 /** So lange vorher kündigt sich ein Bruch bzw. das Schließen eines Tors an (Ticks). */
@@ -1105,3 +1124,455 @@ export function eraSince(e: Era, time: number): number {
 export const LOWG_STEER = 0.5;
 /** Eine Sprungplatte gibt diese Steiggeschwindigkeit (m/s), wenn nichts anderes angegeben ist. */
 export const LAUNCH_SPEED = 9;
+
+// --- Trampoline -------------------------------------------------------------------------
+// Ein Trampolin (PathFeatures.trampolines, Track.trampolines) ist ein gespanntes Sprungtuch: auf der Fahrbahn, als Insel
+// mitten in einer Lücke (dort trägt nur das Tuch) oder an der Bande. Anders als eine Sprungplatte (immer gleich hoch) ist
+// es elastisch:
+//   * Der eigene Hüpfer wächst mit dem Tempo, mit dem man drauffährt (trampOwn).
+//   * Wer aus der Höhe landet, bekommt den Überschuss seiner Fallgeschwindigkeit über diesen Hüpfer zum Teil zurück
+//     (TRAMP_KEEP) – nie mehr, als er hineingefallen ist: Eine Kette klingt ohne Timing auf den eigenen Hüpfer ab.
+//   * Timing: Ein frischer Druck auf Drift höchstens TAP_WINDOW Ticks vor dem Aufprall (oder in seinem Schritt) ist
+//     „perfekt“ – der Hüpfer wird um TRAMP_LIFT höher, der ganze Überschuss kommt zurück, und beim Abheben gibt es Schub
+//     nach vorn (TRAMP_PUSH, TRAMP_BOOST). So wächst eine Kette – bis zur Obergrenze der Steighöhe (Trampoline.rise).
+//     Ein gehaltener Knopf zählt nicht, und wer im Sprung zu früh drückt, hat seinen Versuch für diesen Sprung verschenkt.
+//   * Takt statt Höhe: Bei geringer Schwerkraft (Mond, Mondscheinfahrt) wird alles Steigen mit der Schwerkraft kleiner.
+//     So bleiben Flugzeit und Weite gleich – eine Kette über einer Lücke trägt bei jeder Schwerkraft –, und niedriger
+//     als auf der Erde ist der Sprung dann ohnehin.
+// Die Rechnung steht in sim.ts (stepKart: „Trampolin“), hier nur Maße und Formeln.
+
+/** Ein Trampolin auf der Strecke. */
+export interface Trampoline {
+  /** Erster Abschnitt und Zahl der Abschnitte, die es bedeckt (längs des Wegs, auf dem es liegt). */
+  seg: number;
+  count: number;
+  /** Seitliche Mitte und halbe Breite des Tuchs (Meter; an der Bande: Lage der Bande und halbe Höhe des Tuchs). */
+  lat: number;
+  halfWidth: number;
+  /** Höhe des Tuchs über der Fahrbahn (Meter). Über 0,9 m kommt man nicht hinauf, nur hinab (eine Stufe). */
+  up: number;
+  /**
+   * Fangnetz: hängt waagerecht in dieser Höhe (Meter) unter der Fahrbahn und trägt nur, wo darüber keine Fahrbahn ist – und
+   * jeden, der schon unter die Fahrbahn gefallen ist (track.ts: groundAt, netUnder). null = ein gewöhnliches Tuch.
+   */
+  net: number | null;
+  /** Stärke: Faktor auf den eigenen Hüpfer (1 = gewöhnlich). */
+  power: number;
+  /** Obergrenze der Steighöhe über dem Tuch (Meter) – gegen Decken und Tunnel; auch eine Kette mit Timing endet hier. */
+  rise: number;
+  /** Zusätzlicher Schub nach vorn bei jedem Federn (m/s, auch ohne Timing); negativ: das Tuch fängt so viel Tempo ab. */
+  push: number;
+  /** Insel: liegt in einer Lücke (EDGE_GAP) und ist dort der einzige Boden. */
+  island: boolean;
+  /** An der Bande: −1 links, 1 rechts; 0 = liegt auf der Fahrbahn. */
+  wall: number;
+  /** An der Bande: Neigung des Tuchs aus der Senkrechten (Radiant; 0 = senkrecht, wirft nur quer zurück). */
+  tilt: number;
+  /** Die KI steuert es an (Inseln immer). */
+  aim: boolean;
+  /** Optik-Schlüssel (render/mechanics/trampolines.ts: registerTrampolineSkin); '' = Standard. */
+  skin: string;
+}
+
+/** Eigener Hüpfer (m/s nach oben): Grundwert und Zuwachs je m/s Tempo, mit dem man drauffährt. */
+export const TRAMP_BASE = 3;
+export const TRAMP_SPEED = 0.26;
+/** Ohne Timing: dieser Anteil des Überschusses der Fallgeschwindigkeit über den eigenen Hüpfer kommt zurück. */
+export const TRAMP_KEEP = 0.8;
+/** Perfektes Timing: der eigene Hüpfer mal TRAMP_LIFT, dazu der ganze Überschuss. */
+export const TRAMP_LIFT = 1.25;
+/** Perfektes Timing: so viel Schub nach vorn (m/s) beim Abheben – aber nur bis TRAMP_PUSH_TO (m/s, mal Tempo-Faktor). */
+export const TRAMP_PUSH = 2.5;
+export const TRAMP_PUSH_TO = 28.5;
+/** Perfektes Timing: so viele Ticks Schub – er wirkt, sobald wieder Boden unter den Rädern ist; nach einem gewöhnlichen Sprung bleibt etwa so viel wie nach einem Mini-Turbo. */
+export const TRAMP_BOOST = 90;
+/**
+ * Abstoßen in Blickrichtung: Beim Federn dreht die Flugrichtung höchstens so weit (Radiant) zur Nase des Karts. Wer in der
+ * Luft lenkt, springt so beim nächsten Federn dorthin – eine Kette darf Bögen und Haken schlagen.
+ */
+export const TRAMP_TURN = 0.45;
+/** An der Bande: der eigene Rückstoß (m/s) – wie der Hüpfer, nur quer. */
+export const TRAMP_WALL_KICK = 10;
+/** Obergrenze der Steighöhe (m), wenn nichts angegeben ist, und Höchstwert jeder Angabe. */
+export const TRAMP_RISE = 4;
+export const TRAMP_RISE_MAX = 12;
+/** So weit (m) über den Rand des Tuchs hinaus trägt und federt es noch (das Kart ist breiter als ein Punkt). */
+export const TRAMP_EDGE = 0.35;
+/** Länge (m), wenn nichts angegeben ist. */
+export const TRAMP_LENGTH = 6;
+/** Höhe des Tuchs an der Bande (m über der Fahrbahn). */
+export const TRAMP_WALL_HEIGHT = 1.8;
+/**
+ * Fangnetz (Trampoline.net): Es hängt durch wie eine Hängematte – beim Federn wirft es quer zur Mitte des Netzes zurück,
+ * mit NET_PULL m/s je Meter Abstand von der Mitte, höchstens NET_PULL_MAX m/s (der Schwung quer nach außen ist dann weg).
+ */
+export const NET_PULL = 0.8;
+export const NET_PULL_MAX = 8;
+
+/** KartState.springKind: wie das letzte Federn war. */
+export const SPRING_HOP = 1;
+export const SPRING_PERFECT = 2;
+/** … und ob es an der Bande war. */
+export const SPRING_WALL = 4;
+/** So lange (Ticks) zählt KartState.spring nach dem Federn hoch, dann steht es wieder auf 0. */
+export const SPRING_MEMORY = 240;
+
+/**
+ * Timing (KartState.tap): Bit TAP_HELD = der Drift-Knopf war im vorigen Schritt gedrückt; darunter der Zustand des
+ * Versuchs – 0 offen, 1 … TAP_WINDOW + 1 = so viele Ticks seit einem frischen Druck (+1), TAP_SPENT = verschenkt (in
+ * der Luft zu früh gedrückt; erst die nächste Berührung mit Boden oder Tuch gibt einen neuen Versuch).
+ */
+export const TAP_HELD = 128;
+export const TAP_STATE = 127;
+export const TAP_SPENT = 127;
+/** Ein frischer Druck zählt, wenn er höchstens so viele Ticks vor dem Aufprall kam (0 = im selben Schritt). */
+export const TAP_WINDOW = 12;
+
+/** Eigener Hüpfer (m/s) bei diesem Tempo (m/s), dieser Stärke und diesem Anteil der Schwerkraft (1 = Erde). */
+export function trampOwn(speed: number, power: number, grav: number): number {
+  return power * (TRAMP_BASE + TRAMP_SPEED * Math.max(0, speed)) * grav;
+}
+
+/**
+ * Steiggeschwindigkeit nach dem Federn (m/s): fall = Fallgeschwindigkeit beim Aufprall (m/s, positiv nach unten), own
+ * = eigener Hüpfer (trampOwn), cap = Obergrenze (m/s, aus Trampoline.rise).
+ */
+export function trampOut(fall: number, own: number, perfect: boolean, cap: number): number {
+  const extra = Math.max(0, fall - own);
+  return Math.min(cap, perfect ? own * TRAMP_LIFT + extra : own + TRAMP_KEEP * extra);
+}
+
+/** Obergrenze der Steiggeschwindigkeit (m/s) für die Steighöhe rise (m) bei der Fallbeschleunigung g (m/s²). */
+export function trampCap(rise: number, g: number): number {
+  return Math.sqrt(2 * Math.max(0.1, g) * rise);
+}
+
+// --- Orgelwind (Orgelwerk) ---------------------------------------------------------------
+// Über einem Stück Fahrbahn oder einem Schacht stehen Orgelpfeifen, die im Takt blasen. Solange sie blasen, trägt ihr Wind:
+// Wer über dem Feld ist – am Boden oder schon in der Luft –, wird angehoben bis zur Höhe top und dort auf einem Luftpolster
+// gehalten (die Schwerkraft ist dort aufgehoben); wer langsamer ist als carry, wird bis dahin nach vorn geschoben. So trägt
+// der Wind über einen Schacht und hebt auf eine höhere Galerie. Vor dem Blasen holen die Pfeifen hörbar Luft (warn Ticks).
+// Wann sie blasen, folgt allein der Rennzeit (wie alles hier); nichts davon steht im Spielstand.
+
+/** Ein Windfeld über Pfeifen. Lage in Abschnitten und Metern, Zeiten in Ticks. */
+export interface Pipe {
+  /** Erster Abschnitt und Anzahl (auf einem Weg, in Fahrtrichtung). */
+  first: number;
+  count: number;
+  /** Seitliche Mitte und halbe Breite des Felds (Meter). */
+  lat: number;
+  half: number;
+  /** Höhe der Fahrbahn am Anfang des Felds und des Luftpolsters (Weltkoordinate y). */
+  base: number;
+  top: number;
+  /** So schnell hebt der Wind höchstens (m/s). */
+  lift: number;
+  /** Bis zu diesem Tempo längs der Strecke schiebt er nach vorn (m/s; 0 = gar nicht). */
+  carry: number;
+  /** Takt: Zyklus period, Versatz phase; die ersten on Ticks jedes Zyklus bläst er, die letzten warn holt er Luft. */
+  period: number;
+  phase: number;
+  on: number;
+  warn: number;
+}
+
+/** Wie stark sich die Steiggeschwindigkeit im Wind auf ihr Ziel einstellt (1/s) – und wie steil das Ziel unter dem Polster ansteigt (1/s). */
+export const PIPE_GRIP = 6;
+export const PIPE_RISE = 4;
+/** Über dem Polster sinkt man höchstens so schnell zurück (m/s), und so weit darüber trägt das Feld noch (m). */
+export const PIPE_SINK = 3;
+export const PIPE_ABOVE = 2.5;
+/** So weit unter der Fahrbahn am Anfang des Felds erreicht der Wind einen Fallenden noch (m). */
+export const PIPE_BELOW = 3;
+/** Schub nach vorn (m/s²), solange man langsamer ist als carry. */
+export const PIPE_PUSH = 14;
+/**
+ * In der Luft führt der Wind zur Mitte des Felds: seitlich will er so schnell zur Mitte (1/s, je Meter Abstand), und so
+ * schnell stellt sich die seitliche Geschwindigkeit darauf ein (1/s).
+ */
+export const PIPE_CENTER = 0.8;
+export const PIPE_STEADY = 3;
+
+/** Stand im Zyklus der Pfeifen: 0 ≤ c < period; c < on = sie blasen. */
+export function pipeCycle(p: Pipe, time: number): number {
+  const c = (time + p.phase) % p.period;
+  return c < 0 ? c + p.period : c;
+}
+
+/** Blasen die Pfeifen zur Rennzeit time? */
+export function pipeBlowing(p: Pipe, time: number): boolean {
+  return pipeCycle(p, time) < p.on;
+}
+
+/** 0 = Ruhe … 1 = sie blasen gleich (die Pfeifen holen Luft). */
+export function pipeBreath(p: Pipe, time: number): number {
+  const c = pipeCycle(p, time);
+  return c >= p.period - p.warn ? (c - (p.period - p.warn)) / p.warn : 0;
+}
+
+/** Ticks, bis die Pfeifen (wieder) blasen: 0 = sie blasen gerade. */
+export function pipeUntil(p: Pipe, time: number): number {
+  const c = pipeCycle(p, time);
+  return c < p.on ? 0 : p.period - c;
+}
+
+// --- Uhrturm: Uhr, Zeigerbrücke, Drehscheiben --------------------------------------------
+// Auf dem Uhrturm läuft eine Turmuhr mit Spielzeit: eine Sekunde Rennzeit ist eine Minute auf dem Zifferblatt. Der
+// riesige Minutenzeiger springt zu jeder Viertelstunde: Er steht, bis die Viertelglocken ausgeschlagen haben, und schwenkt
+// dann in einem Zug (weich anlaufend und abbremsend) um 90° weiter, rastet ein und federt kurz nach. Zur Viertelstunde
+// (Viertel nach, Viertel vor) liegt er waagrecht – dann ist er eine Brücke (PathFeatures.hands, Track.pontoons mit hand).
+// Wer auf ihm fährt, wenn er losschwenkt, wird abgeworfen.
+//
+// Drehscheiben (TrackDef.turntables) sind liegende Zahnräder, über die die Fahrbahn führt: Sie drehen sich und nehmen mit,
+// was auf ihnen steht – Lage, Fahrtrichtung und Blickrichtung drehen mit der Scheibe (sim.ts). Wie sie sich drehen, folgt
+// allein aus der Rennzeit (turnAngle): gleichmäßig (Gangrad), ruckweise im Takt (Hemmungsrad), hin und her (Unruh) oder
+// mit dem Minutenzeiger (Minutenrad).
+
+/** Die Turmuhr: Dauer einer Viertelstunde und des Schwenks am Ende jeder Viertelstunde, Versatz – alles in Ticks. */
+export interface Clock {
+  quarter: number;
+  swing: number;
+  phase: number;
+}
+
+/** Nachfedern des Zeigers nach dem Einrasten: Ausschlag (Grad), Abklingzeit und Schwingdauer (Ticks). */
+export const CLOCK_BOUNCE = 1;
+export const CLOCK_BOUNCE_DECAY = 20;
+export const CLOCK_BOUNCE_PERIOD = 34;
+/**
+ * Zeigerbrücke: Bis zu dieser Neigung (Grad) trägt der Zeiger als Fahrbahn. Steiler ist er keine Brücke mehr – wer dann
+ * noch auf ihm ist, rutscht ab (NO_GROUND). Und weiter als HAND_TILT_MAX (Grad) wird die Neigung für die Höhe nicht gezählt
+ * (die Fahrbahn fehlt dann ohnehin).
+ */
+export const HAND_TILT = 18;
+export const HAND_TILT_MAX = 30;
+
+/** Stand der Uhr: Viertelstunde (ganzzahlig, seit Rennbeginn gezählt, auch negativ) und Ticks seit ihrem Beginn. */
+function clockQuarter(c: Clock, time: number): { q: number; r: number } {
+  const t = time + c.phase;
+  const q = Math.floor(t / c.quarter);
+  return { q, r: t - q * c.quarter };
+}
+
+/**
+ * Minutenzeiger zur Rennzeit time (Ticks, auch gebrochen): Winkel in Grad im Uhrzeigersinn ab 12 (wächst stetig weiter,
+ * 360 je Spielstunde). Er steht in jeder Viertelstunde, bis die letzten swing Ticks beginnen, schwenkt dann weich um 90°
+ * und federt nach dem Einrasten kurz nach.
+ */
+export function clockMinute(c: Clock, time: number): number {
+  const { q, r } = clockQuarter(c, time);
+  const from = c.quarter - c.swing;
+  let a = 90 * q;
+  if (r >= from) {
+    const u = (r - from) / c.swing;
+    a += 90 * (0.5 - 0.5 * Math.cos(Math.PI * u));
+  } else a += CLOCK_BOUNCE * Math.exp(-r / CLOCK_BOUNCE_DECAY) * Math.sin((2 * Math.PI * r) / CLOCK_BOUNCE_PERIOD);
+  return a;
+}
+
+/** Stundenzeiger (Grad im Uhrzeigersinn ab 12): läuft stetig, 30° je Spielstunde. */
+export function clockHour(c: Clock, time: number): number {
+  return ((time + c.phase) / (4 * c.quarter)) * 30;
+}
+
+/** Ticks bis zum nächsten Beginn eines Schwenks des Minutenzeigers (0 = er schwenkt gerade). */
+export function clockSwingIn(c: Clock, time: number): number {
+  const { r } = clockQuarter(c, time);
+  const from = c.quarter - c.swing;
+  return r >= from ? 0 : from - r;
+}
+
+/** Ticks seit dem letzten Einrasten des Minutenzeigers (Beginn der laufenden Viertelstunde). */
+export function clockSince(c: Clock, time: number): number {
+  return clockQuarter(c, time).r;
+}
+
+/** Welche Viertelstunde gerade läuft (0 = volle Stunde, 1 = Viertel nach, 2 = halb, 3 = Viertel vor). */
+export function clockQuarterOf(c: Clock, time: number): number {
+  const { q } = clockQuarter(c, time);
+  return ((q % 4) + 4) % 4;
+}
+
+/**
+ * Neigung der Zeigerbrücke zur Rennzeit time (Grad): positiv = das Ende, auf das der Zeiger zur Viertelstunde zeigt (bzw.
+ * der Gegenzeiger zeigt – der Zeiger ist ein Balken über die ganze Breite), liegt höher. Zur Viertelstunde 0, auf 12 und
+ * 6 Uhr ±90.
+ */
+export function handTilt(c: Clock, time: number): number {
+  const m = ((clockMinute(c, time) % 180) + 180) % 180;
+  return 90 - m;
+}
+
+/** Trägt die Zeigerbrücke zur Rennzeit time (liegt sie flach genug)? */
+export function handBridges(c: Clock, time: number): boolean {
+  return Math.abs(handTilt(c, time)) <= HAND_TILT;
+}
+
+/** Steigung der Zeigerbrücke (Höhe je Meter zum vorderen Ende hin) zur Rennzeit time – für die Höhe der Fahrbahn. */
+export function handSlope(c: Clock, time: number): number {
+  const a = Math.max(-HAND_TILT_MAX, Math.min(HAND_TILT_MAX, handTilt(c, time)));
+  return Math.tan((a * Math.PI) / 180);
+}
+
+/** Wie sich eine Drehscheibe dreht. */
+export const TURN_STEADY = 0;
+/** Ruckweise im Takt: je Takt ein Schritt (Hemmungsrad). */
+export const TURN_TICK = 1;
+/** Hin und her (Unruh). */
+export const TURN_SWING = 2;
+/** Mit dem Minutenzeiger der Turmuhr (Minutenrad). */
+export const TURN_CLOCK = 3;
+
+/**
+ * Eine Drehscheibe: ein liegendes Zahnrad, Oberkante auf Höhe y; es trägt zwischen hub (feste Nabe in der Mitte) und r.
+ * kind: TURN_*. spin: Radiant je Tick (positiv im Uhrzeigersinn, von oben gesehen) – bei TURN_TICK der Schritt je Takt
+ * (Radiant), bei TURN_SWING der größte Ausschlag (Radiant), bei TURN_CLOCK der Faktor auf den Minutenzeiger.
+ * period, phase, on (Ticks): Takt, Versatz und Dauer eines Rucks (TURN_TICK) bzw. Schwingdauer und Versatz (TURN_SWING).
+ */
+export interface Turntable {
+  x: number;
+  z: number;
+  y: number;
+  r: number;
+  hub: number;
+  kind: number;
+  spin: number;
+  period: number;
+  phase: number;
+  on: number;
+}
+
+/** So weit über oder unter der Oberkante (m) steht ein Kart noch auf der Scheibe. */
+export const TURN_REACH = 1;
+
+/**
+ * Drehwinkel einer Drehscheibe zur Rennzeit time (Ticks, auch gebrochen): Radiant im Uhrzeigersinn (von oben gesehen),
+ * stetig. Die Physik dreht je Tick um die Differenz zum vorigen Tick, das Bild zeigt genau diesen Winkel.
+ */
+export function turnAngle(tt: Turntable, time: number, clock: Clock | null): number {
+  switch (tt.kind) {
+    case TURN_TICK: {
+      const t = time + tt.phase;
+      const k = Math.floor(t / tt.period);
+      const u = Math.min(1, (t - k * tt.period) / tt.on);
+      return tt.spin * (k + 0.5 - 0.5 * Math.cos(Math.PI * u));
+    }
+    case TURN_SWING:
+      return tt.spin * Math.sin((2 * Math.PI * (time + tt.phase)) / tt.period);
+    case TURN_CLOCK:
+      return clock ? (tt.spin * clockMinute(clock, time) * Math.PI) / 180 : 0;
+    default:
+      return tt.spin * time;
+  }
+}
+
+// --- Zirkuskanone (Zirkuskuppel) --------------------------------------------------------------------------------------
+// Am Ende eines Ladetrichters steht eine Kanone (TrackDef.cannon, Track.cannon). Wer am Boden hineinfährt, wird sofort aus
+// der Mündung geschossen – über die Lücke dahinter, auf das Ziel, auf das das Rohr gerade zeigt. Das Rohr schwenkt im Takt
+// zwischen festen Zielen (z. B. links ins Netz, mitten aufs Podest, rechts ins Netz): Welches es trifft, entscheidet allein
+// die Rennzeit beim Hineinfahren – so sieht jeder Bildschirm dasselbe, und wer die Anzeige liest, kann sein Ankommen
+// abpassen. Jedes Ziel ist eine Landestelle (Netz oder Fahrbahn) und eine Flugzeit; daraus folgt der Schuss (Geschwindigkeit
+// an der Mündung). Geflogen wird ganz gewöhnlich (Schwerkraft, kein Bremsen in der Luft). Bei geringer Schwerkraft
+// (Mondscheinfahrt) steigt der Schuss weniger hoch – Takt, Flugzeit und Landestelle bleiben gleich.
+
+/** Ein Ziel der Kanone (Track.cannon.aims). */
+export interface CannonAim {
+  /** Landestelle (Mitte, Meter) und ihr Abschnitt. */
+  x: number;
+  y: number;
+  z: number;
+  seg: number;
+  /** Seitliche Lage der Landestelle gegenüber der Mitte der Strecke dort (Meter, rechts positiv). */
+  lat: number;
+  /** Waagerechte Geschwindigkeit des Schusses (m/s). */
+  vx: number;
+  vz: number;
+  /** Flugzeit (Ticks) und Höhenunterschied Landestelle − Mündung (Meter). */
+  time: number;
+  dy: number;
+  /** So lange (Ticks) zeigt das Rohr auf dieses Ziel, ehe es zum nächsten schwenkt. */
+  hold: number;
+}
+
+/** Die Kanone einer Strecke. */
+export interface Cannon {
+  /** Mündung: Abschnitt (der erste der Lücke) und Lage. */
+  seg: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Ladetrichter: so viele Abschnitte vor der Mündung fängt die Kanone, wer am Boden hineinfährt. */
+  load: number;
+  /** Letzter Abschnitt der Lücke, über die geschossen wird. */
+  last: number;
+  aims: CannonAim[];
+  /** Ein Umlauf aller Ziele und der Versatz (Ticks). */
+  period: number;
+  phase: number;
+}
+
+/** So lange (Ticks) zählt KartState.shot nach dem Schuss hoch, dann steht es wieder auf 0. */
+export const SHOT_MEMORY = 240;
+/** Das Rohr schwenkt so lange (Ticks) vor dem Wechsel des Ziels sichtbar herum (der Schuss wechselt erst mit dem Ziel). */
+export const CANNON_SWING = 18;
+/** So lange (Ticks) vor dem Wechsel kündigt die Kanone das nächste Ziel an (Lampe blinkt, Trommelwirbel). */
+export const CANNON_WARN = 54;
+
+/** Stand im Umlauf (Ticks, 0 ≤ c < period). */
+export function cannonCycle(c: Cannon, time: number): number {
+  return (((time + c.phase) % c.period) + c.period) % c.period;
+}
+
+/** Ziel der Kanone zur Rennzeit time (Nummer in c.aims) – dorthin geht ein Schuss in diesem Tick. */
+export function cannonAim(c: Cannon, time: number): number {
+  let t = cannonCycle(c, time);
+  for (let k = 0; k < c.aims.length; k++) {
+    if (t < c.aims[k].hold) return k;
+    t -= c.aims[k].hold;
+  }
+  return c.aims.length - 1;
+}
+
+/** So viele Ticks zeigt das Rohr ab time noch auf sein jetziges Ziel (≥ 1). */
+export function cannonLeft(c: Cannon, time: number): number {
+  let t = cannonCycle(c, time);
+  for (let k = 0; k < c.aims.length; k++) {
+    if (t < c.aims[k].hold) return c.aims[k].hold - t;
+    t -= c.aims[k].hold;
+  }
+  return 1;
+}
+
+/**
+ * Steiggeschwindigkeit des Schusses auf Ziel a (m/s) bei der Fallbeschleunigung ga (m/s²): Er landet nach a.time Ticks
+ * genau auf der Landestelle (mit dem Schrittverfahren von stepKart gerechnet – erst die Geschwindigkeit, dann die Lage).
+ */
+export function cannonLift(a: CannonAim, ga: number): number {
+  const T = a.time / 60;
+  return a.dy / T + (ga * T) / 2 + ga / 120;
+}
+
+/**
+ * Richtung des Rohrs zur Rennzeit time (fürs Bild): waagerecht in Richtung (dx, dz) und mit dem Anstieg up (Steigen je
+ * Meter) – kurz vor dem Wechsel schwenkt es weich zum nächsten Ziel.
+ */
+export function cannonPose(c: Cannon, time: number, out: { dx: number; dz: number; up: number }): { dx: number; dz: number; up: number } {
+  const k = cannonAim(c, time);
+  const left = cannonLeft(c, time);
+  const a = c.aims[k];
+  const b = c.aims[(k + 1) % c.aims.length];
+  const f = left < CANNON_SWING ? 0.5 - 0.5 * Math.cos(Math.PI * (1 - left / CANNON_SWING)) : 0;
+  const ha = Math.hypot(a.vx, a.vz) || 1;
+  const hb = Math.hypot(b.vx, b.vz) || 1;
+  const ua = cannonLift(a, GRAVITY_EARTH) / ha;
+  const ub = cannonLift(b, GRAVITY_EARTH) / hb;
+  const dx = (a.vx / ha) * (1 - f) + (b.vx / hb) * f;
+  const dz = (a.vz / ha) * (1 - f) + (b.vz / hb) * f;
+  const l = Math.hypot(dx, dz) || 1;
+  out.dx = dx / l;
+  out.dz = dz / l;
+  out.up = ua * (1 - f) + ub * f;
+  return out;
+}
+/** Fallbeschleunigung auf der Erde (m/s², wie sim.ts GRAVITY – hier nur fürs Bild des Rohrs). */
+const GRAVITY_EARTH = 30;

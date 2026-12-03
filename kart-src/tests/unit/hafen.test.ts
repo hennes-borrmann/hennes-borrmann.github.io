@@ -33,7 +33,7 @@ function fullGust(w: { period: number; phase: number; on: number }): number {
 }
 
 describe('Sturmhafen: Böen', () => {
-  it('nur der Sturmhafen hat Wind und Pontons (der Baumkronenpfad hat Hängebrücken, die Startrampe den Abgasstoß)', () => {
+  it('nur der Sturmhafen hat Wind und Pontons (der Baumkronenpfad hat Hängebrücken, die Startrampe den Abgasstoß, das Kippbrett sein Brett, der Uhrturm Glocke und Zeigerbrücke)', () => {
     for (let i = 0; i < TRACK_COUNT; i++) {
       const t = getTrack(i);
       if (i === HAFEN) {
@@ -50,6 +50,18 @@ describe('Sturmhafen: Böen', () => {
         expect(t.winds.length).toBe(1);
         expect(t.winds[0].lee.length).toBe(0);
         expect(t.pontoons.length).toBe(0);
+      } else if (t.def.id === 'uhrturm') {
+        // Glockenschlag: ein Stoß im Takt der vollen Stunde; der Minutenzeiger als Brücke nutzt die Pontons-Mechanik
+        // (ein Ponton, der sich mit der Turmuhr neigt).
+        expect(t.winds.length).toBe(1);
+        expect(t.pontoons.length).toBe(1);
+        expect(t.pontoons[0].hand).not.toBeNull();
+      } else if (t.def.id === 'kippbrett') {
+        // Kippbrett: kein Wind, keine Pontons – „schwimmend“ (EDGE_FLOAT, von der stehenden Welt nicht gezeichnet) ist nur,
+        // was auf dem kippenden Brett liegt.
+        expect(t.winds.length).toBe(0);
+        expect(t.pontoons.length).toBe(0);
+        for (let k = 0; k < t.total; k++) expect((t.edge[k] & EDGE_FLOAT) !== 0).toBe(t.boardOf[k] >= 0);
       } else {
         expect(t.winds.length).toBe(0);
         expect(t.pontoons.length).toBe(0);

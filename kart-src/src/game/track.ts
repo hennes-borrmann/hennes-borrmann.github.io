@@ -43,6 +43,7 @@ import {
   PULSE_KICK,
   PULSE_BLAST,
   PULSE_FLAME,
+  PULSE_FOAM,
   type CrawlerPlan,
   crawlerAt,
   crawlerSpeed,
@@ -70,16 +71,38 @@ import {
   raftAt,
   type Band,
   type MetroPlan,
+  type Trampoline,
+  type Pipe,
+  PIPE_ABOVE,
+  PIPE_BELOW,
+  type Cannon,
+  type CannonAim,
+  TRAMP_EDGE,
+  TRAMP_LENGTH,
+  TRAMP_RISE,
+  TRAMP_RISE_MAX,
+  TRAMP_WALL_HEIGHT,
   VEH_METRO,
   VEH_STADTBAHN,
   lineFront,
   metroArrive,
   metroFront,
+  type Clock,
+  type Turntable,
+  TURN_CLOCK,
+  TURN_STEADY,
+  TURN_SWING,
+  TURN_TICK,
+  TURN_REACH,
+  handBridges,
 } from './mechanics';
+import { BALL_RADIUS, FLIPPER_FLIGHT, POP_RADIUS, makeBall, type Ball, type Flipper, type Pop } from './flipper';
 import { SURFACE_INDEX, type SurfaceId } from './surface';
+import { boardHole, boardLift, buildBoards, type Board, type BoardBall, type BoardDef } from './brett';
 import { TRACK_DEFS } from './tracks';
+import { buildBlase, type Blase, type BlaseDef } from './blasen';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -166,6 +189,50 @@ export interface PathFeatures {
   /** Sprungplatten: schleudern das Kart hoch (power = Steiggeschwindigkeit in m/s, ohne Angabe LAUNCH_SPEED). */
   launchers?: { at: number; lat?: number; halfWidth?: number; power?: number }[];
   /**
+   * Trampoline (Sprungtücher; Physik: mechanics.ts „Trampoline“ und sim.ts). Anders als eine Sprungplatte, die immer
+   * gleich hoch schleudert, federt ein Trampolin elastisch: Der Hüpfer wächst mit dem Tempo, mit dem man drauffährt, und
+   * mit der Fallhöhe, aus der man landet; mehrere hintereinander ergeben eine Kette, die ohne Timing abklingt. Wer kurz vor
+   * dem Aufprall frisch auf Drift drückt (TAP_WINDOW), federt höher und bekommt Schub nach vorn – so wächst eine Kette, bis
+   * rise erreicht ist.
+   * - at: Beginn (Stützpunkt-Einheiten), length: Länge in Metern (ohne Angabe 6).
+   * - lat, halfWidth: seitliche Mitte und halbe Breite in Metern (ohne Angabe bzw. 0: Mitte, ganze Fahrbahn). Schmal
+   *   (1,5 … 2,5 m) heißt: bewusst ansteuern oder auslassen.
+   * - power: Stärke, Faktor auf den Hüpfer (ohne Angabe 1; sinnvoll 0,6 … 1,6).
+   * - rise: Obergrenze der Steighöhe über dem Tuch in Metern (ohne Angabe 4, höchstens 12) – unter Decken und in Tunneln
+   *   kleiner wählen; auch eine Kette mit Timing endet hier.
+   * - push: zusätzlicher Schub nach vorn bei jedem Federn in m/s (ohne Angabe 0). Negativ: ein weiches Tuch, das bei
+   *   jedem Federn so viel Tempo abfängt (Fangnetz der Zirkuskuppel).
+   * - up: Höhe des Tuchs über der Fahrbahn in Metern (ohne Angabe 0). Über 0,9 m kommt man nicht hinauf, nur von oben.
+   * - net: Fangnetz – das Tuch hängt waagerecht in dieser Höhe (Meter, wie die Stützpunkte) unter der Fahrbahn. Es trägt
+   *   nur, wo darüber keine Fahrbahn ist (in einer Lücke, jenseits einer Kante ohne Bande), und jeden, der schon unter die
+   *   Fahrbahn gefallen ist – so fängt es, wer von einem schmalen Steg fällt (Zirkuskuppel: unter dem Hochseil). up gilt
+   *   dann nicht; die KI steuert es nie an. Es teilt seine Abschnitte mit keinem anderen Tuch.
+   * - Liegt es in einer Lücke (ramps mit gap), ist es eine Insel: Dort trägt nur das Tuch – wer daneben fällt, stürzt ab.
+   *   Höhe der Insel = Höhe der Stützpunkte dort (+ up).
+   * - wall: −1 / 1 = an der linken / rechten Bande statt auf der Fahrbahn: Wer hineinfährt, wird quer zurückgeworfen;
+   *   tilt (Grad, 0 … 70) neigt das Tuch nach hinten, dann wirft es zugleich hoch. (lat, halfWidth und up gelten dann nicht.)
+   * - aim: Die KI steuert es an (Inseln immer; auf der Fahrbahn nur mit aim – etwa vor einer Stufe, die man nur im Sprung
+   *   nimmt). aim: false heißt nie – auch nicht als Insel: ein Fangnetz, in das man nur fällt oder geschossen wird
+   *   (Zirkuskuppel: unter dem Hochseil, hinter der Kanone).
+   * - skin: Optik-Schlüssel (render/mechanics/trampolines.ts: registerTrampolineSkin), ohne Angabe die Standard-Optik.
+   * Höchstens zwei Trampoline nebeneinander auf demselben Abschnitt.
+   */
+  trampolines?: {
+    at: number;
+    length?: number;
+    lat?: number;
+    halfWidth?: number;
+    power?: number;
+    rise?: number;
+    push?: number;
+    up?: number;
+    net?: number;
+    wall?: -1 | 1;
+    tilt?: number;
+    aim?: boolean;
+    skin?: string;
+  }[];
+  /**
    * Böen: fegen im Takt quer über [from, to]. push = seitlicher Schub in m/s (nach rechts positiv),
    * period und phase in Sekunden, gust = Dauer einer Böe in Sekunden (ohne Angabe 2,6).
    * lee = Windschatten: [von, bis, lat0, lat1] – dort kommt die Böe nicht an.
@@ -231,14 +298,57 @@ export interface PathFeatures {
   /**
    * Tore: sperren eine Abzweigung an ihrer Mündung (auf der Hauptstrecke: den Weg bei at) – von Rennbeginn
    * bis opens (Sekunden) und/oder ab closes (Sekunden). Mit every (Sekunden) wiederholt sich der Plan; dann
-   * ist das Tor in [closes, opens) zu.
+   * ist das Tor in [closes, opens) zu. Mit entryOnly sperrt es nur die Einfahrt: Wer beim Zugehen schon jenseits der
+   * Bandenlinie der Hauptstrecke auf der Abzweigung ist, fährt weiter (Orgelwerk: die lange Mündung des Windschachts).
    */
-  gates?: { at?: number; opens?: number; closes?: number; every?: number; noteOpen?: string; noteShut?: string; era?: 0 | 1; only?: 'small' | 'big' }[];
+  gates?: { at?: number; opens?: number; closes?: number; every?: number; noteOpen?: string; noteShut?: string; era?: 0 | 1; only?: 'small' | 'big'; entryOnly?: boolean }[];
   /**
    * Größenringe (mechanics.ts, Sizer): Ring bei at, seitlich lat0 … lat1; grow = lässt wachsen, sonst schrumpfen.
    * Ein Tor mit only ('small' | 'big') lässt an seiner Abzweigung nur Karts dieser Größe durch.
    */
   sizers?: { at: number; lat0: number; lat1: number; grow?: boolean }[];
+  /** Pilzbumper (Flipperhalle, game/flipper.ts): Mitte bei at, seitlich lat (Meter); radius = Halbmesser des Schafts. */
+  pops?: { at: number; lat: number; radius?: number }[];
+  /**
+   * Flipperarme (Flipperhalle, game/flipper.ts): Schlagfeld von from bis to auf diesem Weg, der Arm liegt an der Seite side
+   * (−1 links, 1 rechts). Er schlägt alle period Sekunden (versetzt um phase); wer dann im Feld steht, fliegt in flight
+   * Sekunden (ohne Angabe 1,1) zum Landepunkt land auf demselben Weg.
+   */
+  flippers?: { from: number; to: number; land: number; side: -1 | 1; period: number; phase: number; flight?: number }[];
+  /**
+   * Orgelwind (Orgelwerk; mechanics.ts „Orgelwind“): Über from … to (Stützpunkt-Einheiten), seitlich lat ± halfWidth (ohne
+   * Angabe bzw. 0: ganze Breite samt Seitenstreifen) stehen Pfeifen, die im Takt blasen – die ersten on Sekunden jedes
+   * Zyklus von period Sekunden (phase in Sekunden wie bei den Geysiren: Stand im Zyklus = Rennzeit + phase). Solange sie
+   * blasen, hebt der Wind bis top Meter über die Fahrbahn am Anfang des Felds und hält dort (Luftpolster) – auch über einer
+   * Lücke; lift = höchstes Steigen in m/s (ohne Angabe 9), carry = bis zu diesem Tempo schiebt er nach vorn (m/s, ohne
+   * Angabe 0), warn = so lange holen die Pfeifen vorher hörbar Luft (Sekunden, ohne Angabe 1).
+   */
+  pipes?: { from: number; to: number; lat?: number; halfWidth?: number; top: number; lift?: number; carry?: number; period: number; phase?: number; on: number; warn?: number }[];
+  /**
+   * Zeigerbrücke (Uhrturm, mechanics.ts „Uhrturm“): Von from bis to liegt die Fahrbahn auf dem Minutenzeiger der Turmuhr
+   * (TrackDef.clock) – einem Balken, der sich in der Mitte von [from, to] um seine Achse dreht. Zur Viertelstunde liegt er
+   * waagrecht (Höhe der Stützpunkte), dazwischen neigt er sich mit dem Zeiger; steiler als HAND_TILT trägt er nicht.
+   * Bei Viertel nach zeigt der Zeiger zum Ende to. Gerade, nur auf einer Abzweigung. Wer abstürzt, wird vor der Gabelung
+   * aufgesetzt; die stehende Welt zeichnet hier keine Fahrbahn (EDGE_FLOAT).
+   */
+  hands?: { from: number; to: number }[];
+  /**
+   * Kippbrett (brett.ts): [von, bis, Brett] – dieses Stück liegt auf dem Brett Nummer Brett (TrackDef.boards) und kippt mit
+   * ihm. An den Enden eines Stücks liegt je ein Übergang (BOARD_LINK); grenzt das Stück an ein anderes auf demselben Brett
+   * (an Gabelung und Einmündung), gibt es dort keinen.
+   */
+  tilts?: [number, number, number][];
+  /**
+   * Seifenblasen (Seifenwerk, blasen.ts): ein Düsenfeld bei at; wer darüberfährt, schwebt in einer Blase in time Sekunden
+   * die Strecke entlang bis to (dort platzt sie) – auch über eine Lücke hinweg. Lenken verschiebt die Blase quer; jeder
+   * durchflogene Pustering (rings) in der Bahn bläst sie schneller voran.
+   */
+  blasen?: BlaseDef[];
+  /**
+   * Schaumberge (Seifenwerk, mechanics.ts: PULSE_FOAM): wachsen im Takt aus einem Bodengitter und fallen wieder zusammen.
+   * Kein Treffer – aber wer hineinfährt, steckt im weichen Schaum und wird stark gebremst.
+   */
+  foams?: { at: number; lat: number; period: number; phase: number }[];
 }
 
 /** Eine Abzweigung: verlässt die Hauptstrecke bei from und mündet bei to wieder ein. */
@@ -340,6 +450,37 @@ export interface TrackDef extends PathFeatures {
    * Plattform den Graben überbrückt, wenn man dort ankommt.
    */
   crawler?: { branch: number; to: [number, number]; floor: number; travel: number; dwell: [number, number]; phase: number };
+  /**
+   * Turmuhr (Uhrturm, mechanics.ts: Clock): Eine Sekunde Rennzeit ist eine Minute. quarter = Dauer einer Viertelstunde,
+   * swing = so lange schwenkt der Minutenzeiger am Ende jeder Viertelstunde um 90°, phase = Versatz – alles in Sekunden.
+   */
+  clock?: { quarter: number; swing: number; phase: number };
+  /**
+   * Drehscheiben (Uhrturm, mechanics.ts: Turntable): liegende Zahnräder unter der Fahrbahn bei (x, z) mit Oberkante y,
+   * Halbmesser r und fester Nabe hub (Meter). Sie nehmen mit, was auf ihnen steht. kind:
+   * - 'gang' (Standard): gleichmäßig, spin Grad je Sekunde (positiv im Uhrzeigersinn, von oben gesehen);
+   * - 'hemmung': ruckweise – alle period Sekunden ein Schritt von spin Grad, der on Sekunden dauert;
+   * - 'unruh': hin und her mit dem Ausschlag spin Grad und der Schwingdauer period Sekunden;
+   * - 'minute': mit dem Minutenzeiger der Turmuhr (spin = Faktor, 1 = dreht wie der Zeiger).
+   * phase in Sekunden. Die Fahrbahn über einer Scheibe muss eben sein und genau auf Höhe y liegen.
+   */
+  turntables?: { x: number; z: number; y: number; r: number; hub?: number; kind?: 'gang' | 'hemmung' | 'unruh' | 'minute'; spin: number; period?: number; phase?: number; on?: number }[];
+  /**
+   * Stahlkugeln (Flipperhalle, game/flipper.ts: Ball): Weg als Punkte [x, z, Höhe der Kugelmitte, Tempo in m/s] (mit scale wie
+   * die Stützpunkte), Takt und Versatz in Sekunden, radius in Metern; every/slot: nur in jedem every-ten Zyklus (Multiball).
+   */
+  pinballs?: { points: number[][]; period: number; phase: number; radius?: number; every?: number; slot?: number }[];
+  /**
+   * Zirkuskanone (Zirkuskuppel, mechanics.ts: Cannon): at = Stützpunkt-Einheiten der Hauptstrecke einer Schanze mit Lücke
+   * (ramps mit gap) – an deren Kante steht die Mündung, muzzle Meter über der Fahrbahn, davor liegt der Ladetrichter (load
+   * Meter). Wer am Boden hineinfährt, wird sofort geschossen: auf das Ziel, auf das das Rohr gerade zeigt. Die Ziele aims
+   * der Reihe nach, jedes hold Sekunden lang, dann wieder von vorn (Versatz phase Sekunden); ein Ziel ist eine Landestelle
+   * (at in Stützpunkt-Einheiten, lat in Metern – ein Netz in der Lücke oder die Fahrbahn dahinter) und die Flugzeit in
+   * Sekunden. Daraus folgt der Schuss; jede Landestelle muss Boden sein.
+   */
+  cannon?: { at: number; muzzle: number; load: number; phase: number; aims: { at: number; lat: number; time: number; hold: number }[] };
+  /** Kippbretter (Strecke Kippbrett, brett.ts): Platten, die im festen Takt um eine waagerechte Achse kippen – samt Löchern und Stahlkugeln. */
+  boards?: BoardDef[];
 }
 
 export interface BoostPad {
@@ -380,6 +521,7 @@ export const EDGE_GLIDE = 256;
 /**
  * Schwimmendes Stück (Ponton samt Übergängen): die Höhe ändert sich mit der Zeit (heaveAt).
  * Die stehende Welt zeichnet hier keine Fahrbahn – das übernimmt die Darstellung der Pontons.
+ * (Ebenso auf einem Kippbrett, brett.ts: boardLift – dort zeichnet die Darstellung des Bretts.)
  */
 export const EDGE_FLOAT = 512;
 /**
@@ -495,6 +637,15 @@ export interface Track {
   landmark: number;
   pads: BoostPad[];
   launchers: Launcher[];
+  /**
+   * Trampoline (mechanics.ts) und je Abschnitt, welche (höchstens zwei) dort liegen – Nummer in trampolines, −1 = keins.
+   * Liegt eins in einer Lücke, ist es dort der Boden (groundAt).
+   */
+  trampolines: Trampoline[];
+  trampA: Int16Array;
+  trampB: Int16Array;
+  /** Orgelwind (Orgelwerk): Felder über Pfeifen, die im Takt blasen (mechanics.ts „Orgelwind“). */
+  pipes: Pipe[];
   /** Anteil der Schwerkraft (1 = Erde). */
   gravity: number;
   /** Dunkle Strecke: es ist finster, Blitze erhellen sie (mechanics.ts, stormLight). */
@@ -535,12 +686,16 @@ export interface Track {
   metro: MetroLine | null;
   /** Raupentransporter (Startrampe; sonst null). */
   crawler: Crawler | null;
+  /** Zirkuskanone (Zirkuskuppel; sonst null). */
+  cannon: Cannon | null;
   /** Portale (mechanics.ts). */
   portals: Portal[];
   /** Fährt hier ein Fahrzeug mit befahrbarem Dach (mechanics.ts: VehicleSpec.roofs)? */
   roofed: boolean;
   /** Größenringe (mechanics.ts). */
   sizers: Sizer[];
+  /** Seifenblasen (Seifenwerk, blasen.ts): die Blasenbahnen. */
+  blasen: Blase[];
   /** Je Abzweigung: 0 = für alle offen; −1 / +1 = nur für winzige bzw. riesige Karts (Größentor an der Mündung). */
   branchOnly: Int8Array;
   /**
@@ -559,7 +714,25 @@ export interface Track {
   gates: Gate[];
   /** Zeitalter der Strecke (mechanics.ts) – null: sie hat keine. */
   era: Era | null;
+  /** Turmuhr (Uhrturm; sonst null) und Drehscheiben (mechanics.ts „Uhrturm“). */
+  clock: Clock | null;
+  turntables: Turntable[];
   laps: number;
+  /** Flipperhalle (game/flipper.ts): Pilzbumper, Flipperarme, Stahlkugeln. */
+  pops: Pop[];
+  flippers: Flipper[];
+  pinballs: Ball[];
+  /**
+   * Kippbretter (brett.ts) und je Abschnitt: auf welchem (−1 = keinem) und mit welchem Gewicht (1 auf dem Brett, im
+   * Übergang an den Enden weniger); dazu die Löcher in Reichweite je Abschnitt (boardHoleIdx[boardHoleAt[i] … boardHoleAt[i+1]))
+   * und die Stahlkugeln.
+   */
+  boards: Board[];
+  boardOf: Int8Array;
+  boardW: Float32Array;
+  boardHoleAt: Int32Array;
+  boardHoleIdx: Int32Array;
+  balls: BoardBall[];
 }
 
 /** Prallpoller am Rand eines Schwebebands. */
@@ -1200,6 +1373,10 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     landmark: def.landmarkAt !== undefined ? mainSeg(def.landmarkAt) : Math.round(n * 0.845) % n,
     pads: [],
     launchers: [],
+    trampolines: [],
+    trampA: new Int16Array(total).fill(-1),
+    trampB: new Int16Array(total).fill(-1),
+    pipes: [],
     gravity: def.gravity ?? 1,
     dark: def.dark !== undefined,
     flashes: (def.dark?.flashes ?? []).map((f) => ({ period: Math.round(f.period * 60), phase: Math.round(f.phase * 60), power: f.power })),
@@ -1234,9 +1411,11 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     bumpers: [],
     metro: null,
     crawler: null,
+    cannon: null,
     portals: [],
     roofed: false,
     sizers: [],
+    blasen: [],
     branchOnly: new Int8Array(def.branches?.length ?? 0),
     pontoons: [],
     swaying: false,
@@ -1247,9 +1426,46 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     holes: [],
     gates: [],
     era: def.eras ? { period: Math.round(def.eras.period * 60), split: Math.round(def.eras.split * 60), names: def.eras.names, notes: def.eras.notes } : null,
+    clock: def.clock ? { quarter: Math.round(def.clock.quarter * 60), swing: Math.round(def.clock.swing * 60), phase: Math.round(def.clock.phase * 60) } : null,
+    turntables: (def.turntables ?? []).map((d) => {
+      const kind = d.kind === 'hemmung' ? TURN_TICK : d.kind === 'unruh' ? TURN_SWING : d.kind === 'minute' ? TURN_CLOCK : TURN_STEADY;
+      const rad = (d.spin * Math.PI) / 180;
+      return {
+        x: d.x,
+        z: d.z,
+        y: d.y,
+        r: d.r,
+        hub: d.hub ?? 0,
+        kind,
+        spin: kind === TURN_STEADY ? rad / 60 : kind === TURN_CLOCK ? d.spin : rad,
+        period: Math.max(1, Math.round((d.period ?? 1) * 60)),
+        phase: Math.round((d.phase ?? 0) * 60),
+        on: Math.max(1, Math.round((d.on ?? 0.3) * 60)),
+      };
+    }),
     laps: def.laps,
+    pops: [],
+    flippers: [],
+    pinballs: (def.pinballs ?? []).map((b) => makeBall(b.points.map((q) => [q[0] * scale, q[1] * scale, q[2], q[3]]), b.period, b.phase, b.radius ?? BALL_RADIUS, b.every ?? 1, b.slot ?? 0)),
+    boards: [],
+    boardOf: new Int8Array(total).fill(-1),
+    boardW: new Float32Array(total),
+    boardHoleAt: new Int32Array(total + 1),
+    boardHoleIdx: new Int32Array(0),
+    balls: [],
   };
   for (const p of paths) {
+    // Flipperhalle: Pilzbumper und Flipperarme (game/flipper.ts)
+    for (const b of p.f.pops ?? []) {
+      const seg = segAt(p, b.at);
+      track.pops.push({ seg, lat: b.lat, x: px[seg] + rightX(track, seg) * b.lat, y: py[seg] + b.lat * bank[seg], z: pz[seg] + rightZ(track, seg) * b.lat, radius: b.radius ?? POP_RADIUS });
+    }
+    for (const f of p.f.flippers ?? []) {
+      const first = segAt(p, f.from);
+      const last = segAt(p, f.to);
+      const seg = segAt(p, f.land);
+      track.flippers.push({ first, count: Math.max(1, last - first + 1), x: px[seg], y: py[seg], z: pz[seg], seg, period: Math.round(f.period * 60), phase: Math.round(f.phase * 60), flight: f.flight ? Math.round(f.flight * 60) : FLIPPER_FLIGHT, side: f.side });
+    }
     for (const pad of p.f.pads ?? []) {
       const seg = segAt(p, pad.at);
       const half = pad.halfWidth === 0 ? rh[seg] - 0.4 : (pad.halfWidth ?? PAD_HALF_WIDTH);
@@ -1259,6 +1475,38 @@ export function buildTrack(def: TrackDef, index = 0): Track {
       const seg = segAt(p, l.at);
       const half = l.halfWidth === 0 || l.halfWidth === undefined ? rh[seg] - 0.4 : l.halfWidth;
       track.launchers.push({ seg, length: Math.round(5 / step), lat: l.lat ?? 0, halfWidth: half, power: l.power ?? LAUNCH_SPEED });
+    }
+    // Trampoline: Abschnitte längs des Wegs; in einer Lücke sind sie Inseln.
+    for (const d of p.f.trampolines ?? []) {
+      const count = Math.max(1, Math.round((d.length ?? TRAMP_LENGTH) / p.step));
+      const k = track.trampolines.length;
+      const wall = d.wall === -1 || d.wall === 1 ? d.wall : 0;
+      let island = false;
+      let seg = -1;
+      span(p, p.meters(d.at), count * p.step, (g) => {
+        if (seg < 0) seg = g;
+        if (edge[g] & EDGE_GAP) island = true;
+        if (track.trampA[g] < 0) track.trampA[g] = k;
+        else if (track.trampB[g] < 0) track.trampB[g] = k;
+        else throw new Error(`${def.id}: mehr als zwei Trampoline auf Abschnitt ${g}`);
+      });
+      if (seg < 0) continue;
+      track.trampolines.push({
+        seg,
+        count,
+        lat: wall !== 0 ? wall * wh[seg] : (d.lat ?? 0),
+        halfWidth: wall !== 0 ? TRAMP_WALL_HEIGHT / 2 : d.halfWidth === undefined || d.halfWidth === 0 ? rh[seg] - 0.4 : d.halfWidth,
+        up: wall !== 0 || d.net !== undefined ? 0 : (d.up ?? 0),
+        net: wall === 0 && d.net !== undefined ? d.net : null,
+        power: d.power ?? 1,
+        rise: Math.max(0.3, Math.min(TRAMP_RISE_MAX, d.rise ?? TRAMP_RISE)),
+        push: d.push ?? 0,
+        island: wall === 0 && island,
+        wall,
+        tilt: (Math.max(0, Math.min(70, d.tilt ?? 0)) * Math.PI) / 180,
+        aim: wall === 0 && d.net === undefined && d.aim !== false && (island || d.aim === true),
+        skin: d.skin ?? '',
+      });
     }
     for (const at of p.f.boxRows ?? []) {
       const seg = segAt(p, at);
@@ -1303,6 +1551,8 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     for (const b of p.f.rods ?? []) pulse(PULSE_ROD, b);
     for (const b of p.f.kicks ?? []) pulse(PULSE_KICK, b);
     for (const b of p.f.blasts ?? []) pulse(PULSE_BLAST, b);
+    for (const b of p.f.foams ?? []) pulse(PULSE_FOAM, b);
+    for (const d of p.f.blasen ?? []) track.blasen.push(buildBlase(track, d, (u) => segAt(p, u), p.meters, p.closed));
     for (const b of p.f.flames ?? []) {
       pulse(PULSE_FLAME, b);
       if (b.radius !== undefined) track.pulses[track.pulses.length - 1].radius = b.radius;
@@ -1348,6 +1598,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
         arch,
         sway: po.sway ?? 0,
         swayPeriod: po.swayPeriod !== undefined ? Math.round(po.swayPeriod * 60) : 2 * period,
+        hand: null,
       });
       // Gewicht je Abschnitt: 1 auf dem Ponton, über den Übergang (halb auf ihm, halb davor) auf 0 fallend.
       // Liegt der nächste Ponton direkt dahinter, ergänzen sich beide Gewichte im Übergang zu 1.
@@ -1368,6 +1619,43 @@ export function buildTrack(def: TrackDef, index = 0): Track {
           track.floatB[seg] = id;
           track.floatWB[seg] = w;
         }
+      }
+    }
+    for (const w of p.f.pipes ?? []) {
+      const first = segAt(p, w.from);
+      const last = segAt(p, w.to);
+      track.pipes.push({
+        first,
+        count: Math.max(1, last - first + 1),
+        lat: w.lat ?? 0,
+        half: w.halfWidth ? w.halfWidth : wh[first],
+        base: py[first] + (w.lat ?? 0) * bank[first],
+        top: py[first] + (w.lat ?? 0) * bank[first] + w.top,
+        lift: w.lift ?? 9,
+        carry: w.carry ?? 0,
+        period: Math.round(w.period * 60),
+        phase: Math.round((w.phase ?? 0) * 60),
+        on: Math.round(w.on * 60),
+        warn: Math.round((w.warn ?? 1) * 60),
+      });
+    }
+    for (const h of p.f.hands ?? []) {
+      // Zeigerbrücke: ein „Ponton“, dessen Hub die Steigung des Zeigers ist; Gewicht = Abstand zur Achse (Meter).
+      if (p.closed || !track.clock) throw new Error(`${def.id}: Zeigerbrücke nur auf einer Abzweigung und mit Turmuhr`);
+      const first = segAt(p, h.from);
+      const last = segAt(p, h.to);
+      const count = Math.max(1, last - first + 1);
+      const id = track.pontoons.length;
+      track.pontoons.push({ first, count, amp: 0, period: 1, phase: 0, arch: false, sway: 0, swayPeriod: 0, hand: track.clock });
+      const k = branchOf[p.off];
+      let back = branches[k].from;
+      for (let j = 0; j < 14; j++) back = prev[back];
+      for (let j = 0; j < count; j++) {
+        const seg = first + j;
+        edge[seg] |= EDGE_FLOAT;
+        track.floatA[seg] = id;
+        track.floatWA[seg] = (j + 0.5 - count / 2) * p.step;
+        respawn[seg] = back;
       }
     }
     for (const z of p.f.sizers ?? []) track.sizers.push({ seg: segAt(p, z.at), lat0: Math.min(z.lat0, z.lat1), lat1: Math.max(z.lat0, z.lat1), grow: z.grow === true });
@@ -1543,8 +1831,15 @@ export function buildTrack(def: TrackDef, index = 0): Track {
         period = 0;
         spans.length = 0;
       }
-      track.gates.push({ first, count, plan: { period, spans }, warn: GATE_WARN, noteOpen: g.noteOpen ?? '', noteShut: g.noteShut ?? '', only });
+      track.gates.push({ first, count, plan: { period, spans }, warn: GATE_WARN, noteOpen: g.noteOpen ?? '', noteShut: g.noteShut ?? '', only, entryOnly: g.entryOnly === true });
       if (only !== 0 && !p.closed && branchOf[first] >= 0) track.branchOnly[branchOf[first]] = only;
+    }
+    // Kippbrett: Diese Stücke zeichnet die Darstellung des Bretts (EDGE_FLOAT), und sie stehen frei (EDGE_DECK).
+    for (const [from, to, k] of p.f.tilts ?? []) {
+      spanU(p, from, to, (seg) => {
+        track.boardOf[seg] = k;
+        edge[seg] |= EDGE_FLOAT | EDGE_DECK;
+      });
     }
     for (const [from, to] of p.f.dives ?? []) spanU(p, from, to, (seg) => (track.deep[seg] = 1));
     for (const [from, to] of p.f.tidal ?? []) spanU(p, from, to, (seg) => (track.tidal[seg] = 1));
@@ -1601,7 +1896,9 @@ export function buildTrack(def: TrackDef, index = 0): Track {
   if (def.metro) buildMetro(track, def.metro);
   if (def.tram) buildTram(track, def.tram, main.meters);
   if (def.crawler) buildCrawler(track, def.crawler);
+  if (def.cannon) buildCannon(track, def.cannon, segAt(paths[0], def.cannon.at), (u) => segAt(paths[0], u));
   track.swaying = track.pontoons.some((p) => p.sway !== 0);
+  if (def.boards) buildBoards(track, def.boards, scale);
   return track;
 }
 
@@ -1865,6 +2162,33 @@ function buildCrawler(t: Track, c: NonNullable<TrackDef['crawler']>): void {
 }
 
 /**
+ * Zirkuskanone anlegen: Die Mündung steht an der Kante der Schanze bei at (über dem ersten Abschnitt der Lücke), der
+ * Ladetrichter liegt davor. Je Ziel der Schuss: waagerecht in der Flugzeit von der Mündung zur Landestelle; wie hoch, rechnet
+ * stepKart beim Abschuss aus der Schwerkraft (cannonLift). Jede Landestelle muss Boden sein (Netz oder Fahrbahn).
+ */
+function buildCannon(t: Track, c: NonNullable<TrackDef['cannon']>, at: number, segOf: (u: number) => number): void {
+  let seg = at;
+  for (let k = 0; k < 12 && (t.edge[seg] & EDGE_GAP) === 0; k++) seg = t.next[seg];
+  if ((t.edge[seg] & EDGE_GAP) === 0) throw new Error(`${t.def.id}: die Kanone steht nicht vor einer Lücke`);
+  let last = seg;
+  while ((t.edge[t.next[last]] & EDGE_GAP) !== 0) last = t.next[last];
+  const x = t.px[seg];
+  const y = t.py[t.prev[seg]] + c.muzzle;
+  const z = t.pz[seg];
+  const aims: CannonAim[] = c.aims.map((a) => {
+    const g = segOf(a.at);
+    const ax = t.px[g] + rightX(t, g) * a.lat;
+    const az = t.pz[g] + rightZ(t, g) * a.lat;
+    const ay = groundAt(t, g, 0, a.lat);
+    if (ay === NO_GROUND) throw new Error(`${t.def.id}: Ziel der Kanone bei ${a.at} ist kein Boden`);
+    const time = Math.round(a.time * 60);
+    return { x: ax, y: ay, z: az, seg: g, lat: a.lat, vx: (ax - x) / (time / 60), vz: (az - z) / (time / 60), time, dy: ay - y, hold: Math.round(a.hold * 60) };
+  });
+  const period = aims.reduce((s, a) => s + a.hold, 0);
+  t.cannon = { seg, x, y, z, load: Math.max(1, Math.round(c.load / t.step)), last, aims, period, phase: Math.round(c.phase * 60) };
+}
+
+/**
  * Je Art (PULSE_*): Radius, Dauer der Gefahr und der Vorwarnung in Ticks.
  * Geysir: Ausbruch. Lavabombe: Einschlag samt Glutpfütze, davor wächst ihr
  * Schatten. Stampfpresse: der Stempel ist unten, davor blinkt die Warnleuchte.
@@ -1891,6 +2215,8 @@ const PULSE_KINDS = [
   { radius: 3.6, on: 24, warn: 150 },
   // Abgasstrahl: anderthalb Sekunden Feuer; zehn Sekunden vorher beginnt der Countdown
   { radius: 4.5, on: 96, warn: 600 },
+  // Schaumberg: steht gut zwei Sekunden; gut eine Sekunde vorher brodelt es im Bodengitter und der Schaum quillt
+  { radius: 2.7, on: 130, warn: 75 },
 ];
 /** Innenradius eines Schubrings (Meter). */
 const RING_RADIUS = 3.4;
@@ -2265,19 +2591,94 @@ export function sideLimit(t: Track, seg: number, side: number): number {
   return t.edge[seg] & (side > 0 ? EDGE_FREE_R : EDGE_FREE_L) ? t.free[seg] : t.wh[seg];
 }
 
+/** Liegt diese seitliche Lage auf dem Tuch dieses Trampolins (eines auf der Fahrbahn, nicht an der Bande)? */
+function onTramp(p: Trampoline, lat: number): boolean {
+  return p.wall === 0 && Math.abs(lat - p.lat) <= p.halfWidth + TRAMP_EDGE;
+}
+
+/** Das Trampolin unter dieser Stelle (Nummer in t.trampolines) – −1, wenn dort keins liegt. */
+export function trampAt(t: Track, seg: number, lat: number): number {
+  const a = t.trampA[seg];
+  if (a < 0) return -1;
+  if (onTramp(t.trampolines[a], lat)) return a;
+  const b = t.trampB[seg];
+  return b >= 0 && onTramp(t.trampolines[b], lat) ? b : -1;
+}
+
+/**
+ * Das Tuch, auf dem ein Kart an dieser Stelle aufsetzt, wenn der Boden dort die Höhe g hat (groundAt bzw. netUnder) – −1,
+ * wenn es keins ist. (Ein Fangnetz nur, wenn g seine Höhe ist: Wer auf der Fahrbahn darüber landet, federt nicht.)
+ */
+export function trampLanding(t: Track, seg: number, lat: number, g: number): number {
+  const k = trampAt(t, seg, lat);
+  if (k < 0) return -1;
+  const net = t.trampolines[k].net;
+  return net === null || g === net ? k : -1;
+}
+
+/** Das Trampolin an der Bande dieser Seite (−1 links, 1 rechts) – −1, wenn dort keins hängt. */
+export function trampWallAt(t: Track, seg: number, side: number): number {
+  const a = t.trampA[seg];
+  if (a < 0) return -1;
+  if (t.trampolines[a].wall === side) return a;
+  const b = t.trampB[seg];
+  return b >= 0 && t.trampolines[b].wall === side ? b : -1;
+}
+
+/** Höhe des Tuchs von Trampolin k (in Ruhe) an einer projizierten Stelle. */
+export function trampTop(t: Track, k: number, seg: number, along: number, lat: number): number {
+  const p = t.trampolines[k];
+  return p.net !== null ? p.net : centerHeight(t, seg, along) + lat * bankAt(t, seg, along) + p.up;
+}
+
 /**
  * Höhe des Bodens an einer projizierten Stelle – oder NO_GROUND, wenn dort
  * eine Lücke ist bzw. das Kart über eine Kante ohne Bande hinaus ist.
+ * (Ein Trampolin ist Boden – auch als Insel mitten in einer Lücke.)
  */
+/**
+ * Orgelwind: das Feld, in dem ein Kart an dieser Stelle (Abschnitt, seitlich, Höhe) ist – oder −1. Ob die Pfeifen gerade
+ * blasen, sagt pipeBlowing (mechanics.ts).
+ */
+export function pipeAt(t: Track, seg: number, lat: number, y: number): number {
+  for (let k = 0; k < t.pipes.length; k++) {
+    const p = t.pipes[k];
+    if (seg < p.first || seg >= p.first + p.count || Math.abs(lat - p.lat) > p.half) continue;
+    if (y > p.top + PIPE_ABOVE || y < p.base - PIPE_BELOW) continue;
+    return k;
+  }
+  return -1;
+}
+
 export function groundAt(t: Track, seg: number, along: number, lat: number): number {
+  // (Ein Fangnetz trägt nur, wo darüber keine Fahrbahn ist.)
+  let below = NO_GROUND;
+  if (t.trampA[seg] >= 0) {
+    const k = trampAt(t, seg, lat);
+    if (k >= 0) {
+      const net = t.trampolines[k].net;
+      if (net === null) return trampTop(t, k, seg, along, lat);
+      below = net;
+    }
+  }
   const e = t.edge[seg];
   if (e !== 0) {
-    if (e & EDGE_GAP) return NO_GROUND;
-    if (lat < -t.wh[seg] && e & EDGE_OPEN_L) return NO_GROUND;
-    if (lat > t.wh[seg] && e & EDGE_OPEN_R) return NO_GROUND;
+    if (e & EDGE_GAP) return below;
+    if (lat < -t.wh[seg] && e & EDGE_OPEN_L) return below;
+    if (lat > t.wh[seg] && e & EDGE_OPEN_R) return below;
   }
   return centerHeight(t, seg, along) + lat * bankAt(t, seg, along);
 }
+
+/** Fangnetz unter dieser Stelle (seine Höhe), auf das ein Kart in Höhe y noch fallen kann – sonst NO_GROUND. */
+export function netUnder(t: Track, seg: number, lat: number, y: number): number {
+  if (t.trampA[seg] < 0) return NO_GROUND;
+  const k = trampAt(t, seg, lat);
+  const net = k >= 0 ? t.trampolines[k].net : null;
+  return net !== null && y >= net - NET_REACH ? net : NO_GROUND;
+}
+/** So weit (m) unter ein Fangnetz darf ein Kart gesunken sein (ein Schritt), es fängt ihn noch. */
+const NET_REACH = 0.9;
 
 /** Hub des Seegangs an einem Abschnitt (Mitte) zur Rennzeit time. */
 function nodeHeave(t: Track, seg: number, time: number): number {
@@ -2346,6 +2747,15 @@ export function gateShut(t: Track, seg: number, time: number, size: number): boo
     if (seg < g.first || seg >= g.first + g.count) continue;
     if (g.only !== 0 ? (size > 0 ? 1 : size < 0 ? -1 : 0) !== g.only : planActive(g.plan, time)) return true;
   }
+  return false;
+}
+
+/**
+ * Sperrt das Tor an diesem Abschnitt nur die Einfahrt (Gate.entryOnly)? Dann schiebt es niemanden zurück, der schon
+ * jenseits der Bandenlinie der Hauptstrecke auf der Abzweigung war, als es zuging (sim.ts: entryShut).
+ */
+export function gateEntryOnly(t: Track, seg: number): boolean {
+  for (const g of t.gates) if (g.entryOnly === true && seg >= g.first && seg < g.first + g.count) return true;
   return false;
 }
 
@@ -2501,7 +2911,29 @@ export function groundNow(t: Track, seg: number, along: number, lat: number, tim
   if (t.holes.length > 0 && holeAt(t, seg, lat, time)) return NO_GROUND;
   // (Ohne Flussstücke – so messen die Tests den bloßen Verlauf – trägt die Fläche überall.)
   if ((t.edge[seg] & EDGE_RIVER) !== 0 && t.rivers.length > 0 && raftLane(t, seg, along, lat, time) === null) return NO_GROUND;
-  return t.pontoons.length === 0 ? g : g + heaveAt(t, seg, along, time);
+  // Kippbrett: Löcher in der Platte – und der Hub, um den das Brett gerade gekippt ist.
+  if (t.boards.length > 0) {
+    if (t.boardHoleAt[seg] !== t.boardHoleAt[seg + 1] && boardHole(t, seg, along, lat)) return NO_GROUND;
+    return g + boardLift(t, seg, along, lat, time) + (t.pontoons.length === 0 ? 0 : heaveAt(t, seg, along, time));
+  }
+  if (t.pontoons.length === 0) return g;
+  // Zeigerbrücke: Steht der Zeiger zu steil, ist er keine Fahrbahn.
+  if ((t.edge[seg] & EDGE_FLOAT) !== 0 && t.floatA[seg] >= 0) {
+    const hand = t.pontoons[t.floatA[seg]].hand;
+    if (hand && !handBridges(hand, time)) return NO_GROUND;
+  }
+  return g + heaveAt(t, seg, along, time);
+}
+
+/** Die Drehscheibe (Nummer in t.turntables), auf der ein Kart an dieser Stelle steht – −1, wenn keine. */
+export function turntableUnder(t: Track, x: number, y: number, z: number): number {
+  for (let k = 0; k < t.turntables.length; k++) {
+    const tt = t.turntables[k];
+    if (Math.abs(y - tt.y) > TURN_REACH) continue;
+    const d2 = (x - tt.x) ** 2 + (z - tt.z) ** 2;
+    if (d2 <= tt.r * tt.r && d2 >= tt.hub * tt.hub) return k;
+  }
+  return -1;
 }
 
 /** Seitliche Lage eines pendelnden Hindernisses zum Host-Tick tick. */

@@ -225,7 +225,7 @@ describe('Bohrer', () => {
     expect(a.plant).toBe(DRILL_PLANT_TICKS);
   });
 
-  it('erreicht auf allen 25 Strecken den Führenden in höchstens 10 s, bricht direkt vor ihm durch und haut ihn um wie ein Kreisel – nie den Werfer', () => {
+  it('erreicht auf allen Strecken den Führenden in höchstens 10 s, bricht direkt vor ihm durch und haut ihn um wie ein Kreisel – nie den Werfer', () => {
     const rows: string[] = [];
     let worst = 0;
     for (let ti = 0; ti < TRACK_COUNT; ti++) {

@@ -128,6 +128,11 @@ export class GameAudio {
     this.music?.setFinalLap(on);
   }
 
+  /** Takt-Stücke (Orgelwerk) laufen im Takt der Rennzeit: Sekunden seit „Los“, pro Bild; null = kein Rennen. */
+  syncMusic(raceSeconds: number | null): void {
+    if (!this.paused) this.music?.sync(raceSeconds);
+  }
+
   /**
    * Unter Wasser: 1 = Motoren, Geräusche und Musik klingen dumpf (Tiefpass, leises
    * Rauschbett), 0 = wie an der Luft. Gleitet in etwa 0,25 s. Wird es nie

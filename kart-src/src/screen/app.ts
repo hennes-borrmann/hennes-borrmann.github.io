@@ -17,6 +17,7 @@ import { FixedTicker } from '../game/ticker';
 import { PULSE_BLAST, PULSE_FLAME, crawlerAt, PULSE_BUBBLE, PULSE_ICICLE, PULSE_KICK, pulseCycle, pulseWarning, eraAt, eraSince, gustStrength, gustWarning, planActive, portalOpen, raftAt, raftDrift, roofTop, stormLight, pontoonLift, tideLevel, tidePhase, vehicleAt, bandLineLat, metroFront, vehicleSpeed } from '../game/mechanics';
 import { EDGE_BAND, EDGE_DRUM, EDGE_GAP, EDGE_GLIDE, TRACK, getTrack, bandMeters, bandOf, heaveAt, newVehiclePose, rightX, rightZ, setTrack, swayAt, vehiclePose } from '../game/track';
 import { OFFERED_TRACKS } from './offered';
+import { ballPose, boardDegrees, boardLift, boardState, boardTurning, boardWarning, newBallPose } from '../game/brett';
 import { MOD_BOMB, MOD_MIXUP, MOD_NONE, MOD_SWAP, SWAP_WARN, modDef, nextSwapAt } from '../game/mods';
 import { VOTE_MS } from '../lobby/hostLobby';
 import { CURRENT_ISSUE, Progress, mergeAwards, type Award } from '../progress/progress';
@@ -1373,6 +1374,8 @@ export class App {
       this.sound.music(TRACK.def.theme as MusicName);
       this.finalLapUntil = 0;
     }
+    // Ein Stück im Takt der Strecke (Orgelwerk) folgt der Rennzeit.
+    this.sound.raceTime(race.phase === RACE_RESULTS ? null : race.time / TICK_RATE);
 
     // Countdown: 3 – 2 – 1 – Los
     let countdown: string | null = null;
@@ -2130,6 +2133,33 @@ export class App {
           zone: flame ? { at: TRACK.prog[flame.seg] * TRACK.step, lat: flame.lat, radius: flame.radius } : null,
           push: w ? { at: w.first * TRACK.step, length: w.count * TRACK.step, push: w.push } : null,
           shortcuts: (TRACK.def.branches ?? []).map((b) => b.shortcut ?? ''),
+        };
+      },
+      // Kippbrett, zur Rennzeit dieses Bildschirms bzw. zur angegebenen (Sekunden): Neigung des Bretts in Grad (positiv: die
+      // rechte Seite der Achse, also Süden, ist tief), Stellung, Anteil der laufenden Drehung (0 = steht), Ankündigung (0 … 1),
+      // Takt in Sekunden; je Kugel Lage (x, z, Höhe der Mitte) und Stand in der Rinne (0 … 1); dazu der Hub der Platte an
+      // einer Stelle der Hauptstrecke (Meter ab Start, seitlich) und die Abkürzungen.
+      kippbrett: (seconds?: number, meters = -1, lat = 0) => {
+        const view = this.hostGame ?? this.clientGame;
+        const time = seconds !== undefined ? seconds * 60 : view ? view.race(performance.now() / 1000).time : 0;
+        const b = TRACK.boards[0];
+        if (!b) return null;
+        const pose = newBallPose();
+        const seg = meters >= 0 ? Math.max(0, Math.min(TRACK.n - 1, Math.round(meters / TRACK.step))) : -1;
+        return {
+          time,
+          degrees: boardDegrees(b, time),
+          state: boardState(b, time),
+          turning: boardTurning(b, time),
+          warning: boardWarning(b, time),
+          period: b.period / 60,
+          balls: TRACK.balls.map((ball) => {
+            ballPose(TRACK, ball, time, pose);
+            return { x: pose.x, y: pose.y, z: pose.z, u: pose.u };
+          }),
+          holes: b.holes.length,
+          lift: seg >= 0 ? boardLift(TRACK, seg, 0, lat, time) : 0,
+          shortcuts: (TRACK.def.branches ?? []).map((x) => x.shortcut ?? ''),
         };
       },
       // Gezeit zur Rennzeit dieses Bildschirms: Stand 0 (Ebbe) … 1 (Flut) und Höhe des Wasserspiegels.

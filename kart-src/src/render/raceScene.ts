@@ -50,6 +50,7 @@ import {
   ROCKET_FLY_TICKS,
   ROCKET_MORPH_TICKS,
   ROCKET_TICKS,
+  KART_RADIUS,
   V_MAX,
   ringAt,
   thermalLift,
@@ -72,6 +73,7 @@ import {
   PULSE_ROD,
   PULSE_PRESS,
   PULSE_VENT,
+  PULSE_FOAM,
   WATER_FROM,
   ERA_WARN,
   eraSince,
@@ -88,7 +90,19 @@ import {
   vehicleSpeed,
   VEH_STADTBAHN,
   BAND_HOVER,
+  SPRING_PERFECT,
+  pipeBlowing,
+  pipeBreath,
+  clockQuarterOf,
+  clockSince,
+  clockSwingIn,
+  planUntil,
+  TURN_TICK,
+  CANNON_WARN,
+  cannonAim,
+  cannonLeft,
 } from '../game/mechanics';
+import { tasteAt, tastenKlang, tastenTon, tastenfeld } from '../game/orgel';
 import { clearStep, isCareful, markStep, readCrash, skipList } from './gfxGuard';
 import { buildMechanics, type MechanicView } from './mechanics';
 import { SURFACES } from '../game/surface';
@@ -97,7 +111,12 @@ import { CHANNEL, CHANNEL_FLOOR, DAM_AIR, DAM_CZ, RIVER_Y } from './life/talsper
 import { FALL } from './life/baumLand';
 import { DAUER, LAEUTEN, TURM } from './life/daecherLand';
 import { RAKETE } from '../game/tracks/rampe';
+import { FLIPPER_R, feldY } from '../game/tracks/flipper';
+import { BALL_WARN, ballAt, flipperCycle } from '../game/flipper';
+import { ballCrossings, ballUntilPoint } from './mechanics/flipper';
 import type { RaceView, RenderEntity } from '../game/view';
+import { blaseRings } from '../game/blasen';
+import { ballPose, boardGradient, boardLift, boardTurning, boardWarning, newBallPose } from '../game/brett';
 import { RACE_COUNTDOWN, RACE_RESULTS, THING_DRILL, THING_SMOKE, THING_TIRE, THING_TOP, type SnapshotThing } from '../net/protocol';
 import { PLAYER_COLORS } from '../util/players';
 import { MOD_BOBBLE, MOD_BOMB, MOD_SWAP } from '../game/mods';
@@ -318,7 +337,53 @@ export interface SceneEvent {
      */
     | 'beep'
     | 'liftoff'
-    | 'crawler';
+    | 'crawler'
+    /** Trampolin: ein Kart federt (Tonhöhe nach Stärke, siehe pitch) / perfekt getimt. */
+    | 'boing'
+    | 'boing-perfect'
+    /**
+     * Flipperhalle: ein Flipperarm schlägt / ein Pilzbumper stößt ein Kart ab / die Stahlkugel rollt (alles ortsfest, slot −1;
+     * das Rollen wiederholt) / die Kugel kreuzt gleich die Fahrbahn vor dem eigenen Kart / Multiball beginnt (überall).
+     */
+    | 'flipper'
+    | 'bumper'
+    | 'ball'
+    | 'ballwarn'
+    | 'multiball'
+    /** Kippbrett (ortsfest): die Zahnräder rattern vor einer Drehung / das Brett kippt (Knarzen, Rumpeln) / eine Stahlkugel rollt los. */
+    | 'ratchet'
+    | 'tilt'
+    | 'marble'
+    /**
+     * Orgelwerk: ein Kart rollt auf eine Taste der Tastenbrücke (Tonhöhe der Taste, siehe pitch) / federt auf einer Pauke
+     * (wie beim Trampolin) / die Pfeifen im Windschacht holen Luft bzw. blasen (ortsfest) / der Registerzug an der Mündung
+     * wird gezogen bzw. hineingeschoben (ortsfest, pitch < 1).
+     */
+    | 'organkey'
+    | 'timpani'
+    | 'timpani-perfect'
+    | 'inhale'
+    | 'pipes'
+    | 'drawstop'
+    /** Seifenwerk: in eine Seifenblase eingeschlossen bzw. durch einen Pustering (pitch höher) / die Blase platzt / ein
+     *  Schaumberg quillt aus seinem Gitter (ortsfest). */
+    | 'blase'
+    | 'blase-platzt'
+    | 'schaum'
+    /**
+     * Uhrturm (ortsfest): das Hemmungsrad tickt / das Viertelstunden-Geläut, wenn der Minutenzeiger losschwenkt (vor der
+     * vollen Stunde das Stundengeläut) / der Zeiger rastet ein / die Glocke schlägt die Stunde (der Stoß) / die Schranke der
+     * Zeigerbrücke bimmelt, kurz bevor sie schließt.
+     */
+    | 'escapement'
+    | 'chime'
+    | 'hourchime'
+    | 'handclunk'
+    | 'hourbell'
+    | 'gatebell'
+    | 'kanone'
+    | 'trommel'
+    | 'tusch';
   slot: number;
   local: boolean;
   /** -1 links … 1 rechts, aus Sicht der Kamera */
@@ -406,6 +471,19 @@ interface KartView {
   chainWait: number;
   slopeWas: number;
   boostWas: number;
+  /** Trampolin: KartState.spring im vorigen Bild (wird es kleiner oder springt es von 0 an, hat das Kart gefedert). */
+  springWas: number;
+  /** Orgelwerk: die Taste der Tastenbrücke unter dem Kart im vorigen Bild (−1 = keine). */
+  taste: number;
+  /** Seifenwerk: KartState.blase und die durchflogenen Pusteringe im vorigen Bild; im Schaum gesteckt. */
+  blaseWas: number;
+  ringWas: number;
+  foamWas: boolean;
+  /** Flipperhalle: der Pilzbumper, an dem das Kart im vorigen Bild lag (−1 = keiner). */
+  popWas: number;
+  /** Zirkuskanone: KartState.shot im vorigen Bild; nach einem Schuss aufs Podest (Volltreffer) bis zum Aufsetzen gesetzt. */
+  shotWas: number;
+  volltreffer: boolean;
   /** Magnetwerk: in der Magnettrommel im letzten Bild; Zeit bis zum nächsten Brummen des eigenen Karts. */
   drum: boolean;
   /** Schwebeband: wie weit das Kart gerade schwebt (0 … 1, weich nachgeführt). */
@@ -807,6 +885,10 @@ export class RaceScene {
 
   /** Was die Szene gerade tut – steht in der Meldung, falls der Kontext dabei verloren geht. */
   private phase = 'Aufbau';
+  /** Flipperhalle: wo die Kugeln die Fahrbahn queren (beim ersten Gebrauch berechnet); letzte Multiball-Ansage (Ticks). */
+  private flipCross: { ball: number; at: number; seg: number }[] | null = null;
+  private flipMulti = -1e9;
+  private readonly ballProbe = { x: 0, y: 0, z: 0, vx: 0, vz: 0 };
 
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -816,6 +898,10 @@ export class RaceScene {
   /** Verkehr, Geysire, Lava – was die Strecke an Mechanik hat (mechanics.ts). */
   private mechanics: MechanicView[] = [];
   private mechTime = 0;
+  /** Kippbrett: Gefälle unter einem Kart (wiederverwendet), Lage der Kugeln im letzten Bild. */
+  private readonly boardG = { x: 0, z: 0 };
+  private readonly ballP = newBallPose();
+  private readonly ballU: number[] = [];
   /** Startrampe: Lage des Raupentransporters (wiederverwendet). */
   private readonly crawl = { x: 0, z: 0, vx: 0, vz: 0 };
   private honkWait = 0;
@@ -1053,6 +1139,7 @@ export class RaceScene {
       ['RUMMS!', 'white'],
       ['PLUMPS!', 'white'],
       ['BOING!', 'cool'],
+      ['PERFEKT!', 'warm'],
       ['KLONK!', 'white'],
       ['BZZZT!', 'violet'],
       ['ZIEL!', 'warm'],
@@ -1274,6 +1361,14 @@ export class RaceScene {
       chainWait: 0,
       slopeWas: 0,
       boostWas: 0,
+      springWas: 0,
+      taste: -1,
+      blaseWas: 0,
+      ringWas: 0,
+      foamWas: false,
+      popWas: -1,
+      shotWas: 0,
+      volltreffer: false,
       drum: false,
       hoverK: 0,
       humWait: 0,
@@ -1330,7 +1425,20 @@ export class RaceScene {
   }
 
   /** Ereignis an einem Ort der Welt (kein Kart): Lautstärke und Richtung aus Sicht der Kamera. */
-  private emitAt(kind: SceneEvent['kind'], x: number, y: number, z: number, reach = 90): void {
+  /** Optik-Schlüssel des Trampolins bei Abschnitt seg (bis vier Abschnitte daneben – gemeldet wird erst nach dem Federn), '' = keins. */
+  private trampSkin(seg: number): string {
+    const t = this.track;
+    for (let d = 0; d <= 4; d++) {
+      for (const s of d === 0 ? [seg] : [seg - d, seg + d]) {
+        if (s < 0 || s >= t.total) continue;
+        const k = t.trampA[s] >= 0 ? t.trampA[s] : t.trampB[s];
+        if (k >= 0) return t.trampolines[k].skin;
+      }
+    }
+    return '';
+  }
+
+  private emitAt(kind: SceneEvent['kind'], x: number, y: number, z: number, reach = 90, pitch?: number): void {
     if (!this.onEvent) return;
     this.v1.set(x, y, z).sub(this.camera.position);
     const dist = this.v1.length();
@@ -1338,7 +1446,77 @@ export class RaceScene {
     if (gain <= 0.02) return;
     this.v2.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
     const pan = dist > 0.5 ? Math.max(-1, Math.min(1, this.v1.dot(this.v2) / dist)) : 0;
-    this.onEvent({ kind, slot: -1, local: false, pan, gain });
+    this.onEvent({ kind, slot: -1, local: false, pan, gain, pitch });
+  }
+
+  /**
+   * Flipperhalle: Die Arme schlagen im Takt – man hört den, der der Kamera am nächsten ist (das Schlagfeld oder der
+   * Zierarm am Ausguss). Die Stahlkugel rollt hörbar, solange sie in der Nähe ist (die nächste, etwa alle 0,35 s). Kommt
+   * eine gleich über die Fahrbahn nicht weit vor dem eigenen Kart, klingelt die Warnglocke dort; kündigt sich ein
+   * Multiball an (die Kugeln, die nur in jedem n-ten Lauf rollen), ertönt die Ansage überall, mit „MULTIBALL!“.
+   */
+  private flipperEvents(time: number, before: number, me: RenderEntity | undefined): void {
+    const t = this.track;
+    const cam = this.camera.position;
+    // Flipperarme: Ein Zyklus ist seit dem letzten Bild über null gelaufen – der Schlag beginnt.
+    let arm: { x: number; y: number; z: number } | null = null;
+    let armD = Infinity;
+    for (const f of t.flippers) {
+      if (time <= 0 || flipperCycle(f, time) >= flipperCycle(f, before)) continue;
+      const m = f.first + (f.count >> 1);
+      const lat = f.side * t.wh[m];
+      const spots = [
+        { x: t.px[m] + rightX(t, m) * lat, y: t.py[m] + 1, z: t.pz[m] + rightZ(t, m) * lat },
+        { x: FLIPPER_R.x, y: feldY(FLIPPER_R.z) + 1, z: FLIPPER_R.z },
+      ];
+      for (const q of spots) {
+        const d = Math.hypot(q.x - cam.x, q.y - cam.y, q.z - cam.z);
+        if (d < armD) {
+          armD = d;
+          arm = q;
+        }
+      }
+    }
+    if (arm) this.emitAt('flipper', arm.x, arm.y, arm.z, 130);
+    // Rollen der nächsten Kugel
+    if (Math.floor(time / 21) !== Math.floor(before / 21)) {
+      let near: { x: number; y: number; z: number } | null = null;
+      let nearD = Infinity;
+      for (const b of t.pinballs) {
+        if (!ballAt(b, time, this.ballProbe)) continue;
+        const q = this.ballProbe;
+        const d = Math.hypot(q.x - cam.x, q.y - cam.y, q.z - cam.z);
+        if (d < nearD) {
+          nearD = d;
+          near = { x: q.x, y: q.y, z: q.z };
+        }
+      }
+      if (near) this.emitAt('ball', near.x, near.y, near.z, 110);
+    }
+    // Warnglocke: an einer Querstelle beginnt die letzte gute Sekunde, und das eigene Kart ist nicht weit davon.
+    if (me) {
+      this.flipCross ??= ballCrossings(t);
+      const W = 70;
+      for (const c of this.flipCross) {
+        const b = t.pinballs[c.ball];
+        const u1 = ballUntilPoint(b, time, c.at);
+        if (u1 > W || u1 <= 0 || ballUntilPoint(b, before, c.at) <= W) continue;
+        const x = t.px[c.seg];
+        const z = t.pz[c.seg];
+        if (Math.hypot(me.x - x, me.z - z) > 70) continue;
+        this.emitAt('ballwarn', x, t.py[c.seg] + 2, z, 140);
+        break;
+      }
+    }
+    // Multiball-Ansage (höchstens einmal je fünf Sekunden – die zusätzlichen Kugeln starten kurz nacheinander)
+    for (const b of t.pinballs) {
+      if (b.every <= 1 || time - this.flipMulti < 300) continue;
+      const u1 = ballUntilPoint(b, time, 0);
+      if (u1 > BALL_WARN || u1 <= 0 || ballUntilPoint(b, before, 0) <= BALL_WARN) continue;
+      this.flipMulti = time;
+      this.onEvent?.({ kind: 'multiball', slot: -1, local: false, pan: 0, gain: 0.85 });
+      if (me) this.popAhead('MULTIBALL!', me, 'warm', 3.6);
+    }
   }
 
   /**
@@ -1355,7 +1533,8 @@ export class RaceScene {
       // Sturmhafen: eine Böe setzt ein – zu hören von der Mitte ihres Bereichs.
       // (Startrampe: Der Abgasstoß kommt mit dem Start – den hört man als Startdonner, unten.)
       for (const w of t.winds) {
-        if (t.def.theme === 'rampe') break;
+        // (Uhrturm: Der Stoß ist der Glockenschlag – den meldet der Block der Turmuhr, unten.)
+        if (t.def.theme === 'rampe' || t.def.theme === 'uhrturm') break;
         if (gustStrength(w, time) > 0 && gustStrength(w, before) === 0) {
           const mid = w.first + (w.count >> 1);
           this.emitAt('gust', t.px[mid], t.py[mid], t.pz[mid]);
@@ -1370,6 +1549,69 @@ export class RaceScene {
           flip = true;
           this.onEvent?.({ kind: 'rift', slot: -1, local: true, pan: 0, gain: 1 });
           this.shake = Math.max(this.shake, 0.3);
+        }
+      }
+      // Zirkuskanone: Bevor das Rohr auf das Podest schwenkt (die Zeit des Volltreffers), wirbelt die Trommel.
+      const cn = t.cannon;
+      if (cn && time > 0 && cannonLeft(cn, time) <= CANNON_WARN && cannonLeft(cn, before) > CANNON_WARN) {
+        const next = cn.aims[(cannonAim(cn, time) + 1) % cn.aims.length];
+        if (t.trampA[next.seg] < 0) this.emitAt('trommel', cn.x, cn.y, cn.z, 260);
+      }
+      // Kippbrett: Vor der Drehung rattern die Zahnräder, dann knarzt und rumpelt das Brett; rollt eine Kugel los, donnert sie.
+      for (const b of t.boards) {
+        if (boardWarning(b, time) > 0 && boardWarning(b, before) === 0) this.emitAt('ratchet', b.cx, b.y, b.cz, 320);
+        if (boardTurning(b, time) > 0 && boardTurning(b, before) === 0) {
+          this.emitAt('tilt', b.cx, b.y, b.cz, 340);
+          if (me && me.seg < t.total && t.boardOf[me.seg] >= 0 && (me.flags & FLAG_AIR) === 0) {
+            this.shake = Math.max(this.shake, 0.35);
+            this.pop('KIPPT!', me, 'warm', 3.2);
+          }
+        }
+      }
+      // Orgelwerk: Zwei Schläge bevor die Pfeifen im Windschacht blasen, holen sie hörbar Luft; dann ihr Akkord.
+      for (const w of t.pipes) {
+        const mid = w.first + (w.count >> 1);
+        if (pipeBreath(w, time) > 0 && pipeBreath(w, before) === 0) this.emitAt('inhale', t.px[mid], t.py[mid], t.pz[mid], 160);
+        if (pipeBlowing(w, time) && !pipeBlowing(w, before)) this.emitAt('pipes', t.px[mid], t.py[mid], t.pz[mid], 220);
+      }
+      t.balls.forEach((ball, k) => {
+        ballPose(t, ball, time, this.ballP);
+        const was = this.ballU[k];
+        this.ballU[k] = this.ballP.u;
+        if (was !== undefined && was !== this.ballP.u && (was === 0 || was === 1)) this.emitAt('marble', this.ballP.x, this.ballP.y, this.ballP.z, 120);
+      });
+      // Uhrturm: Das Hemmungsrad tickt; schwenkt der Minutenzeiger los, läutet das Geläut der Viertelstunde (vor der vollen
+      // Stunde das Stundengeläut), rastet er ein, kracht es; zur vollen Stunde schlägt die Glocke (der Stoß); kurz bevor die
+      // Schranke der Zeigerbrücke schließt, bimmelt sie.
+      const clock = t.clock;
+      if (clock && time > 0) {
+        for (const tt of t.turntables) {
+          if (tt.kind === TURN_TICK && Math.floor((time + tt.phase) / tt.period) !== Math.floor((before + tt.phase) / tt.period)) this.emitAt('escapement', tt.x, tt.y, tt.z, 80);
+        }
+        const hand = t.pontoons.find((p) => p.hand !== null);
+        if (hand) {
+          const mid = hand.first + (hand.count >> 1);
+          if (clockSwingIn(clock, time) === 0 && clockSwingIn(clock, before) > 0) {
+            this.emitAt(clockQuarterOf(clock, time + clock.swing) === 0 ? 'hourchime' : 'chime', t.px[mid], t.py[mid], t.pz[mid], 600);
+          }
+          if (clockSince(clock, time) < clockSince(clock, before)) this.emitAt('handclunk', t.px[mid], t.py[mid], t.pz[mid], 160);
+        }
+        for (const w of t.winds) {
+          if (gustStrength(w, time) > 0 && gustStrength(w, before) === 0) {
+            const mid = w.first + (w.count >> 1);
+            this.emitAt('hourbell', t.px[mid], t.py[mid], t.pz[mid], 600);
+            if (me && me.seg < t.total && me.seg >= w.first && me.seg < w.first + w.count) {
+              this.shake = Math.max(this.shake, 0.3);
+              this.pop('BONG!', me, 'warm', 3.2);
+            }
+          }
+        }
+        for (const g of t.gates) {
+          if (planActive(g.plan, time) || planActive(g.plan, before)) continue;
+          if (planUntil(g.plan, time) <= 3 * 60 && planUntil(g.plan, before) > 3 * 60) {
+            const seg = g.first + Math.max(0, g.count - 3);
+            this.emitAt('gatebell', t.px[seg], t.py[seg], t.pz[seg], 140);
+          }
         }
       }
       // Vulkaninsel: Platten bröckeln und brechen, Wege schließen und öffnen sich.
@@ -1410,6 +1652,13 @@ export class RaceScene {
           const k = t.branchOf[g.first];
           if (t.crawler && k === t.crawler.branch) this.emitAt('clamp', t.px[at], t.py[at] + 1, t.pz[at], 70);
           else this.emitAt(shut ? 'magnetoff' : 'magneton', t.px[at], t.py[at] + 2, t.pz[at], 140);
+          continue;
+        }
+        // Orgelwerk: Der Registerzug am Pult gegenüber der Mündung wird gezogen (Klonk, der Wind strömt ein) bzw.
+        // hineingeschoben (dumpfer) – die Pfeifen im Windschacht melden sich selbst, unten.
+        if (t.def.theme === 'orgel') {
+          const at = g.first + (g.count >> 1);
+          this.emitAt('drawstop', t.px[at], t.py[at] + 1, t.pz[at], 130, shut ? 0.8 : 1);
           continue;
         }
         // Kristallmine: Der Sprengort wird freigesprengt (Knall) bzw. das Hangende bricht nach (Poltern) – am Geröll.
@@ -1530,6 +1779,7 @@ export class RaceScene {
           if (Math.hypot(this.crawl.vx, this.crawl.vz) > 0.3) this.emitAt('crawler', this.crawl.x, cr.floor + 3, this.crawl.z, 75);
         }
       }
+      if (t.def.theme === 'flipper') this.flipperEvents(time, before, me);
       for (const p of t.pulses) {
         // (Startrampe: den Abgasstrahl meldet der Startdonner, oben.)
         if (p.kind === PULSE_FLAME) continue;
@@ -1564,6 +1814,11 @@ export class RaceScene {
               const d = Math.hypot(me.x - p.x, me.z - p.z);
               if (d < 55) this.shake = Math.max(this.shake, 0.7 * (1 - d / 55));
             }
+            continue;
+          }
+          if (p.kind === PULSE_FOAM) {
+            // Seifenwerk: Ein Schaumberg quillt aus seinem Gitter – ein weiches Blubbern, ortsfest; kein Beben.
+            this.emitAt('schaum', p.x, p.y + 1, p.z, 55);
             continue;
           }
           if (p.kind > PULSE_BUBBLE) {
@@ -2605,6 +2860,150 @@ export class RaceScene {
         }
       }
     }
+    // Flipperhalle: vom Arm hochgeschlagen? (Abheben mit viel Steigen im Schlagfeld) – „FLIPP!“, Funken, Startgeräusch.
+    if (!k.fresh && air && !wasAir && e.vy > 5 && e.respawn === 0) {
+      for (const f of this.track.flippers) {
+        // (ein paar Abschnitte Spielraum: im Bild nach dem Schlag kann das Kart das Feld schon verlassen haben)
+        if (e.seg < f.first || e.seg >= f.first + f.count + 4) continue;
+        this.popAhead('FLIPP!', e, 'warm', 3.5);
+        this.burst(e.x, e.y + 0.2, e.z, 12, 8, 0xff3fae, true, 0.5, 0.5, 4);
+        k.visual.squash(-0.9);
+        this.emit('launch', k, local);
+        if (local) this.shake = Math.max(this.shake, 0.3);
+        break;
+      }
+    }
+    // Flipperhalle: an einem Pilzbumper angestoßen? Knall am Pilz, Punkte über dem Kart (das Aufblitzen zeichnet
+    // mechanics/flipper.ts). Erst wieder, wenn das Kart von ihm losgekommen ist.
+    if (this.track.pops.length > 0) {
+      let at = -1;
+      if (e.respawn === 0) {
+        this.track.pops.forEach((p, i) => {
+          if (Math.hypot(e.x - p.x, e.z - p.z) < p.radius + KART_RADIUS + 0.35 && e.y < p.y + 2.6 && e.y > p.y - 2) at = i;
+        });
+      }
+      if (!k.fresh && at >= 0 && at !== k.popWas) {
+        const p = this.track.pops[at];
+        this.emitAt('bumper', p.x, p.y + 2, p.z, 110);
+        this.pop('+500', e, local ? 'warm' : 'cool', local ? 3 : 2.4);
+        if (local) this.shake = Math.max(this.shake, 0.15);
+      }
+      k.popWas = at;
+    }
+    // Trampolin: gefedert? (spring springt auf 1 und zählt dann hoch – auch wenn ein Bild dazwischen fehlt, wird es kleiner.)
+    // Boing mit der Tonhöhe der Stärke; perfekt getimt: eigener Klang, „PERFEKT!“ (in einer Kette mit der Zahl), Sterne, Ruck.
+    if (this.track.trampolines.length > 0) {
+      const sp = e.spring;
+      if (!k.fresh && sp > 0 && sp < 30 && (k.springWas === 0 || sp < k.springWas) && e.respawn === 0) {
+        const perfect = (e.springKind & SPRING_PERFECT) !== 0;
+        const pitch = Math.max(0.75, Math.min(1.45, 0.72 + Math.max(0, e.vy) / 22));
+        const gain = local ? 1 : Math.max(0, 1 - k.audio.distance / 70);
+        // (Eine Pauke – Optik 'pauke' – klingt wie eine Pauke: Kesselton und Wirbel.)
+        const pauke = this.trampSkin(e.seg) === 'pauke';
+        const kind = pauke ? (perfect ? 'timpani-perfect' : 'timpani') : perfect ? 'boing-perfect' : 'boing';
+        if (gain > 0.02) this.onEvent?.({ kind, slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch });
+        k.visual.squash(perfect ? -1 : -0.6);
+        if (perfect) {
+          // (Das Wort nur am eigenen Kart – bei vier Karts auf einer Kette wäre es sonst ein Gewitter; die Sterne sieht man überall.)
+          const n = e.springChain;
+          if (local) this.popAhead(n >= 2 ? `PERFEKT ×${Math.min(9, n)}!` : 'PERFEKT!', e, 'warm', n >= 2 ? 3.6 : 3.3);
+          this.burst(e.x, e.y + 0.3, e.z, 14, 7, 0xffd23a, true, 0.42, 0.5, 5);
+          if (local) this.shake = Math.max(this.shake, 0.18);
+        } else if (local && e.springChain === 1) this.pop('BOING!', e, 'cool', 2.8);
+      }
+      k.springWas = sp;
+    }
+    // Orgelwerk: Rollt ein Kart auf eine neue Taste der Tastenbrücke, klingt ihr Ton (je Kart, je Taste; tastenKlang).
+    const tasten = tastenfeld(this.track);
+    if (tasten) {
+      let key = -1;
+      if (!air && e.respawn === 0 && e.seg < this.track.total) {
+        projectOnTrack(this.track, e.x, e.z, e.seg);
+        key = tasteAt(tasten, this.track, proj.seg, proj.lat);
+      }
+      if (key >= 0 && key !== k.taste && !k.fresh) {
+        const gain = local ? 1 : Math.max(0, 1 - k.audio.distance / 60);
+        if (gain > 0.02) this.onEvent?.({ kind: 'organkey', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch: tastenKlang(tastenTon(tasten, key)) });
+      }
+      k.taste = key;
+    }
+    // Seifenwerk: in eine Blase eingeschlossen (blase springt von 0 an), durch einen Pustering (die Ringe zählen hoch),
+    // geplatzt (an der Landung oder getroffen). Im stehenden Schaumberg: Schaumflocken ums Kart, beim eigenen auch vor der
+    // Kamera – man sieht kurz nichts.
+    if (this.track.blasen.length > 0) {
+      const rings = e.blase > 0 ? blaseRings(e.blaseK) : 0;
+      if (!k.fresh && e.respawn === 0) {
+        const gain = local ? 1 : Math.max(0, 1 - k.audio.distance / 70);
+        if (e.blase > 0 && k.blaseWas === 0) {
+          if (gain > 0.02) this.onEvent?.({ kind: 'blase', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch: 1 });
+          if (local) this.pop('BLUBB!', e, 'cool', 3);
+        } else if (e.blase > 0 && rings > k.ringWas) {
+          if (gain > 0.02) this.onEvent?.({ kind: 'blase', slot: e.slot, local, pan: local ? 0 : k.audio.pan, gain, pitch: 1.35 + 0.15 * rings });
+          this.burst(e.x, e.y + 0.8, e.z, 12, 6, 0xffd0ee, true, 0.45, 0.4, 3);
+          if (local) this.popAhead(rings >= 2 ? 'PUSTE ×2!' : 'PUSTE!', e, 'warm', 3.2);
+        } else if (e.blase === 0 && k.blaseWas > 0) {
+          this.emit('blase-platzt', k, local);
+        }
+      }
+      k.blaseWas = e.blase;
+      k.ringWas = rings;
+    }
+    if (this.track.pulses.length > 0 && this.track.def.theme === 'seife') {
+      let foam = false;
+      if (e.respawn === 0) {
+        for (const p of this.track.pulses) {
+          if (p.kind !== PULSE_FOAM || pulseCycle(p, this.mechTime) >= p.on || Math.abs(e.y - p.y) > 3) continue;
+          if (Math.hypot(e.x - p.x, e.z - p.z) < p.radius + 0.8) foam = true;
+        }
+      }
+      if (foam) {
+        if (Math.random() < dt * 30) this.fx.puff(e.x + (Math.random() - 0.5) * 2.4, e.y + 0.3 + Math.random() * 1.4, e.z + (Math.random() - 0.5) * 2.4, (Math.random() - 0.5) * 3, 0.6 + Math.random() * 1.5, (Math.random() - 0.5) * 3, 0.7, 0.5 + Math.random() * 0.5, Math.random() < 0.3 ? 0xffe4f2 : 0xfff8fc, 0.8, -0.5);
+        if (local) {
+          // Vor der Kamera: dichte Flocken für einen Augenblick
+          if (Math.random() < dt * 40) {
+            const c = this.camera.position;
+            this.v1.set(0, 0, -1.6).applyQuaternion(this.camera.quaternion);
+            this.fx.puff(c.x + this.v1.x + (Math.random() - 0.5) * 1.6, c.y + this.v1.y + (Math.random() - 0.5) * 0.9, c.z + this.v1.z + (Math.random() - 0.5) * 1.6, 0, 0.3, 0, 0.35, 0.9 + Math.random() * 0.6, 0xfff8fc, 0.6, 0);
+          }
+          if (!k.foamWas && !k.fresh) this.pop('SCHAUM!', e, 'cool', 3);
+        }
+      }
+      k.foamWas = foam;
+    }
+    // Zirkuskanone: abgeschossen? (shot springt auf 1 und zählt hoch.) Knall an der Mündung, „BUMM!“ am eigenen Kart (Rauch und
+    // Konfetti macht die Kanone selbst, mechanics/zirkus.ts). Ging der Schuss aufs Podest – erkennbar an der Flugrichtung, die
+    // genau die eines Ziels ist –, gibt es beim Aufsetzen den Tusch und „VOLLTREFFER!“.
+    const cn = this.track.cannon;
+    if (cn) {
+      const sh = e.shot;
+      if (!k.fresh && sh > 0 && (k.shotWas === 0 || sh < k.shotWas) && e.respawn === 0) {
+        let best = 0;
+        let bd = Infinity;
+        cn.aims.forEach((a, i) => {
+          const d = Math.hypot(a.vx - e.vx, a.vz - e.vz);
+          if (d < bd) {
+            bd = d;
+            best = i;
+          }
+        });
+        k.volltreffer = this.track.trampA[cn.aims[best].seg] < 0;
+        this.emitAt('kanone', cn.x, cn.y, cn.z, 260);
+        k.visual.squash(-0.8);
+        if (local) {
+          this.shake = Math.max(this.shake, 0.45);
+          this.pop('BUMM!', e, 'hot', 4.4);
+        }
+      }
+      if (k.volltreffer && (e.respawn !== 0 || (wasAir && !air))) {
+        if (e.respawn === 0) {
+          this.emit('tusch', k, local);
+          if (local) this.popAhead('VOLLTREFFER!', e, 'warm', 3.8);
+          this.burst(e.x, e.y + 0.4, e.z, 18, 8, 0xffd23a, true, 0.45, 0.5, 5);
+        }
+        k.volltreffer = false;
+      }
+      k.shotWas = sh;
+    }
     if (!k.fresh) {
       if (dive !== k.dive && e.respawn === 0 && k.respawn === 0) {
         // Durch die Wasseroberfläche: es spritzt – hinein mit einem Platscher, hinaus mit einer Fontäne.
@@ -3005,8 +3404,10 @@ export class RaceScene {
       const seg = proj.seg;
       const ground = groundNow(t, seg, proj.along, proj.lat, this.mechTime);
       const slope = (t.py[t.next[seg]] - t.py[t.prev[seg]]) / (2 * t.step);
-      const gx = slope * t.tx[seg] + t.bank[seg] * rightX(t, seg);
-      const gz = slope * t.tz[seg] + t.bank[seg] * rightZ(t, seg);
+      // (Auf einem Kippbrett kommt dessen Gefälle dazu.)
+      if (t.boards.length > 0) boardGradient(t, seg, this.mechTime, this.boardG);
+      const gx = slope * t.tx[seg] + t.bank[seg] * rightX(t, seg) + (t.boards.length > 0 ? this.boardG.x : 0);
+      const gz = slope * t.tz[seg] + t.bank[seg] * rightZ(t, seg) + (t.boards.length > 0 ? this.boardG.z : 0);
       const groundPitch = -Math.atan(gx * fx + gz * fz);
       const groundRoll = -Math.atan(gx * -fz + gz * fx);
       let wantPitch = groundPitch;
@@ -3086,6 +3487,9 @@ export class RaceScene {
 
       const root = k.visual.root;
       root.position.set(e.x, e.y, e.z);
+      // Kippbrett: Wer auf dem Brett steht, steht auf ihm, wie es gerade liegt – auch ein fremdes Kart, dessen Lage ein
+      // Stück in der Vergangenheit abgespielt wird (das Brett hebt sich dort bis zu 3 m/s).
+      if (t.boards.length > 0 && !air && e.respawn === 0 && ground !== NO_GROUND && t.boardOf[seg] >= 0 && Math.abs(e.y - ground) < 1.2) root.position.y = ground;
       root.rotation.set(k.pitch, e.heading, k.roll);
       if (flying) {
         // Im Flug zeigt die Achse der Rakete (+y von root) in Flugrichtung; die Mitte der Rakete sitzt auf der Bahn.
@@ -3715,7 +4119,8 @@ export class RaceScene {
     // Hang voraus: am Berg schaut die Kamera hinauf, im Gefälle hinunter.
     const seg = me.seg < t.total ? me.seg : 0;
     const ahead = walk(t, seg, 6);
-    const rise = Math.max(-2.5, Math.min(2.5, t.py[ahead] - t.py[seg]));
+    const lift = t.boards.length > 0 ? boardLift(t, ahead, 0, 0, this.mechTime) - boardLift(t, seg, 0, 0, this.mechTime) : 0;
+    const rise = Math.max(-2.5, Math.min(2.5, t.py[ahead] - t.py[seg] + lift));
     const air = (me.flags & FLAG_AIR) !== 0;
 
     const px = me.x - dx * dist;
@@ -3734,11 +4139,13 @@ export class RaceScene {
     const follow = Math.min(1, dt * (intro > 0 || done ? 4 : 13));
     this.camPos.x += (px - this.camPos.x) * follow;
     this.camPos.z += (pz - this.camPos.z) * follow;
-    // In der Höhe träger: Sprünge und Kuppen spürt man, weil das Kart im Bild steigt und fällt.
-    this.camPos.y += (py - this.camPos.y) * Math.min(1, dt * (air ? 3.2 : 7));
+    // In der Höhe träger: Sprünge und Kuppen spürt man, weil das Kart im Bild steigt und fällt. (Auf einer Trampolin-Kette
+    // noch ruhiger: Das Kart hüpft im Bild, die Kamera schaukelt nicht jeden Hüpfer mit.)
+    const bouncy = air && me.springChain > 0;
+    this.camPos.y += (py - this.camPos.y) * Math.min(1, dt * (bouncy ? 1.8 : air ? 3.2 : 7));
     this.camLook.x += (me.x + dx * lookAhead - this.camLook.x) * Math.min(1, dt * 14);
     this.camLook.z += (me.z + dz * lookAhead - this.camLook.z) * Math.min(1, dt * 14);
-    this.camLook.y += (me.y + 1.15 + rise * 0.4 - this.camLook.y) * Math.min(1, dt * 9);
+    this.camLook.y += (me.y + 1.15 + rise * 0.4 - this.camLook.y) * Math.min(1, dt * (bouncy ? 3 : 9));
 
     cam.position.copy(this.camPos);
     // Schwebeband an der Fassade: Die Kamera dreht sich mit dem eigenen Kart an die Wand – um die Achse an seiner Stelle,

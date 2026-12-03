@@ -22,6 +22,10 @@ const MIN_GAP: Partial<Record<SfxName, number>> = {
   // (Enterhaken: Umläufe und Griffe folgen dicht aufeinander – auch von zwei Karts zugleich.)
   'hook-swing': 0.03,
   'hook-tug': 0.03,
+  // (Flipperhalle: zwei Arme schlagen im selben Augenblick – einer reicht; die Kugel rollt als Bett.)
+  flipper: 0.12,
+  ball: 0.25,
+  ballwarn: 0.6,
 };
 const DEFAULT_GAP = 0.04;
 
@@ -340,6 +344,43 @@ const LEVEL: Record<SfxName, number> = {
   beep: 1.6,
   liftoff: 3.2,
   crawler: 1.1,
+  // Trampolin: so laut wie eine Landung (der Federschlag kommt bei jedem Hüpfer, in einer Kette dicht hintereinander);
+  // perfekt etwas kräftiger, wie ein Schub.
+  boing: 2.6,
+  'boing-perfect': 3,
+  // Kippbrett: Das Rattern vor der Drehung so deutlich wie das Piepen des Countdowns (es ist die Ansage), das Kippen so
+  // mächtig wie das Grollen (es kommt von der Mitte des Bretts, oft aus 50–90 m), die rollende Kugel ein dumpfes Donnern.
+  ratchet: 2.2,
+  tilt: 2.6,
+  marble: 2.4,
+  // Orgelwerk: Die Tasten so leise wie das Piepen des Countdowns (sie klingen dicht hintereinander, von jedem Kart), das
+  // Luftholen der Pfeifen wie die Ansage des Kippbretts, ihr Akkord und die Pauke so kräftig wie das Federn eines
+  // Trampolins, der Registerzug wie ein Holzschlag.
+  organkey: 1.5,
+  inhale: 2,
+  pipes: 2.4,
+  timpani: 2.6,
+  'timpani-perfect': 3,
+  drawstop: 2.4,
+  // Seifenwerk: das Einschließen so deutlich wie ein Federschlag, das Platzen etwas kräftiger (es ist kurz), der
+  // Schaumberg ein leises Bett (er quillt in der Schaumgasse im Sekundentakt).
+  blase: 2.4,
+  'blase-platzt': 2.6,
+  schaum: 1.6,
+  // Uhrturm: Das Ticken ein leises Bett (es kommt alle halbe Sekunde), die Geläute so deutlich wie die Glocken der
+  // Dächerjagd (sie kündigen den Zeiger und den Schlag an), das Einrasten wie ein Schlag aus der Nähe, der Stundenschlag so
+  // mächtig wie der Startdonner, das Bimmeln der Schranke wie das Piepen des Countdowns.
+  escapement: 1.1,
+  chime: 2.2,
+  hourchime: 2.3,
+  handclunk: 2.4,
+  hourbell: 3.2,
+  gatebell: 1.7,
+  // Zirkuskuppel: Der Kanonenschuss so mächtig wie eine Sprengung (er kommt oft von weit her durchs Zelt), der Wirbel so
+  // deutlich wie das Rattern vor dem Kippen (er ist die Ansage), der Tusch wie ein perfekter Federschlag (eine Belohnung).
+  kanone: 3,
+  trommel: 2.2,
+  tusch: 2.8,
   rumble: 1.2,
   charge: 2,
   // Kristallmine: die Sprengung so kräftig wie der Meteorit (sie kommt ortsfest und muss aus 30 m über Motor und Musik
@@ -349,6 +390,13 @@ const LEVEL: Record<SfxName, number> = {
   siren: 1.1,
   rubble: 3.4,
   lore: 0.95,
+  // Flipperhalle: der Schlag des Arms so kräftig wie die Presse (er kommt ortsfest aus einiger Entfernung), der Pilzbumper
+  // wie ein Treffer, das Rollen der Kugel ein Bett wie die Lore, die Warnglocke wie das Sprenghorn, Multiball wie ein Jingle.
+  flipper: 2.6,
+  bumper: 2.4,
+  ball: 1.1,
+  ballwarn: 1.2,
+  multiball: 1.5,
 };
 
 interface ToneOpts {
@@ -548,6 +596,9 @@ export class SfxPlayer {
   private beepTick = 0;
   private liftTick = 0;
   private crawlTick = 0;
+  private tiltTick = 0;
+  private escTick = 0;
+  private chimeTick = 0;
   private meteorTick = 0;
   private gustTick = 0;
   private smashTick = 0;
@@ -560,6 +611,8 @@ export class SfxPlayer {
   private raftTick = 0;
   private crumbleTick = 0;
   private crackTick = 0;
+  private flipTick = 0;
+  private ballTick = 0;
 
   constructor(private readonly mx: Mixer) {}
 
@@ -2149,6 +2202,369 @@ export class SfxPlayer {
           v.noise(f, f * 0.8, 0.04, 0.12, { q: 3, at: i * 0.105 + (k % 2) * 0.02, attack: 0.002 }).tone('triangle', f * 0.5, f * 0.46, 0.03, 0.03, { at: i * 0.105 });
         }
         if (k % 3 === 0) v.tone('sine', 2100, 2180, 0.22, 0.02, { attack: 0.05, at: 0.1 });
+        break;
+      }
+      // --- Trampolin ---
+      case 'boing':
+      case 'boing-perfect': {
+        // Das Kart federt auf einem Sprungtuch: Zuerst der dumpfe Schlag ins gespannte Tuch (tiefer Sinus, der rasch fällt,
+        // und braunes Rauschen als Bauch), dann der „Boing“ – ein runder Ton, der hochschnellt und dabei wackelt wie eine
+        // ausschwingende Feder (Vibrato 11 Hz, das ausklingt), mit leiser Quinte darüber; dazu das kurze, metallische
+        // Klirren der Randfedern (enge Rauschbänder um 3 kHz). Tonhöhe: pitch (stärkeres Federn höher). Perfekt getimt:
+        // derselbe Schlag, heller und kräftiger, danach ein aufsteigender Dreiklang (Dur, im Rechteck) und ein Rauschband,
+        // das nach oben zieht – wie ein Mini-Turbo.
+        const p = this.pitch;
+        const hi = name === 'boing-perfect';
+        v.tone('sine', 120 * p, 55, 0.14, 0.42, { attack: 0.003 })
+          .noise(420, 120, 0.1, 0.22, { type: 'lowpass', brown: true, attack: 0.002 })
+          .tone('sine', 170 * p, 430 * p * (hi ? 1.25 : 1), 0.42, 0.3, { at: 0.03, attack: 0.01, vibHz: 11, vibDepth: 0.09 })
+          .tone('triangle', 255 * p, 640 * p * (hi ? 1.25 : 1), 0.32, 0.07, { at: 0.04, attack: 0.015, vibHz: 11.5, vibDepth: 0.08 })
+          .noise(3200, 2600, 0.05, 0.09, { q: 4, at: 0.02, attack: 0.001 })
+          .noise(2700, 2300, 0.04, 0.06, { q: 4, at: 0.07, attack: 0.001 });
+        if (hi) {
+          v.notes('pulse25', [[79, 0.16, 0.09], [83, 0.23, 0.09], [86, 0.3, 0.2]], 0.09)
+            .notes('triangle', [[91, 0.3, 0.24]], 0.05)
+            .noise(900, 5200, 0.42, 0.14, { q: 1.3, at: 0.12, attack: 0.04 });
+        }
+        break;
+      }
+      // --- Orgelwerk ---
+      case 'organkey': {
+        // Eine Taste der Tastenbrücke klingt (je Kart, je Taste ein Ton; Tonhöhe pitch, 1 = a' = 440 Hz): ein kurzer
+        // Orgelton aus drei Pfeifenreihen – Grundton (Dreieck), Oktave und Quinte darüber (Sinus, leiser, ganz leicht
+        // verstimmt: die Reihen schweben) –, der mit dem typischen „Spucken“ der Pfeife anspricht (kurzes Rauschband um die
+        // doppelte Tonhöhe) und kurz steht; dazu das hölzerne Klacken der Taste auf ihrem Anschlag (~0,4 s).
+        const f = 440 * this.pitch;
+        v.tone('triangle', f, f, 0.4, 0.2, { attack: 0.018, sustain: 0.6 })
+          .tone('sine', f * 2.004, f * 2.004, 0.38, 0.07, { attack: 0.014, sustain: 0.55 })
+          .tone('sine', f * 2.997, f * 2.997, 0.34, 0.035, { attack: 0.012, sustain: 0.5 })
+          .noise(f * 2, f * 2.3, 0.06, 0.07, { q: 3, attack: 0.004 })
+          .tone('triangle', 190, 120, 0.05, 0.12, { attack: 0.001 });
+        break;
+      }
+      case 'inhale': {
+        // Die Pfeifen im Windschacht holen Luft (ortsfest, zwei Schläge bevor sie blasen, ~0,8 s): ein langes Einatmen –
+        // Rauschen, das von dunkel nach hell anschwillt und dann abreißt –, darunter das Ansaugen der Bälge (braunes Rauschen
+        // um 120 Hz) und ein leises Ächzen des Leders (Sägezahn um 90 Hz mit Stocken).
+        v.noise(300, 1800, 0.8, 0.22, { q: 1.1, attack: 0.65 })
+          .noise(140, 110, 0.8, 0.25, { type: 'lowpass', brown: true, attack: 0.5 })
+          .tone('sawtooth', 85, 95, 0.75, 0.04, { attack: 0.5, tremHz: 16 });
+        break;
+      }
+      case 'pipes': {
+        // Die Pfeifen im Windschacht blasen (ortsfest, auf der Eins jeder Viertaktgruppe, ~2,4 s): ein tiefer Orgelakkord in
+        // a-Moll (A–e–a–c' im Dreieck, darunter das tiefe A als Sinus), jede Pfeife spricht mit ihrem kurzen Spucken an und
+        // steht dann lange; darüber faucht der Wind, der aus den Pfeifen strömt (Rauschen um 900 Hz, das anschwillt und mit
+        // dem Akkord abklingt).
+        for (const [m, vol] of [
+          [45, 0.16],
+          [52, 0.1],
+          [57, 0.1],
+          [60, 0.07],
+        ]) {
+          const f = mtof(m);
+          v.tone('triangle', f, f, 2.4, vol, { attack: 0.06, sustain: 0.7 }).noise(f * 3, f * 3.2, 0.08, 0.05, { q: 4, attack: 0.005 });
+        }
+        v.tone('sine', 55, 55, 2.4, 0.2, { attack: 0.1, sustain: 0.7 }).noise(700, 1100, 2.2, 0.12, { q: 0.9, attack: 0.3 });
+        break;
+      }
+      case 'timpani':
+      case 'timpani-perfect': {
+        // Ein Kart federt auf einer Pauke (Trampolin mit Kalbfell): der Schlag ins Fell – ein tiefer, gestimmter Ton aus den
+        // unharmonischen Teiltönen des Kessels (1 : 1,5 : 2 : 2,44, die höheren kürzer), der etwas nach unten zieht und lange
+        // nachklingt, dazu der dumpfe Anschlag (braunes Rauschen) –, darauf der Wirbel: derselbe Ton, schnell flatternd
+        // (Tremolo 22 Hz), der abschwillt. Tonhöhe: pitch (stärkeres Federn höher). Perfekt getimt: der Wirbel schwillt an,
+        // zum Schluss ein zweiter Schlag und ein Schubrauschen nach oben.
+        const f = 98 * this.pitch;
+        const hi = name === 'timpani-perfect';
+        const hit = (at: number, vol: number): void => {
+          v.tone('sine', f * 1.04, f, 0.9, vol, { at, attack: 0.003 })
+            .tone('sine', f * 1.5, f * 1.49, 0.6, vol * 0.45, { at, attack: 0.003 })
+            .tone('sine', f * 2, f * 1.99, 0.4, vol * 0.25, { at, attack: 0.002 })
+            .tone('sine', f * 2.44, f * 2.43, 0.25, vol * 0.12, { at, attack: 0.002 });
+        };
+        hit(0, 0.42);
+        v.noise(500, 150, 0.12, 0.25, { type: 'lowpass', brown: true, attack: 0.002 })
+          .tone('sine', f, f * 0.99, 0.6, hi ? 0.2 : 0.14, { at: 0.12, attack: hi ? 0.5 : 0.02, tremHz: 22 })
+          .noise(380, 220, 0.6, hi ? 0.12 : 0.08, { type: 'lowpass', brown: true, at: 0.12, attack: hi ? 0.5 : 0.02 });
+        if (hi) {
+          hit(0.66, 0.34);
+          v.noise(900, 5200, 0.42, 0.14, { q: 1.3, at: 0.62, attack: 0.04 });
+        }
+        break;
+      }
+      case 'drawstop': {
+        // Der Registerzug (ortsfest am Registerpult an der Mündung zum Windschacht): Der große Registerknopf wird gezogen –
+        // die Schleife schleift durch die Windlade (Rauschband 650 → 420 Hz), dann schlägt der Zug hölzern an („Klonk“:
+        // Dreieck 240 → 150 Hz mit dumpfem Bauch), und der Wind strömt ein (Rauschen, das anschwillt). Hineingeschoben
+        // (pitch < 1): tiefer, ohne Wind (~0,9 s bzw. 0,3 s).
+        const p = this.pitch;
+        v.noise(650 * p, 420 * p, 0.14, 0.12, { q: 2, attack: 0.02 })
+          .tone('triangle', 240 * p, 150 * p, 0.09, 0.3, { at: 0.12, attack: 0.002 })
+          .noise(420 * p, 160, 0.12, 0.25, { type: 'lowpass', brown: true, at: 0.12, attack: 0.002 });
+        if (p >= 1) v.noise(500, 2400, 0.7, 0.1, { q: 0.8, at: 0.16, attack: 0.25 });
+        break;
+      }
+      // --- Flipperhalle ---
+      case 'flipper': {
+        // Ein Flipperarm schlägt: Die Spule zieht an – ein sehr kurzer, harter Klick (enges Rauschband um 2,4 kHz) und ein
+        // trockenes „Klack“ des Ankers (Rechteck 300 → 120 Hz, 40 ms); der Arm prallt gegen den Anschlag: dumpfer Schlag
+        // (Sinus 95 → 45 Hz, braunes Rauschen) und ein kurzes metallisches Nachklingen (zwei unharmonische Dreiecke um
+        // 1,1 kHz). Reihum zwei Fassungen (etwas andere Tonhöhe), sonst klänge jeder Schlag gleich.
+        const k = this.flipTick++ % 2;
+        const f = k === 0 ? 1 : 1.07;
+        v.noise(2400 * f, 2000 * f, 0.025, 0.4, { q: 2.5, attack: 0.001 })
+          .tone('square', 300 * f, 120, 0.045, 0.16, { attack: 0.001 })
+          .tone('sine', 95 * f, 45, 0.16, 0.5, { at: 0.012, attack: 0.002 })
+          .noise(380, 120, 0.12, 0.3, { type: 'lowpass', brown: true, at: 0.012, attack: 0.002 })
+          .tone('triangle', 1120 * f, 1090 * f, 0.22, 0.05, { at: 0.02, attack: 0.002 })
+          .tone('triangle', 1730 * f, 1700 * f, 0.15, 0.03, { at: 0.02, attack: 0.002 });
+        break;
+      }
+      case 'bumper': {
+        // Ein Pilzbumper stößt ab: der elektrische Knall der Spule (breites Rauschen, 15 ms) mit kurzem Netzbrummen
+        // (Rechteck 100 Hz), der Ring schlägt hoch – ein dumpfer Plopp (Sinus 220 → 90 Hz) –, und dazu der helle Glockenton der
+        // Punkte: Sinus auf 1319 Hz (E6) mit Quinte und leiser Doppeloktave, kurz nachklingend.
+        v.noise(3000, 1200, 0.018, 0.5, { q: 0.7, attack: 0.001 })
+          .tone('square', 100, 96, 0.09, 0.07, { attack: 0.002 })
+          .tone('sine', 220, 90, 0.12, 0.42, { attack: 0.002 })
+          .tone('sine', 1319, 1316, 0.36, 0.2, { at: 0.02, attack: 0.003 })
+          .tone('sine', 1976, 1972, 0.26, 0.09, { at: 0.02, attack: 0.003 })
+          .tone('sine', 5274, 5270, 0.08, 0.025, { at: 0.02, attack: 0.002 });
+        break;
+      }
+      case 'ball': {
+        // Die Stahlkugel rollt (ortsfest an ihr, wiederholt): tiefes Rollen (braunes Rauschen um 90 Hz hinter einem Bandpass,
+        // dazu ein Sinus um 52 Hz, der leicht schwankt) und das feine Klirren des Stahls auf den Fugen des Spielfelds: zwei
+        // enge, leise Rauschbänder um 2,6–3,4 kHz, je Aufruf versetzt. Verschmilzt zu einem Bett.
+        const k = this.ballTick++;
+        v.noise(110, 80, 0.4, 0.3, { q: 0.8, brown: true, attack: 0.08 })
+          .tone('sine', 52, 49, 0.4, 0.16, { attack: 0.08, vibHz: 6, vibDepth: 0.05 })
+          .noise(2600 + (k % 3) * 400, 2400, 0.03, 0.06, { q: 5, at: 0.06 + (k % 2) * 0.05, attack: 0.001 })
+          .noise(3400 - (k % 2) * 300, 3100, 0.025, 0.045, { q: 5, at: 0.22, attack: 0.001 });
+        break;
+      }
+      case 'ballwarn': {
+        // Die Kugel kommt: zweimal ein heller Zweiklang wie eine Spielhallenglocke (Rechteck 25 %, B5 und G5), weich hallend.
+        v.notes('pulse25', [[83, 0, 0.09], [79, 0.1, 0.09], [83, 0.22, 0.09], [79, 0.32, 0.12]], 0.1)
+          .notes('sine', [[95, 0, 0.08], [95, 0.22, 0.08]], 0.04);
+        break;
+      }
+      case 'multiball': {
+        // Multiball: eine kurze Sirene fährt nach oben (Sägezahn 300 → 1200 Hz mit schnellem Vibrato), dann ein schneller
+        // Dur-Lauf über zwei Oktaven (C5 E5 G5 C6 E6 G6, Rechteck 25 %) mit einem Schlussakkord und Glitzern darüber.
+        v.tone('sawtooth', 300, 1200, 0.42, 0.08, { attack: 0.02, vibHz: 14, vibDepth: 0.03, sustain: 0.6 })
+          .notes('pulse25', [[72, 0.4, 0.08], [76, 0.48, 0.08], [79, 0.56, 0.08], [84, 0.64, 0.08], [88, 0.72, 0.08], [91, 0.8, 0.45]], 0.1)
+          .notes('triangle', [[60, 0.8, 0.45], [67, 0.8, 0.45], [72, 0.8, 0.45]], 0.07)
+          .noise(5200, 8000, 0.5, 0.05, { type: 'highpass', at: 0.8, attack: 0.05 });
+        break;
+      }
+      // --- Kippbrett ---
+      case 'ratchet': {
+        // Ansage: In zwei Sekunden kippt das Brett (ortsfest in seiner Mitte, im ganzen Park zu hören). Im Gestell rastet
+        // eine Sperrklinke über ein großes Zahnrad – zwölf trockene Holzklacks, erst langsam, dann immer dichter (ein
+        // Bandpass um 1,6–2,2 kHz mit kurzem Holzbauch um 380 Hz je Klack) –, darunter spannt sich das Brett: ein tiefes
+        // Ächzen (Sägezahn um 70 Hz hinter Bandpass, mit 18-Hz-Stocken), das in 1,6 s anschwillt.
+        let at = 0;
+        for (let i = 0; i < 12; i++) {
+          const f = 1600 + (i % 3) * 300;
+          v.noise(f, f * 0.85, 0.03, 0.2, { q: 2.5, at, attack: 0.001 }).tone('triangle', 380, 300, 0.05, 0.12, { at, attack: 0.001 });
+          at += 0.2 - i * 0.012;
+        }
+        v.tone('sawtooth', 68, 74, 1.7, 0.1, { attack: 1.1, tremHz: 18, sustain: 0.6 }).noise(240, 300, 1.6, 0.12, { q: 1.2, brown: true, attack: 1 });
+        break;
+      }
+      case 'tilt': {
+        // Das Brett kippt (ortsfest in seiner Mitte, 3,5 s): Eine haushohe Holzplatte dreht sich in ihren Lagern – ein langes,
+        // tiefes Knarzen (Sägezahn, der von 95 auf 62 Hz absinkt, mit 11–14 Hz Stocken: Holz reibt an Holz), darüber
+        // Bohlen, die nacheinander nachgeben (fünf kurze Knarzer um 200–330 Hz), darunter Rumpeln (braunes Rauschen um
+        // 80–150 Hz) und das Mahlen der Zahnstangen: kurze Rauschbänder um 900 Hz in festem Takt. Zum Ende schlägt das Brett
+        // in die neue Lage (dumpfer Sinus-Stoß 55 → 35 Hz). Zwei Fassungen reihum.
+        const k = this.tiltTick++ % 2;
+        const tr = k === 0 ? 11 : 14;
+        v.tone('sawtooth', 95 - k * 8, 62, 3.3, 0.14, { attack: 0.5, tremHz: tr, sustain: 0.7 })
+          .noise(150, 80, 3.4, 0.4, { q: 0.8, brown: true, attack: 0.6 })
+          .noise(420, 260, 3.2, 0.08, { q: 1.4, attack: 0.7 });
+        for (let i = 0; i < 5; i++) {
+          const f = 200 + ((i * 3 + k) % 5) * 32;
+          v.tone('sawtooth', f, f * 0.8, 0.32, 0.06, { at: 0.35 + i * 0.55, attack: 0.04, tremHz: 24 + i * 2 });
+        }
+        for (let i = 0; i < 14; i++) v.noise(900 + (i % 2) * 140, 760, 0.05, 0.07, { q: 3, at: 0.2 + i * 0.22, attack: 0.002 });
+        v.tone('sine', 55, 35, 0.5, 0.35, { at: 3.1, attack: 0.01 }).noise(200, 90, 0.4, 0.25, { type: 'lowpass', brown: true, at: 3.1, attack: 0.005 });
+        break;
+      }
+      case 'marble': {
+        // Eine Stahlkugel rollt los (ortsfest an ihr, ~2,4 s): schweres, dumpfes Rollen über Holz – braunes Rauschen um
+        // 110–180 Hz, das anschwillt und wieder abklingt –, darin das Klopfen der Fugen (kurze Stöße im Takt, immer schneller)
+        // und ein leiser, metallischer Nachklang der Kugel selbst (zwei Sinus um 1,9 und 3,1 kHz, schwebend).
+        v.noise(180, 110, 2.4, 0.45, { q: 0.9, brown: true, attack: 0.7 }).tone('sine', 52, 46, 2.2, 0.12, { attack: 0.6, sustain: 0.5 });
+        let at = 0.2;
+        for (let i = 0; i < 9; i++) {
+          v.noise(500, 300, 0.05, 0.16, { type: 'lowpass', brown: true, at, attack: 0.002 });
+          at += 0.32 - i * 0.025;
+        }
+        v.tone('sine', 1900, 1890, 1.6, 0.02, { attack: 0.3, vibHz: 5, vibDepth: 0.004 }).tone('sine', 3100, 3090, 1.2, 0.012, { attack: 0.3, at: 0.1 });
+        break;
+      }
+      // --- Uhrturm ---
+      case 'escapement': {
+        // Das Hemmungsrad rückt einen Zahn weiter (ortsfest an ihm, alle 0,5 s): abwechselnd „Tick“ – ein trockener, heller
+        // Klick (enges Rauschband um 3,4 kHz) mit kurzem Metallkörper (Dreieck 1150 → 950 Hz) – und „Tack“: dunkler (Band um
+        // 1,9 kHz, Körper 640 → 520 Hz), dazu der dumpfe Ruck des schweren Rads (Sinus 95 → 70 Hz).
+        const tick = this.escTick++ % 2 === 0;
+        if (tick) v.noise(3400, 3000, 0.025, 0.16, { q: 3.5, attack: 0.001 }).tone('triangle', 1150, 950, 0.05, 0.06, { attack: 0.001 });
+        else {
+          v.noise(1900, 1600, 0.03, 0.17, { q: 3, attack: 0.001 }).tone('triangle', 640, 520, 0.07, 0.07, { attack: 0.001 });
+          v.tone('sine', 95, 70, 0.16, 0.14, { attack: 0.004 });
+        }
+        break;
+      }
+      case 'chime':
+      case 'hourchime': {
+        // Geläut der Turmuhr (ortsfest am Zifferblatt): kleine Glocken, je Schlag die Teiltöne einer Glocke – Prime, kleine
+        // Terz (1,2), Quinte (1,5), Oktave (2) und ein heller Schlagton (2,7) –, die hohen klingen schneller aus; dazu der
+        // metallische Anschlag (Rauschband um 2,5 kHz). Eigene Folgen in d-Moll, passend zum Rennstück: zur Viertelstunde ein
+        // Gang aus vier Schlägen (vier Fassungen reihum), vor der vollen Stunde zwei Gänge, der zweite endet auf dem d.
+        const D5 = 587.3;
+        const A4 = 440;
+        const F4 = 349.2;
+        const C5 = 523.3;
+        const G4 = 392;
+        const E5 = 659.3;
+        const GAENGE = [
+          [D5, A4, C5, F4],
+          [F4, C5, A4, D5],
+          [A4, D5, E5, C5],
+          [C5, G4, A4, F4],
+        ];
+        const folge = name === 'hourchime' ? [...GAENGE[1], A4, C5, E5, D5] : GAENGE[this.chimeTick++ % 4];
+        const step = name === 'hourchime' ? 0.56 : 0.62;
+        folge.forEach((f, i) => {
+          const at = i * step;
+          const last = name === 'hourchime' && i === folge.length - 1;
+          const len = last ? 2.4 : 1.5;
+          v.tone('sine', f, f * 0.998, len, 0.16, { at, attack: 0.004 })
+            .tone('sine', f * 1.2, f * 1.197, len * 0.7, 0.07, { at, attack: 0.003 })
+            .tone('sine', f * 1.5, f * 1.497, len * 0.55, 0.05, { at, attack: 0.003 })
+            .tone('sine', f * 2, f * 1.996, len * 0.45, 0.06, { at, attack: 0.002, tremHz: 5 })
+            .tone('triangle', f * 2.7, f * 2.69, 0.25, 0.025, { at, attack: 0.001 })
+            .noise(2500, 2000, 0.03, 0.06, { q: 3, at, attack: 0.001 });
+        });
+        break;
+      }
+      case 'handclunk': {
+        // Der Minutenzeiger rastet ein (ortsfest an seiner Achse, ~1 s): drei rasche Klicks der Sperrklinke (Band um
+        // 2,4 kHz), dann der schwere Eisenschlag – ein Sinus-Stoß 72 → 40 Hz mit dunklem Rumpeln (braunes Rauschen 420 → 130 Hz)
+        // und einem Band um 900 Hz für den Stahl –, danach schwingt der lange Balken nach (Dreieck um 180 Hz mit 9 Hz Flattern).
+        for (let i = 0; i < 3; i++) v.noise(2400, 2100, 0.02, 0.1, { q: 4, at: i * 0.06, attack: 0.001 });
+        v.tone('sine', 72, 40, 0.4, 0.4, { at: 0.2, attack: 0.003 })
+          .noise(420, 130, 0.3, 0.3, { type: 'lowpass', brown: true, at: 0.2, attack: 0.003 })
+          .noise(900, 760, 0.12, 0.12, { q: 2.5, at: 0.2, attack: 0.001 })
+          .tone('triangle', 182, 176, 0.8, 0.05, { at: 0.24, attack: 0.01, tremHz: 9 });
+        break;
+      }
+      case 'hourbell': {
+        // Die große Glocke schlägt die Stunde (ortsfest in der Glockenstube, ~5 s) – zugleich der Stoß über die Bahn. Tief
+        // (A, 110 Hz) mit den Teiltönen einer großen Glocke: Unterton (½), Prime, kleine Terz (1,19), Quinte (1,5), Oktave (2),
+        // dazu die hellen Schlagtöne (2,5 und 3), die schnell vergehen; der Klöppel ist ein harter Anschlag (Band um 900 Hz)
+        // mit dumpfem Stoß (Sinus 70 → 45 Hz). Der Grundton summt lange nach und schwebt dabei leicht (Tremolo 1,6 Hz).
+        const f = 110;
+        v.tone('sine', f * 0.5, f * 0.5, 5, 0.12, { attack: 0.02 })
+          .tone('sine', f, f * 0.998, 4.6, 0.24, { attack: 0.005, tremHz: 1.6 })
+          .tone('sine', f * 1.19, f * 1.188, 3.4, 0.11, { attack: 0.004 })
+          .tone('sine', f * 1.5, f * 1.497, 2.6, 0.08, { attack: 0.004 })
+          .tone('sine', f * 2, f * 1.996, 2.2, 0.1, { attack: 0.003, tremHz: 3 })
+          .tone('sine', f * 2.5, f * 2.49, 1.1, 0.05, { attack: 0.002 })
+          .tone('triangle', f * 3, f * 2.99, 0.7, 0.04, { attack: 0.002 })
+          .noise(900, 600, 0.08, 0.2, { q: 1.8, attack: 0.001 })
+          .tone('sine', 70, 45, 0.3, 0.3, { attack: 0.002 });
+        break;
+      }
+      case 'gatebell': {
+        // Die Schranke der Zeigerbrücke bimmelt, kurz bevor sie schließt (ortsfest an ihr, ~2,8 s): ein kleiner Wecker,
+        // acht rasche Schläge auf eine helle Schale (1,45 kHz mit den Teiltönen 2,76 und 5,4), abwechselnd etwas lauter.
+        for (let i = 0; i < 8; i++) {
+          const at = i * 0.35;
+          const g = i % 2 === 0 ? 0.1 : 0.075;
+          v.tone('sine', 1450, 1444, 0.3, g, { at, attack: 0.002 })
+            .tone('sine', 1450 * 2.76, 1450 * 2.74, 0.16, g * 0.4, { at, attack: 0.001 })
+            .tone('sine', 1450 * 5.4, 1450 * 5.36, 0.07, g * 0.2, { at, attack: 0.001 });
+        }
+        break;
+      }
+      // --- Seifenwerk ---
+      case 'blase': {
+        // Eine Seifenblase schließt das Kart ein (bzw., höher: es fliegt durch einen Pustering): Die Seifenhaut zieht sich
+        // zu – ein runder Sinus, der von 240 auf 620 Hz hinaufgleitet und dabei wabbelt (Vibrato 7 Hz), mit leiser Quinte
+        // darüber; ein schimmerndes Rauschband zieht mit hinauf, am Ende glitzern zwei hohe Töne. Tonhöhe: pitch.
+        const p = this.pitch;
+        v.tone('sine', 240 * p, 620 * p, 0.38, 0.28, { attack: 0.02, vibHz: 7, vibDepth: 0.05 })
+          .tone('sine', 360 * p, 930 * p, 0.3, 0.08, { at: 0.03, attack: 0.02, vibHz: 7.5, vibDepth: 0.05 })
+          .noise(900 * p, 3200 * p, 0.35, 0.07, { q: 2.2, attack: 0.08 })
+          .notes('triangle', [[88, 0.18, 0.08], [93, 0.24, 0.12]], 0.04);
+        break;
+      }
+      case 'blase-platzt': {
+        // Die Blase platzt: ein trockenes „Plopp“ – ein ganz kurzer Knall aus hohem Rauschen und ein Klick, der von 1,3 kHz
+        // auf 180 Hz fällt –, danach sprüht die Seifenhaut als feiner Nebel (hohes Rauschband) und ein paar Tröpfchen
+        // perlen ab (vier kurze, hohe Sinustöne).
+        v.noise(4200, 2500, 0.04, 0.32, { type: 'highpass', attack: 0.001 })
+          .tone('sine', 1300, 180, 0.05, 0.25, { attack: 0.001 })
+          .noise(6000, 3000, 0.25, 0.05, { q: 1.5, at: 0.02, attack: 0.01 })
+          .notes('sine', [[96, 0.05, 0.04], [91, 0.09, 0.04], [99, 0.13, 0.03], [94, 0.17, 0.04]], 0.05);
+        break;
+      }
+      case 'schaum': {
+        // Ein Schaumberg quillt aus seinem Bodengitter (ortsfest): ein weiches, dumpfes Aufwallen (braunes Rauschen hinter
+        // einem Tiefpass, das anschwillt) und darin ein Blubbern – acht kurze Sinustöne, die je ein Stück hinaufschnellen,
+        // in unregelmäßiger Höhe, immer heller.
+        v.noise(500, 900, 0.9, 0.18, { type: 'lowpass', brown: true, attack: 0.25 });
+        [320, 470, 390, 560, 430, 680, 520, 760].forEach((hz, i) => v.tone('sine', hz, hz * 1.6, 0.07, 0.09, { at: 0.06 + i * 0.09, attack: 0.005 }));
+        break;
+      }
+      // --- Zirkuskuppel ---
+      case 'kanone': {
+        // Die Kanone schießt (ortsfest an der Mündung, im ganzen Zelt): ein dumpfer Knall – Sinus-Stoß, der von 110 auf 38 Hz
+        // fällt, darüber ein Druckstoß aus braunem Rauschen (Tiefpass, sehr kurz angerissen) und der Knall selbst (helles
+        // Rauschen, 20 ms) –, danach zischt das Pulver ab (Hochpass-Rauschen, das ausläuft) und die Kuppel hallt nach (leises,
+        // tiefes Rauschen, 1,2 s). Ganz am Ende ein kleines Pfeifen: das Kart fliegt (Sinus, der ansteigt und leiser wird).
+        v.tone('sine', 110, 38, 0.6, 0.55, { attack: 0.002 })
+          .noise(420, 120, 0.35, 0.5, { type: 'lowpass', brown: true, attack: 0.001 })
+          .noise(3200, 1800, 0.05, 0.3, { q: 0.7, attack: 0.001 })
+          .noise(5200, 7400, 0.5, 0.08, { type: 'highpass', at: 0.04, attack: 0.02 })
+          .noise(260, 160, 1.3, 0.14, { q: 0.8, brown: true, at: 0.08, attack: 0.15 })
+          .tone('sine', 900, 1500, 0.5, 0.025, { at: 0.18, attack: 0.08 });
+        break;
+      }
+      case 'trommel': {
+        // Trommelwirbel (ortsfest an der Kanone, ~1 s): eine kleine Trommel schlägt dichte, leicht ungleich starke Schläge
+        // (Bandpass-Rauschen um 1,9 kHz mit kurzem Fellbauch um 210 Hz), erst leise, dann immer lauter; mit dem letzten
+        // Schlag ein Beckenschlag (breites Hochpass-Rauschen mit langem Ausklang) und eine tiefe Pauke darunter.
+        const n = 26;
+        for (let i = 0; i < n; i++) {
+          const at = i * 0.034;
+          const g = 0.05 + (0.13 * i) / n + (i % 2) * 0.02;
+          v.noise(1900, 1600, 0.03, g, { q: 1.6, at, attack: 0.001 }).tone('triangle', 210, 170, 0.03, g * 0.5, { at, attack: 0.001 });
+        }
+        v.noise(6800, 5200, 0.9, 0.16, { type: 'highpass', at: n * 0.034, attack: 0.002 })
+          .tone('sine', 82, 60, 0.45, 0.3, { at: n * 0.034, attack: 0.003 });
+        break;
+      }
+      case 'tusch': {
+        // Tusch (am landenden Kart, ~1,2 s): die Kapelle schlägt drei kurze Akkorde an und hält den letzten – Blech aus
+        // verstimmten Sägezähnen (C-Dur in enger Lage, zuletzt mit der Oktave), darunter die Tuba (Dreieck) und zu jedem Schlag
+        // ein Beckenschlag; der letzte Akkord bekommt ein Vibrato und klingt aus.
+        const akk = [60, 64, 67];
+        const at = [0, 0.13, 0.26];
+        for (let i = 0; i < 3; i++) {
+          const len = i === 2 ? 0.9 : 0.1;
+          for (const m of i === 2 ? [...akk, 72] : akk) {
+            const f = 440 * Math.pow(2, (m - 69) / 12);
+            v.tone('sawtooth', f, f, len, 0.045, { at: at[i], attack: 0.01, vibHz: i === 2 ? 6 : 0, vibDepth: i === 2 ? 0.006 : 0, sustain: i === 2 ? 0.55 : 0 })
+              .tone('sawtooth', f * 1.004, f * 1.004, len, 0.035, { at: at[i], attack: 0.012, sustain: i === 2 ? 0.55 : 0 });
+          }
+          v.tone('triangle', 65.4, 65.4, len, 0.2, { at: at[i], attack: 0.005 }).noise(7200, 6000, i === 2 ? 0.8 : 0.2, 0.09, { type: 'highpass', at: at[i], attack: 0.002 });
+        }
         break;
       }
       case 'cone': {

@@ -3,7 +3,7 @@
 // und laden den Drift schnell, Stahl ist schnell und glatt, Fels und der
 // Stadtasphalt kleben. Die KI plant mit denselben Werten.
 
-export type SurfaceId = 'asphalt' | 'wood' | 'sand' | 'dirt' | 'gravel' | 'grass' | 'rock' | 'metal' | 'cobble' | 'neon' | 'snow' | 'ice' | 'regolith' | 'panel' | 'marble' | 'meadow' | 'band' | 'concrete' | 'bark' | 'tiles' | 'straw';
+export type SurfaceId = 'asphalt' | 'wood' | 'sand' | 'dirt' | 'gravel' | 'grass' | 'rock' | 'metal' | 'cobble' | 'neon' | 'snow' | 'ice' | 'regolith' | 'panel' | 'marble' | 'meadow' | 'band' | 'concrete' | 'bark' | 'tiles' | 'straw' | 'soap';
 
 export interface Surface {
   id: SurfaceId;
@@ -23,6 +23,8 @@ export interface Surface {
    * das Kart zeigt schon in die Kurve, rutscht aber noch geradeaus weiter – man fährt mit dem Heck voraus.
    */
   turn?: number;
+  /** Faktor auf die Wirkung des Gefälles (ohne Angabe 1): Auf der Seifenbahn zieht es bergab viel stärker – wie auf einer Rutsche. */
+  slope?: number;
 }
 
 /** Reihenfolge = Nummer im Feld Track.surf. */
@@ -72,6 +74,10 @@ export const SURFACES: Surface[] = [
   // Stroh (Dächerjagd: die Markthalle): Stroh und Sägespäne zwischen den Ständen – zäh wie das hohe Gras der Almwiese; eine
   // Abkürzung hindurch lohnt sich nur mit Schub (der hebt die Bremswirkung des Untergrunds auf, siehe sim.ts).
   { id: 'straw', name: 'Stroh', grip: 0.82, speed: 0.56, accel: 0.66, brake: 0.9, charge: 0.2 },
+  // Seifenbahn (Seifenwerk): eine Rinne mit glattem Seifenfilm – schneller als alles andere, aber kaum Halt und kaum Bremse.
+  // Anders als auf Eis dreht auch die Nase träge (das Kart schiebt über die Vorderräder), und das Gefälle zieht wie auf einer
+  // Rutsche: bergab schießt es los, bergauf verhungert es. Steilkurven und die hohen Ränder halten es in der Rinne.
+  { id: 'soap', name: 'Seifenbahn', grip: 0.6, speed: 1.08, accel: 0.8, brake: 0.35, charge: 0.5, turn: 0.82, slope: 2.6 },
 ];
 
 export const SURFACE_INDEX = Object.fromEntries(SURFACES.map((s, i) => [s.id, i])) as Record<SurfaceId, number>;

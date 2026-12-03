@@ -25,7 +25,8 @@ import {
 import { AI_MEDIUM, botCmd, botSpeed, newBrain, rubberBand, type BotBrain, type BotContext } from './ai';
 import { plannerHelper } from './plannerHelper';
 import { AutoPilot, autoPath, obstacles } from './planner';
-import { SIZE_MASS, sizeClass, sizeScale } from './mechanics';
+import { SIZE_MASS, SPRING_PERFECT, sizeClass, sizeScale } from './mechanics';
+import { BLASE_GRACE, BLASE_RADIUS } from './blasen';
 import {
   BOMB_FUSE,
   BOMB_PASS_LOCK,
@@ -60,6 +61,7 @@ import {
   EV_HIT,
   EV_ITEM_READY,
   EV_LAND,
+  springEvent,
   EV_PAD,
   EV_TURBO,
   EV_USE_BOOST,
@@ -122,6 +124,7 @@ import {
   gridState,
   flattenKart,
   hitKart,
+  popBlase,
   newState,
   stallKart,
   stepKart,
@@ -130,7 +133,9 @@ import {
   type KartState,
   type StepEnv,
   BTN_ITEM,
+  ROCKET_TICKS,
 } from './sim';
+import { boardLift } from './brett';
 import {
   EDGE_GAP,
   EDGE_GLIDE,
@@ -141,6 +146,7 @@ import {
   TRACK,
   centerHeight,
   groundNow,
+  trampLanding,
   hazardLat,
   proj,
   projectOnTrack,
@@ -541,6 +547,7 @@ export class HostGame implements GameView {
         this.botCtx.place = k.place;
         this.botCtx.smoke = this.inSmoke(k.state);
         this.botCtx.boxes = this.boxTimers;
+        this.botCtx.mod = this.mod;
         // (Der Bohrer prallt am Führenden ab, solange der einen Stoßfänger hat oder gold ist.)
         const lead = this.drillTarget(k.slot);
         this.botCtx.leaderSafe = !!lead && (lead.state.guard > 0 || lead.state.gold > 0);
@@ -616,7 +623,7 @@ export class HostGame implements GameView {
   /** Kart darf versetzt, getroffen oder beworfen werden (fährt, ist nicht gerade in der Luft verwandelt usw.). */
   private plain(k: HostKart): boolean {
     const s = k.state;
-    return !k.finished && s.respawn === 0 && s.rocket === 0 && s.tow === 0 && s.hook === 0 && s.robot === 0;
+    return !k.finished && s.respawn === 0 && s.rocket === 0 && s.tow === 0 && s.hook === 0 && s.robot === 0 && s.blase === 0;
   }
 
   /** Ein Kart einen Satz nach oben machen lassen (Knall, Rempler unter Riesen). */
@@ -914,7 +921,9 @@ export class HostGame implements GameView {
     k.state.x = t.px[seg] + rightX(t, seg) * lat;
     k.state.z = t.pz[seg] + rightZ(t, seg) * lat;
     // up: so viele Meter über der Fahrbahn loslassen (das Kart fällt oder sinkt dann von dort)
-    k.state.y = t.py[seg] + lat * t.bank[seg] + up;
+    // (Auf einem Kippbrett oder Ponton zählt die Fahrbahn, wie sie gerade liegt.)
+    const g = t.boards.length > 0 ? groundNow(t, seg, 0, lat, this.tick - this.goTick) : NO_GROUND;
+    k.state.y = (g === NO_GROUND ? t.py[seg] + lat * t.bank[seg] : g) + up;
     k.state.heading = Math.atan2(t.tx[seg], t.tz[seg]);
     k.state.vx = k.state.vy = k.state.vz = 0;
     k.progress = addProgress(t, k.progress, before, seg);
@@ -1002,6 +1011,10 @@ export class HostGame implements GameView {
     if (ev & EV_WALL) this.fx(k, 'wall');
     if (ev & EV_LAND) this.fx(k, 'land');
     if (ev & EV_FALL) this.fx(k, 'fall');
+    // Trampolin: Federn spürt man – perfekt getimt wie einen Schub.
+    const spring = springEvent(k.state);
+    if (spring & SPRING_PERFECT) this.fx(k, 'boost');
+    else if (spring !== 0) this.fx(k, 'land');
 
     if (!k.finished && this.phase === RACE_RUNNING && k.progress >= this.laps * TRACK.n) {
       k.finished = true;
@@ -1425,10 +1438,15 @@ export class HostGame implements GameView {
     const time = this.tick - this.goTick;
     const room = (k: number): number => Math.max(0, t.rh[k] - 1);
     const latAt = (k: number): number => Math.max(-room(k), Math.min(room(k), lat));
-    let g = groundNow(t, seg, 0, latAt(seg), time);
+    // (Durch ein Trampolin bricht er nicht – das Tuch ist kein Boden für ihn: dann ein Stück weiter vorn.)
+    const solid = (k: number): number => {
+      const g = groundNow(t, k, 0, latAt(k), time);
+      return trampLanding(t, k, latAt(k), g) >= 0 ? NO_GROUND : g;
+    };
+    let g = solid(seg);
     for (let i = 0; i < 80 && g === NO_GROUND; i++) {
       seg = walk(t, seg, 1, route);
-      g = groundNow(t, seg, 0, latAt(seg), time);
+      g = solid(seg);
     }
     // (Nirgends Boden in der Nähe: dort, wo man nach einem Sturz wieder aufgesetzt würde.)
     if (g === NO_GROUND) for (let i = 0; i < 400 && (t.respawn[seg] !== seg || (t.edge[seg] & EDGE_GAP) !== 0); i++) seg = t.next[seg];
@@ -1498,6 +1516,8 @@ export class HostGame implements GameView {
     s.aimX = t.px[seg] + rightX(t, seg) * lat;
     s.aimZ = t.pz[seg] + rightZ(t, seg) * lat;
     s.aimY = centerHeight(t, seg, 0) + lat * t.bank[seg] + 0.6;
+    // (Auf einem Kippbrett: so, wie die Platte bei der Landung liegt.)
+    if (t.boards.length > 0) s.aimY += boardLift(t, seg, 0, lat, this.tick - this.goTick + Math.max(0, ROCKET_TICKS + 1 - s.rocket));
   }
 
   /**
@@ -1772,6 +1792,12 @@ export class HostGame implements GameView {
       } else if (th.kind === THING_OIL) {
         radius = OIL_RADIUS;
         reach = 0.6;
+        // (Auf einem Kippbrett hebt und senkt sich der Fleck mit der Platte.)
+        if (t.boards.length > 0 && th.seg < t.total && t.boardOf[th.seg] >= 0) {
+          projectOnTrack(t, th.x, th.z, th.seg);
+          const g = groundNow(t, proj.seg, proj.along, proj.lat, this.tick - this.goTick);
+          if (g !== NO_GROUND) th.y = g;
+        }
       } else if (th.kind === THING_TOP) {
         // Brummkreisel: der Strecke folgen, seitlich auf das Ziel zuhalten
         const target = th.target >= 0 ? this.karts.get(th.target) : undefined;
@@ -1887,6 +1913,44 @@ export class HostGame implements GameView {
     }
   }
 
+  /**
+   * Seifenblase (Seifenwerk, blasen.ts): Berühren sich zwei Blasen, weichen sie sanft auseinander (wie echte Seifenblasen –
+   * sie platzen nicht). Berührt ein Kart ohne Blase eine fertig gewachsene Blase, platzt sie: Das Kart darin fällt.
+   */
+  private blasenStoss(a: HostKart, b: HostKart): void {
+    const sa = a.state;
+    const sb = b.state;
+    const ra = sa.blase > 0 ? BLASE_RADIUS : KART_RADIUS;
+    const rb = sb.blase > 0 ? BLASE_RADIUS : KART_RADIUS;
+    const dx = sb.x - sa.x;
+    const dy = sb.y + (sb.blase > 0 ? 0.9 : 0.4) - (sa.y + (sa.blase > 0 ? 0.9 : 0.4));
+    const dz = sb.z - sa.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d >= ra + rb || d < 1e-6) return;
+    if (sa.blase > 0 && sb.blase > 0) {
+      // Auseinanderschieben – quer zum Weg genügt: Längs gleiten beide ohnehin mit demselben Tempo.
+      const h = Math.hypot(dx, dz);
+      if (h < 1e-6) return;
+      const push = (ra + rb - d) / 2;
+      sa.x -= (dx / h) * push;
+      sa.z -= (dz / h) * push;
+      sb.x += (dx / h) * push;
+      sb.z += (dz / h) * push;
+      if (a.bumpCooldown === 0 && b.bumpCooldown === 0) {
+        a.bumpCooldown = 25;
+        b.bumpCooldown = 25;
+        this.fx(a, 'bump');
+        this.fx(b, 'bump');
+      }
+      return;
+    }
+    const inside = sa.blase > 0 ? a : b;
+    if (inside.state.blase <= BLASE_GRACE) return;
+    popBlase(inside.state);
+    this.fx(a, 'bump');
+    this.fx(b, 'bump');
+  }
+
   /** Rempler: Karts schieben sich auseinander und tauschen Tempo entlang der Stoßrichtung. */
   private collideKarts(): void {
     const list = [...this.karts.values()];
@@ -1897,6 +1961,11 @@ export class HostGame implements GameView {
         if (a.finished || b.finished || a.state.respawn > 0 || b.state.respawn > 0) continue;
         // Eine Rakete (beim Verwandeln wie im Flug) rempelt niemanden und wird nicht angerempelt.
         if (a.state.rocket > 0 || b.state.rocket > 0) continue;
+        // Seifenblase (Seifenwerk): Zwei Blasen prallen sanft voneinander ab; ein Kart ohne Blase bringt sie zum Platzen.
+        if (a.state.blase > 0 || b.state.blase > 0) {
+          this.blasenStoss(a, b);
+          continue;
+        }
         // Wer am Drachen hängt, fegt die anderen beiseite und wird selbst nicht aufgehalten (ein Gold-Kart auch nicht).
         if (a.state.tow > 0 || b.state.tow > 0) {
           const tower = a.state.tow > 0 ? a : b;

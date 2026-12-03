@@ -1,6 +1,6 @@
 // Öffentliche Typen des Audio-Moduls.
 
-export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'results';
+export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus' | 'results';
 
 export type SfxName =
   | 'ui-click'
@@ -133,6 +133,34 @@ export type SfxName =
   | 'beep' // Startrampe: der Countdown piept über die Lautsprecher des Platzes (die letzten zehn Sekunden vor jedem Start, überall zu hören): sauberer Piepton mit leisem Nachhall (~0,3 s)
   | 'liftoff' // Startrampe: eine Rakete hebt ab (ortsfest an der Rakete, auf dem ganzen Platz zu hören): Zündstoß, brüllende Triebwerke, Knattern des Abgasstrahls, dann leiser und dunkler (~4 s)
   | 'crawler' // Startrampe: der Raupentransporter fährt (ortsfest, etwa alle 0,42 s, solange man in der Nähe ist): Dieselbrummen und das Rasseln der Kettenglieder (verschmilzt zu einem Bett)
+  | 'boing' // Trampolin: ein Kart federt (auch fremde): dumpfer Tuchschlag, ein federnd hochschnellender Ton mit Wackeln, das Klirren der Federn (~0,5 s); Tonhöhe nach Stärke (pitch)
+  | 'boing-perfect' // Trampolin, perfekt getimt: derselbe Federschlag, heller, dazu ein aufsteigender Glitzer-Dreiklang und ein Schubrauschen (~0,7 s)
+  | 'flipper' // Flipperhalle: ein Flipperarm schlägt (ortsfest am Arm): hartes Klacken der Spule, dumpfer Schlag, metallisches Nachklingen (~0,3 s)
+  | 'bumper' // Flipperhalle: ein Pilzbumper stößt ein Kart ab (ortsfest am Pilz): elektrischer Knall mit Brummen, heller Glockenton mit Quinte (~0,4 s)
+  | 'ball' // Flipperhalle: die Stahlkugel rollt in der Nähe (ortsfest an ihr, etwa alle 0,35 s): tiefes Rollen mit metallischem Klirren (verschmilzt zu einem Bett)
+  | 'ballwarn' // Flipperhalle: die Kugel kommt gleich über die Fahrbahn vor dem eigenen Kart: zweimal ein heller Zweiklang wie eine Spielhallenglocke (~0,45 s)
+  | 'multiball' // Flipperhalle: Multiball beginnt (überall zu hören): Sirene nach oben, dann ein schneller Dur-Lauf über zwei Oktaven mit Glitzern (~1,3 s)
+  | 'ratchet' // Kippbrett: Ansage vor dem Kippen (ortsfest in der Mitte des Bretts, im ganzen Park): eine Sperrklinke rattert immer dichter über ein Zahnrad, darunter ächzt das Brett (~2 s)
+  | 'tilt' // Kippbrett: das Brett kippt (ortsfest, 3,5 s): langes tiefes Knarzen, nachgebende Bohlen, Rumpeln, mahlende Zahnstangen, am Ende ein dumpfer Stoß
+  | 'marble' // Kippbrett: eine Stahlkugel rollt los (ortsfest an ihr, ~2,4 s): schweres Rollen über Holz, Klopfen der Fugen, leiser metallischer Nachklang
+  | 'organkey' // Orgelwerk: ein Kart rollt auf eine Taste der Tastenbrücke (auch fremde): kurzer Orgelton aus drei Pfeifenreihen mit „Spucken“ und Tastenklack (~0,4 s); Tonhöhe pitch (1 = a')
+  | 'inhale' // Orgelwerk: die Pfeifen im Windschacht holen Luft (ortsfest, zwei Schläge bevor sie blasen): anschwellendes Einatmen, Ansaugen der Bälge (~0,8 s)
+  | 'pipes' // Orgelwerk: die Pfeifen im Windschacht blasen (ortsfest, auf der Eins jeder Viertaktgruppe): tiefer Orgelakkord in a-Moll mit fauchendem Wind (~2,4 s)
+  | 'timpani' // Orgelwerk: ein Kart federt auf einer Pauke (auch fremde): gestimmter Kesselton mit dumpfem Anschlag, dann ein abschwellender Wirbel (~1 s); Tonhöhe nach Stärke (pitch)
+  | 'timpani-perfect' // Orgelwerk, perfekt getimt: der Wirbel schwillt an, zweiter Schlag und Schubrauschen (~1,1 s)
+  | 'drawstop' // Orgelwerk: der Registerzug an der Mündung zum Windschacht wird gezogen (pitch 1: Schleifen, hölzernes Klonk, Wind strömt ein) bzw. hineingeschoben (pitch < 1: tiefer, ohne Wind)
+  | 'blase' // Seifenwerk: eine Seifenblase schließt ein Kart ein (auch fremde) bzw. es fliegt durch einen Pustering (pitch höher): wabbelnd hinaufgleitender Ton, Schimmer (~0,4 s)
+  | 'blase-platzt' // Seifenwerk: die Blase platzt (an der Landung oder getroffen): trockenes „Plopp“, Sprühnebel, abperlende Tröpfchen (~0,25 s)
+  | 'schaum' // Seifenwerk: ein Schaumberg quillt aus seinem Gitter (ortsfest): dumpfes Aufwallen mit Blubbern (~0,9 s)
+  | 'escapement' // Uhrturm: das Hemmungsrad rückt einen Zahn weiter (ortsfest an ihm, alle 0,5 s): abwechselnd ein heller „Tick“ und ein tieferes „Tack“ mit dumpfem Nachdruck des Rads (~0,2 s)
+  | 'chime' // Uhrturm: Viertelstunden-Geläut, wenn der Minutenzeiger losschwenkt (ortsfest am Zifferblatt, überall zu hören): vier kleine Glocken in d-Moll, vier Fassungen reihum (~3,2 s)
+  | 'hourchime' // Uhrturm: Stundengeläut vor dem Glockenschlag (ortsfest am Zifferblatt, überall zu hören): zwei Gänge der kleinen Glocken, der zweite endet auf dem Grundton (~4,6 s)
+  | 'handclunk' // Uhrturm: der Minutenzeiger rastet ein (ortsfest an seiner Achse): Sperrklinke, schwerer Eisenschlag, der Balken schwingt nach (~1 s)
+  | 'hourbell' // Uhrturm: die große Glocke schlägt die Stunde (ortsfest in der Glockenstube, überall zu hören) – das ist der Stoß: tiefer Schlag mit langem Nachklang (~5 s)
+  | 'gatebell' // Uhrturm: die Schranke der Zeigerbrücke bimmelt, kurz bevor sie schließt (ortsfest an ihr): helles, rasches Läuten (~2,8 s)
+  | 'kanone' // Zirkuskuppel: die Kanone schießt ein Kart ab (ortsfest an der Mündung, im ganzen Zelt): dumpfer Knall mit Druckstoß, Pulverzischen, Nachhall unter der Kuppel (~1,4 s)
+  | 'trommel' // Zirkuskuppel: Trommelwirbel – gleich zielt die Kanone auf das Podest (ortsfest an der Kanone, im ganzen Zelt): Wirbel, der anschwillt, am Ende ein Beckenschlag (~1 s)
+  | 'tusch' // Zirkuskuppel: Volltreffer – ein Kart landet aus der Kanone auf dem Podest: Tusch der Kapelle, drei Blechbläser-Akkordschläge mit Beckenschlag (~1,2 s)
   | 'wind' // Fahrtwind im Gleitflug, nur eigenes Kart (wird etwa alle 0,42 s aufgerufen und verschmilzt zu einem Rauschen)
   | 'win'
   | 'lose'; // Ergebnis: Platz 1 bzw. hinten
