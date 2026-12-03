@@ -37,7 +37,7 @@ import {
   turnAngle,
 } from '../../src/game/mechanics';
 import { AI_EASY, AI_HARD, AI_LEVEL_NAMES, AI_MEDIUM, AI_PRO, AI_VERY_EASY, botCmd, newBrain, trampPlan } from '../../src/game/ai';
-import { BTN_DRIFT, EV_FALL, EV_RESPAWNED, EV_WALL, FLAG_AIR, gridState, springEvent, stepKart, type Cmd, type KartState } from '../../src/game/sim';
+import { BTN_DRIFT, EV_FALL, EV_RESPAWNED, EV_WALL, gridState, springEvent, stepKart, type Cmd, type KartState } from '../../src/game/sim';
 import { withoutMechanics } from './helpers';
 
 const UHR = TRACK_DEFS.findIndex((d) => d.id === 'uhrturm');

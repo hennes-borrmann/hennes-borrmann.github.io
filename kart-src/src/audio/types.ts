@@ -1,6 +1,6 @@
 // Öffentliche Typen des Audio-Moduls.
 
-export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'uhrturm' | 'results';
+export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'uhrturm' | 'results';
 
 export type SfxName =
   | 'ui-click'
@@ -138,6 +138,9 @@ export type SfxName =
   | 'ratchet' // Kippbrett: Ansage vor dem Kippen (ortsfest in der Mitte des Bretts, im ganzen Park): eine Sperrklinke rattert immer dichter über ein Zahnrad, darunter ächzt das Brett (~2 s)
   | 'tilt' // Kippbrett: das Brett kippt (ortsfest, 3,5 s): langes tiefes Knarzen, nachgebende Bohlen, Rumpeln, mahlende Zahnstangen, am Ende ein dumpfer Stoß
   | 'marble' // Kippbrett: eine Stahlkugel rollt los (ortsfest an ihr, ~2,4 s): schweres Rollen über Holz, Klopfen der Fugen, leiser metallischer Nachklang
+  | 'blase' // Seifenwerk: eine Seifenblase schließt ein Kart ein (auch fremde) bzw. es fliegt durch einen Pustering (pitch höher): wabbelnd hinaufgleitender Ton, Schimmer (~0,4 s)
+  | 'blase-platzt' // Seifenwerk: die Blase platzt (an der Landung oder getroffen): trockenes „Plopp“, Sprühnebel, abperlende Tröpfchen (~0,25 s)
+  | 'schaum' // Seifenwerk: ein Schaumberg quillt aus seinem Gitter (ortsfest): dumpfes Aufwallen mit Blubbern (~0,9 s)
   | 'escapement' // Uhrturm: das Hemmungsrad rückt einen Zahn weiter (ortsfest an ihm, alle 0,5 s): abwechselnd ein heller „Tick“ und ein tieferes „Tack“ mit dumpfem Nachdruck des Rads (~0,2 s)
   | 'chime' // Uhrturm: Viertelstunden-Geläut, wenn der Minutenzeiger losschwenkt (ortsfest am Zifferblatt, überall zu hören): vier kleine Glocken in d-Moll, vier Fassungen reihum (~3,2 s)
   | 'hourchime' // Uhrturm: Stundengeläut vor dem Glockenschlag (ortsfest am Zifferblatt, überall zu hören): zwei Gänge der kleinen Glocken, der zweite endet auf dem Grundton (~4,6 s)

@@ -11,6 +11,7 @@ import { TALSPERRE_STUECK } from '../../src/audio/stuecke/talsperre';
 import { KRISTALL_STUECK } from '../../src/audio/stuecke/kristall';
 import { RAMPE_STUECK } from '../../src/audio/stuecke/rampe';
 import { KIPPBRETT_STUECK } from '../../src/audio/stuecke/kippbrett';
+import { SEIFE_STUECK } from '../../src/audio/stuecke/seife';
 import { UHRTURM_STUECK } from '../../src/audio/stuecke/uhrturm';
 import { BAUM_STUECK } from '../../src/audio/stuecke/baum';
 import { DAECHER_STUECK } from '../../src/audio/stuecke/daecher';
@@ -43,6 +44,7 @@ const STUECKE: { schluessel: MusicId; def: SongDef }[] = [
   { schluessel: 'daecher', def: DAECHER_STUECK },
   { schluessel: 'rampe', def: RAMPE_STUECK },
   { schluessel: 'kippbrett', def: KIPPBRETT_STUECK },
+  { schluessel: 'seife', def: SEIFE_STUECK },
   { schluessel: 'uhrturm', def: UHRTURM_STUECK },
 ];
 
