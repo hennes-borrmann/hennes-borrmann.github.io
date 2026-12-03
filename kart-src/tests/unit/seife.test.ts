@@ -12,7 +12,10 @@
 //   – Strudel: wer innen liegen bleibt, wird in den Abfluss gezogen;
 //   – Schwämme: die Kette ist für jede Stärke planbar, keine KI-Stufe stürzt, Timing am Schwamm der Schaumgasse lohnt;
 //   – Optik (in Node gebaut): Schwamm-Optik an allen Trampolinen, die Blase ums Kart wächst und zerplatzt, Schaumberge quellen
-//     im Takt.
+//     im Takt;
+//   – Werksgelände: Boden je Rasterfeld (Kachelhöfe im Schachbrett, Pflaster, Lavendel vor dem Zaun, Bad in der Tiefe);
+//     die Kulisse steht nirgends auf der Fahrbahn und bleibt auf jeder Detailstufe in ihrem Rahmen (Zeichenaufrufe, Dreiecke),
+//     aus den Schornsteinen steigen Blasen.
 
 import * as THREE from 'three';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -576,6 +579,114 @@ describe('Seifenwerk: Optik', () => {
       expect(pulseActive(p, off)).toBe(false);
       expect(!m.visible || m.scale.y < 0.4).toBe(true);
       view.dispose();
+    }
+  });
+});
+
+describe('Seifenwerk: Werksgelände', () => {
+  it('Boden: Kachelhöfe im Schachbrett, sonst Pflaster; Lavendel vor dem Zaun; tief und steil gekachelt wie ein Bad', async () => {
+    const { HOEFE, ZAUN, seifeBoden } = await import('../../src/render/mechanics/seife');
+    const g: [number, number, number][] = [
+      [0.1, 0, 0],
+      [0, 0.1, 0],
+      [0, 0, 0.1],
+      [0.1, 0.1, 0],
+    ];
+    const cell = 7.5;
+    const boden = seifeBoden(g, -453, -423, cell);
+    const key = (c: number[]): string => c.map((v) => v.toFixed(3)).join(',');
+    const mitte = (ix: number, iz: number): [number, number] => [-453 + (ix + 0.5) * cell, -423 + (iz + 0.5) * cell];
+    // Beide Dreiecke eines Felds gleich (ihre Mitten liegen im selben Feld), Nachbarfelder im Hof verschieden
+    for (const h of HOEFE) {
+      const ix = Math.floor(((h.x0 + h.x1) / 2 + 453) / cell);
+      const iz = Math.floor(((h.z0 + h.z1) / 2 + 423) / cell);
+      const [x, z] = mitte(ix, iz);
+      expect(key(boden(x - 2, z - 2, 2, 1))).toBe(key(boden(x + 2, z + 2, 2, 1)));
+      const [x2, z2] = mitte(ix + 1, iz);
+      expect(key(boden(x, z, 2, 1))).not.toBe(key(boden(x2, z2, 2, 1)));
+      expect(g.map(key)).not.toContain(key(boden(x, z, 2, 1)));
+    }
+    // Pflaster: die beiden Pflasterfarben des Themas im Wechsel (weit weg von Höfen und Zaun)
+    const [px, pz] = mitte(Math.floor((60 + 453) / cell), Math.floor((-300 + 423) / cell));
+    const [qx, qz] = mitte(Math.floor((60 + 453) / cell) + 1, Math.floor((-300 + 423) / cell));
+    expect([key(boden(px, pz, 2, 1)), key(boden(qx, qz, 2, 1))].sort()).toEqual([key(g[1]), key(g[3])].sort());
+    // Vor dem Zaun Lavendel (in Reihen), auch am abfallenden Rand des Rasters
+    for (const [x, z] of [[ZAUN.x0 - 20, 0], [ZAUN.x1 + 20, 0], [0, ZAUN.z0 - 20], [0, ZAUN.z1 + 20]]) {
+      const reihen = [key(boden(x, z, -4, 0.95)), key(boden(x, z + cell, -4, 0.95))];
+      expect(reihen).toContain(key(g[0]));
+      expect(reihen[0]).not.toBe(reihen[1]);
+    }
+    // Tief (Seifenbahn, Wanne, Becken) oder steil: Kacheln des Bads, nie Pflaster
+    for (const [y, up] of [[-3, 1], [2, 0.5]]) {
+      const c = key(boden(px, pz, y, up));
+      expect([key(g[1]), key(g[3]), key(g[0])]).not.toContain(c);
+    }
+  });
+
+  it('Kulisse: nichts auf der Fahrbahn, Zeichenaufrufe und Dreiecke im Rahmen, Blasen steigen aus den Schornsteinen', async () => {
+    const { buildSeifeLife } = await import('../../src/render/life/seife');
+    const t = setTrack(TI);
+    const clearance = (x: number, z: number): number => {
+      let best = Infinity;
+      for (let k = 0; k < t.total; k += 2) best = Math.min(best, Math.hypot(x - t.px[k], z - t.pz[k]) - t.wh[k]);
+      return best;
+    };
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let k = 0; k < t.total; k++) {
+      minX = Math.min(minX, t.px[k]);
+      maxX = Math.max(maxX, t.px[k]);
+      minZ = Math.min(minZ, t.pz[k]);
+      maxZ = Math.max(maxZ, t.pz[k]);
+    }
+    const center = new THREE.Vector3((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
+    const fx = { puffs: 0, puff() { this.puffs++; }, spark() {} };
+    // Rahmen je Stufe: Zeichenaufrufe (Netze), Dreiecke (Instanzen voll gezählt, Konturen doppelt)
+    const rahmen = [
+      { calls: 6, tris: 20000 },
+      { calls: 8, tris: 37000 },
+      { calls: 8, tris: 46000 },
+    ];
+    for (const detail of [0, 1, 2]) {
+      const world = { track: t, detail, groundY: () => 2, clearance, center };
+      const life = buildSeifeLife(world as never);
+      let calls = 0;
+      let tris = 0;
+      let nah = Infinity;
+      let blasen: THREE.InstancedMesh | null = null;
+      life.group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        const g = m.geometry;
+        const n = (g.index ? g.index.count : g.getAttribute('position').count) / 3;
+        const inst = (m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1;
+        calls++;
+        tris += n * inst;
+        if ((m.material as THREE.Material).transparent && !blasen) blasen = m as THREE.InstancedMesh;
+        // Feststehende Bauten (das größte Netz mit Kontur): keine Ecke näher als 1 m an einer Fahrbahn
+        if (!(m as THREE.InstancedMesh).isInstancedMesh && m.children.some((c) => c.name === 'outline') && n > 1000) {
+          const p = g.getAttribute('position');
+          for (let i = 0; i < p.count; i += 3) nah = Math.min(nah, clearance(p.getX(i), p.getZ(i)));
+        }
+      });
+      expect(calls).toBeLessThanOrEqual(rahmen[detail].calls);
+      expect(tris).toBeLessThanOrEqual(rahmen[detail].tris);
+      expect(nah).toBeGreaterThan(1);
+      // Blasen: dieselbe Blase steht einen Augenblick später höher (sie steigen)
+      expect(blasen).not.toBeNull();
+      const b = blasen as unknown as THREE.InstancedMesh;
+      const y = (time: number, i: number): number => {
+        life.update(time, 1 / 60, new THREE.Vector3(), fx as never);
+        const m = new THREE.Matrix4();
+        b.getMatrixAt(i, m);
+        return new THREE.Vector3().setFromMatrixPosition(m).y;
+      };
+      expect(y(10.3, 0)).toBeGreaterThan(y(10, 0));
+      expect(y(10, 0)).toBeGreaterThan(20);
+      expect(fx.puffs).toBeGreaterThan(0);
+      life.dispose();
     }
   });
 });

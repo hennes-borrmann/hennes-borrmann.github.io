@@ -34,7 +34,7 @@ import { PLATZ } from '../game/tracks/rampe';
 import { inLake, landCut, landHeight } from './life/talsperreLand';
 import { pondTest } from './life/baumLand';
 import { landCut as daecherCut, landHeight as daecherLand } from './life/daecherLand';
-import { seifeCut } from './mechanics/seife';
+import { seifeBoden, seifeCut } from './mechanics/seife';
 import { flipperLand } from './life/flipperLand';
 import { buildScenery } from './scenery';
 import { THEMES, type Theme } from './themes';
@@ -1657,6 +1657,8 @@ export class World {
         const iz = Math.max(0, Math.min(nz, Math.round((p[2] - z0) / cell)));
         return stadt[iz * (nx + 1) + ix];
       };
+      // Seifenwerk: Pflaster, Kachelhöfe, Werksstraße am Zaun und Lavendel davor (mechanics/seife.ts).
+      const werk = t.def.theme === 'seife' ? seifeBoden(g, x0, z0, cell) : null;
       const hole = (p: V3): boolean => this.schaechte.some((sch) => Math.hypot(p[0] - sch.x, p[2] - sch.z) < sch.r + 0.5);
       // (Startrampe: Ecken in einem Einschnitt – dort liegt kein Gelände.)
       const ramp = this.rampe;
@@ -1688,7 +1690,8 @@ export class World {
         else if (stadt) {
           const far = smooth((Math.min(wiese(a), wiese(bb), wiese(c)) - 42) / 26);
           col = up < 0.8 ? mixRgb(g[2], shade(g[3], 0.85), far) : mixRgb(g[1], mixRgb(g[3], g[0], noise(a[0] * 0.02, a[2] * 0.02) * 0.25), far);
-        } else if (up < 0.8) col = g[2];
+        } else if (werk) col = werk((a[0] + bb[0] + c[0]) / 3, (a[2] + bb[2] + c[2]) / 3, mid, up);
+        else if (up < 0.8) col = g[2];
         else if (th.liquidY !== null && mid < liquid + 1.6) col = g[0];
         else if (mid > snowLine) col = mixRgb(g[1], g[3], smooth((mid - snowLine) / 6));
         else col = th.liquidY !== null ? g[1] : mixRgb(g[0], g[1], noise(a[0] * 0.03, a[2] * 0.03));

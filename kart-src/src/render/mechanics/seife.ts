@@ -12,7 +12,8 @@
 // wächst beim Einschließen und zerplatzt in Tropfen, wenn sie platzt.
 //
 // Dazu die Optik der Schwamm-Trampoline (registerTrampolineSkin 'schwamm'): ein gelber Schwamm mit Poren, unten eine
-// grüne Scheuerschicht; als Insel auf Stelzen, an der Bande auf Konsolen.
+// grüne Scheuerschicht; als Insel auf Stelzen, an der Bande auf Konsolen. Und das Werksgelände, das world.ts und die
+// Kulisse (life/seife.ts) teilen: Zaun, Kachelhöfe und die Farben des Werksbodens (seifeBoden).
 //
 // Technik: nur eingebaute Materialien, keine Lichtquellen, keine Texturen. Zeichenaufrufe: Feststehendes (Toon + Kontur),
 // Flächen (unbeleuchtet), Strudel (unbeleuchtet, Farben je Bild), Schaum (je Berg ein Toon-Körper), Ringe (Toon + Kontur
@@ -98,6 +99,60 @@ export function seifeCut(t: Track): (x: number, z: number) => number {
     const v = -dx * box.az + dz * box.ax;
     if (Math.abs(u) < box.hl + 2 && Math.abs(v) < box.hw + 2) return LAUGE_Y - 2.5;
     return Infinity;
+  };
+}
+
+// --- Werksgelände: Zaun, Kachelhöfe, Bodenfarben -------------------------------------------------------------------
+
+/** Werkszaun (life/seife.ts zeichnet ihn): ein Rechteck um das ganze Werk, innerhalb des ebenen Geländerasters. */
+export const ZAUN = { x0: -400, x1: 150, z0: -370, z1: 276 } as const;
+
+/** Art eines Kachelhofs – bestimmt die beiden Kachelfarben. */
+export type HofArt = 'siede' | 'bad' | 'tank' | 'trocken';
+
+/** Kachelhöfe des Werks: Rechtecke (x0, z0, x1, z1) in Weltkoordinaten. Die Kulisse stellt ihre Anlagen hinein. */
+export const HOEFE: readonly { x0: number; z0: number; x1: number; z1: number; art: HofArt }[] = [
+  // Siedehof: vor dem Siedehaus beiderseits der Start- und Zielgeraden (die Kupferkessel)
+  { x0: -205, z0: 122, x1: -30, z1: 222, art: 'siede' },
+  // Bad: rings um die Wanne und die Seifenbahn hinab
+  { x0: -335, z0: 10, x1: -208, z1: 140, art: 'bad' },
+  // Tankhof: die Laugen- und Öltanks
+  { x0: -100, z0: -150, x1: -22, z1: -58, art: 'tank' },
+  // Trockenhof: Trockenregale mit Seifenstücken
+  { x0: -215, z0: -78, x1: -148, z1: 12, art: 'trocken' },
+];
+
+const KACHELN: Record<HofArt, [RGB, RGB]> = {
+  siede: [rgb(0xfff4f8), rgb(0xf7a2c8)],
+  bad: [rgb(0xffffff), rgb(0xaadff2)],
+  tank: [rgb(0xfbf8ff), rgb(0xbca6f0)],
+  trocken: [rgb(0xfffbea), rgb(0x9fdcae)],
+};
+/** Randstein um die Höfe und Werksstraße innen am Zaun. */
+const RANDSTEIN = rgb(0xb7adcb);
+const LAVENDEL_REIHE = rgb(0xc4b2f0);
+
+/**
+ * Farben des Werksbodens (world.ts, Gelände des Seifenwerks) – je Rasterfeld, beide Dreiecke eines Felds gleich:
+ * warmes Pflaster als Plattenmuster, die Kachelhöfe im Schachbrett mit Randstein, innen am Zaun die Werksstraße,
+ * vor dem Zaun Lavendel in Reihen. Was tiefer als der Werksboden liegt (Seifenbahn, Wanne, Becken) oder steil abfällt,
+ * ist gekachelt wie ein Bad. g = Bodenfarben des Themas (ground): Lavendel, Pflaster hell, Kachelwand, Pflaster dunkel.
+ * Aufruf je Dreieck mit dessen Mitte (x, z), mittlerer Höhe y und Steilheit up (1 = waagrecht).
+ */
+export function seifeBoden(g: readonly RGB[], x0: number, z0: number, cell: number): (x: number, z: number, y: number, up: number) => RGB {
+  return (x, z, y, up) => {
+    const ix = Math.floor((x - x0) / cell);
+    const iz = Math.floor((z - z0) / cell);
+    const cx = x0 + (ix + 0.5) * cell;
+    const cz = z0 + (iz + 0.5) * cell;
+    const chk = ((ix + iz) & 1) === 0;
+    const aussen = Math.max(ZAUN.x0 - cx, cx - ZAUN.x1, ZAUN.z0 - cz, cz - ZAUN.z1);
+    if (aussen > 0) return iz % 2 === 0 ? g[0] : LAVENDEL_REIHE;
+    if (up < 0.8 || y < 0.8) return chk ? g[2] : KACHELN.bad[1];
+    if (aussen > -cell) return RANDSTEIN;
+    for (const h of HOEFE) if (cx > h.x0 && cx < h.x1 && cz > h.z0 && cz < h.z1) return KACHELN[h.art][chk ? 0 : 1];
+    for (const h of HOEFE) if (cx > h.x0 - cell && cx < h.x1 + cell && cz > h.z0 - cell && cz < h.z1 + cell) return RANDSTEIN;
+    return chk ? g[1] : g[3];
   };
 }
 
