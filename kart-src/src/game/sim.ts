@@ -111,6 +111,11 @@ import {
   metroFront,
   SPRING_HOP,
   SPRING_MEMORY,
+  SHOT_MEMORY,
+  NET_PULL,
+  NET_PULL_MAX,
+  cannonAim,
+  cannonLift,
   SPRING_PERFECT,
   SPRING_WALL,
   TAP_HELD,
@@ -186,7 +191,8 @@ import {
   walk,
   type Track,
   crawlerPose,
-  trampAt,
+  trampLanding,
+  netUnder,
   trampWallAt,
   turntableUnder,
 } from './track';
@@ -446,6 +452,11 @@ export interface KartState {
   blase: number;
   /** Seifenblase: welche Blasenbahn (BLASE_INDEX), darüber je ein Bit pro durchflogenem Pustering (BLASE_RING_BIT). */
   blaseK: number;
+  /**
+   * Zirkuskanone: Ticks seit dem Schuss (1 = in diesem Schritt; zählt bis SHOT_MEMORY, dann 0 = keiner in letzter Zeit) – so
+   * erkennen Bild und Ton den Knall am Zustand, auch wenn sie einen Schritt verpasst haben.
+   */
+  shot: number;
 }
 
 // --- Ereignisse eines Schritts (Rückgabewert von stepKart) -------------------
@@ -825,6 +836,7 @@ export function newState(): KartState {
     tap: 0,
     blase: 0,
     blaseK: 0,
+    shot: 0,
   };
 }
 
@@ -878,6 +890,7 @@ export function copyState(dst: KartState, src: KartState): KartState {
   dst.tap = src.tap;
   dst.blase = src.blase;
   dst.blaseK = src.blaseK;
+  dst.shot = src.shot;
   return dst;
 }
 
@@ -1690,6 +1703,8 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     s.spring = 0;
     s.springKind = 0;
   }
+  // Zirkuskanone: Zeit seit dem Schuss.
+  if (s.shot > 0 && ++s.shot > SHOT_MEMORY) s.shot = 0;
   stepTap(s, (cmd.buttons & BTN_DRIFT) !== 0);
 
   // --- Zeitgeber ---
@@ -2463,7 +2478,8 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   }
 
   // --- Boden: Stufen, Schwerkraft, Abheben und Landen ---
-  let g = sunk ? NO_GROUND : groundNow(t, s.seg, along, lat, env.time);
+  // (Wer unter die Fahrbahn gefallen ist, fällt weiter – nur ein Fangnetz darunter fängt ihn.)
+  let g = sunk ? (t.trampolines.length > 0 ? netUnder(t, s.seg, lat, y0) : NO_GROUND) : groundNow(t, s.seg, along, lat, env.time);
   if (t.roofed && !sunk) {
     const r = roofUnder(t, s.x, y0, s.z, s.seg, env.time);
     if (r !== NO_GROUND && (r > g || g === NO_GROUND)) g = r;
@@ -2547,9 +2563,10 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
     }
     // Trampolin: Das Tuch federt – auch den Flummi (mechanics.ts „Trampoline“). Sonst ist das hier Boden: Die Kette
     // ist vorbei, und wer in der Luft zu früh gedrückt hat, hat wieder einen Versuch.
-    const tk = t.trampolines.length > 0 ? trampAt(t, s.seg, lat) : -1;
+    const tk = t.trampolines.length > 0 ? trampLanding(t, s.seg, lat, g) : -1;
     if (tk >= 0) {
       trampBounce(s, t.trampolines[tk], -fall, grav, drive, env.speedFactor);
+      if (t.trampolines[tk].net !== null) netSwing(t, s, lat - t.trampolines[tk].lat);
       liftOff(s, g, GRAVITY * grav);
       ev &= ~EV_LAND;
     } else {
@@ -2683,6 +2700,32 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
         s.boost = PAD_TICKS;
         ev |= EV_PAD;
       }
+    }
+  }
+
+  // --- Zirkuskanone: wer am Boden in den Ladetrichter fährt, fliegt sofort aus der Mündung ---
+  // (Auf das Ziel, auf das das Rohr in diesem Tick zeigt – mechanics.ts „Zirkuskanone“.)
+  if (t.cannon && env.canDrive && vf > 2 && (!air || (g > NO_GROUND / 2 && s.y - g < 0.6))) {
+    const c = t.cannon;
+    const d = segDelta(t, s.seg, c.seg);
+    if (d > 0 && d <= c.load && t.branchOf[s.seg] < 0 && Math.abs(lat) <= t.wh[s.seg] + 0.5) {
+      const a = c.aims[cannonAim(c, env.time)];
+      s.x = c.x;
+      s.y = c.y;
+      s.z = c.z;
+      s.seg = c.seg;
+      s.vx = a.vx;
+      s.vz = a.vz;
+      s.vy = cannonLift(a, GRAVITY * grav);
+      // (Die Nase zeigt längs der Strecke: Wer seitlich ins Netz geschossen wird, federt von dort geradeaus weiter.)
+      s.heading = trackHeading(t, c.seg);
+      s.driftDir = 0;
+      s.driftCharge = 0;
+      s.robot = 0;
+      s.springChain = 0;
+      s.shot = 1;
+      flags |= FLAG_AIR;
+      ev |= EV_TAKEOFF;
     }
   }
 
@@ -2929,6 +2972,11 @@ function springDone(s: KartState, push: number, perfect: boolean, wall: boolean,
     const dz = h > 1 ? s.vz / h : Math.cos(s.heading);
     s.vx += dx * (want - h);
     s.vz += dz * (want - h);
+  } else if (want < h - 1e-6 && h > 1e-6) {
+    // Ein weiches Tuch (push < 0, Fangnetz): Es fängt einen Teil des Schwungs ab.
+    const f = Math.max(0, want) / h;
+    s.vx *= f;
+    s.vz *= f;
   }
   if (perfect) s.boost = Math.max(s.boost, TRAMP_BOOST);
   s.spring = 1;
@@ -2955,6 +3003,16 @@ function trampBounce(s: KartState, p: Trampoline, fall: number, grav: number, dr
   const own = trampOwn(h, p.power, grav);
   s.vy = trampOut(Math.max(0, fall), own, perfect, trampCap(p.rise, GRAVITY * grav));
   springDone(s, p.push, perfect, false, speedFactor);
+}
+
+/** Fangnetz: Beim Federn wirft es quer zu seiner Mitte zurück (off = Abstand von der Mitte, mechanics.ts NET_PULL). */
+function netSwing(t: Track, s: KartState, off: number): void {
+  const rx = rightX(t, s.seg);
+  const rz = rightZ(t, s.seg);
+  const across = s.vx * rx + s.vz * rz;
+  const want = Math.max(-NET_PULL_MAX, Math.min(NET_PULL_MAX, -off * NET_PULL));
+  s.vx += rx * (want - across);
+  s.vz += rz * (want - across);
 }
 
 /**

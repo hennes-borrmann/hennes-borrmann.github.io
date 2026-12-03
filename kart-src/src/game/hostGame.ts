@@ -146,7 +146,7 @@ import {
   TRACK,
   centerHeight,
   groundNow,
-  trampAt,
+  trampLanding,
   hazardLat,
   proj,
   projectOnTrack,
@@ -1439,7 +1439,10 @@ export class HostGame implements GameView {
     const room = (k: number): number => Math.max(0, t.rh[k] - 1);
     const latAt = (k: number): number => Math.max(-room(k), Math.min(room(k), lat));
     // (Durch ein Trampolin bricht er nicht – das Tuch ist kein Boden für ihn: dann ein Stück weiter vorn.)
-    const solid = (k: number): number => (trampAt(t, k, latAt(k)) >= 0 ? NO_GROUND : groundNow(t, k, 0, latAt(k), time));
+    const solid = (k: number): number => {
+      const g = groundNow(t, k, 0, latAt(k), time);
+      return trampLanding(t, k, latAt(k), g) >= 0 ? NO_GROUND : g;
+    };
     let g = solid(seg);
     for (let i = 0; i < 80 && g === NO_GROUND; i++) {
       seg = walk(t, seg, 1, route);

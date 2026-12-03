@@ -1,6 +1,6 @@
 // Öffentliche Typen des Audio-Moduls.
 
-export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'uhrturm' | 'flipper' | 'results';
+export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus' | 'results';
 
 export type SfxName =
   | 'ui-click'
@@ -152,6 +152,9 @@ export type SfxName =
   | 'handclunk' // Uhrturm: der Minutenzeiger rastet ein (ortsfest an seiner Achse): Sperrklinke, schwerer Eisenschlag, der Balken schwingt nach (~1 s)
   | 'hourbell' // Uhrturm: die große Glocke schlägt die Stunde (ortsfest in der Glockenstube, überall zu hören) – das ist der Stoß: tiefer Schlag mit langem Nachklang (~5 s)
   | 'gatebell' // Uhrturm: die Schranke der Zeigerbrücke bimmelt, kurz bevor sie schließt (ortsfest an ihr): helles, rasches Läuten (~2,8 s)
+  | 'kanone' // Zirkuskuppel: die Kanone schießt ein Kart ab (ortsfest an der Mündung, im ganzen Zelt): dumpfer Knall mit Druckstoß, Pulverzischen, Nachhall unter der Kuppel (~1,4 s)
+  | 'trommel' // Zirkuskuppel: Trommelwirbel – gleich zielt die Kanone auf das Podest (ortsfest an der Kanone, im ganzen Zelt): Wirbel, der anschwillt, am Ende ein Beckenschlag (~1 s)
+  | 'tusch' // Zirkuskuppel: Volltreffer – ein Kart landet aus der Kanone auf dem Podest: Tusch der Kapelle, drei Blechbläser-Akkordschläge mit Beckenschlag (~1,2 s)
   | 'wind' // Fahrtwind im Gleitflug, nur eigenes Kart (wird etwa alle 0,42 s aufgerufen und verschmilzt zu einem Rauschen)
   | 'win'
   | 'lose'; // Ergebnis: Platz 1 bzw. hinten

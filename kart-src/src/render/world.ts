@@ -921,7 +921,8 @@ export class World {
       // (Baumkronenpfad: Stege, Rampe und Kronenpfad tragen Stämme, Äste und Holzböcke – die zeichnet mechanics/canopy.ts.)
       // (Startrampe: Die Wendel hängt am Turm, Brücke und Ring tragen Pylone – das zeichnet mechanics/rampe.ts.)
       // (Dächerjagd: Dächer, Kirchendach und Brücken tragen Häuser, Kirche und Bögen – die zeichnet mechanics/altstadt.ts.)
-      const selfBorne = (t.def.theme === 'talsperre' && (t.surf[i] === SURFACE_INDEX.concrete || t.surf[i] === SURFACE_INDEX.band)) || t.def.theme === 'baum' || t.def.theme === 'daecher' || t.def.theme === 'rampe';
+      // (Zirkuskuppel: Über einem Fangnetz hängt das Hochseil an Masten – Stützen stünden mitten im Netz.)
+      const selfBorne = (t.def.theme === 'talsperre' && (t.surf[i] === SURFACE_INDEX.concrete || t.surf[i] === SURFACE_INDEX.band)) || t.def.theme === 'baum' || t.def.theme === 'daecher' || t.def.theme === 'rampe' || (t.trampA[i] >= 0 && t.trampolines[t.trampA[i]].net !== null);
       if (deck && !gapI && !gapJ && i % 14 === 7 && (e & (EDGE_RAMP | EDGE_TWIST)) === 0 && !selfBorne) {
         const lat = wh + WALL_T + 0.5;
         let free = true;
@@ -999,16 +1000,16 @@ export class World {
     const id = t.def.theme;
     // Werkshof und Stadt bekommen eine Halle bzw. Unterführung mit geraden
     // Wänden, die Naturstrecken eine Höhle im Fels.
-    const hall = id === 'werkshof' || id === 'nacht' || id === 'wolken' || id === 'hafen' || id === 'neon' || id === 'talsperre' || id === 'rampe' || id === 'flipper';
+    const hall = id === 'werkshof' || id === 'nacht' || id === 'wolken' || id === 'hafen' || id === 'neon' || id === 'talsperre' || id === 'rampe' || id === 'flipper' || id === 'zirkus';
     const H = TUNNEL_H;
     const R = hall ? 0.9 : TUNNEL_ROCK;
     const cRock = rgb(th.ground[2]);
     // (Gipfelbahn: Tunnel im Gletschereis – hellblaues Eis, dunkleres Blau im Scheitel.)
     // (Talsperre: Stollen mit Betonschale, gelb-schwarzer Warnstreifen, dunkle Firste.)
-    const cWall = id === 'neon' ? rgb(0x262a4e) : id === 'nacht' ? rgb(0x2d3050) : id === 'wolken' ? rgb(0xe9eef6) : id === 'gipfel' ? rgb(0xbfe4f4) : id === 'talsperre' ? rgb(0xb9b2a5) : id === 'rampe' ? rgb(0xc4c0b6) : id === 'flipper' ? rgb(0x3a2a5e) : rgb(0xd9c7a8);
-    const cBand = id === 'neon' ? rgb(0xff3fae) : id === 'nacht' ? rgb(0xff5ad1) : id === 'wolken' ? rgb(0xe8483f) : id === 'gipfel' ? rgb(0x4fb6dc) : id === 'talsperre' ? rgb(0xf2b630) : id === 'rampe' ? rgb(0xff6a1f) : id === 'flipper' ? rgb(0x4ff0ff) : rgb(0x6fd0e6);
-    const cRoof = id === 'neon' ? rgb(0x1b1e3a) : id === 'nacht' ? rgb(0x23263f) : id === 'wolken' ? rgb(0x8fa3bd) : id === 'gipfel' ? rgb(0x7fb8d8) : id === 'talsperre' ? rgb(0x8c867b) : id === 'rampe' ? rgb(0x4a4a4f) : id === 'flipper' ? rgb(0x241a40) : rgb(0xb5543c);
-    const cGlow = rgb({ werkshof: 0xfff3b0, klippe: 0x7ef0ff, glut: 0xff8a2a, nacht: 0xff5ad1, wolken: 0xfff3b0, riff: 0x7effd8, eis: 0x9fe8ff, mond: 0xff8a2a, hafen: 0xffd23f, vulkan: 0xff8a2a, ruine: 0x58f0d8, gewitter: 0xbfe9ff, dschungel: 0xfff3b0 , spiegel: 0x9fe8ff, wueste: 0xffd23f, zimmer: 0xfff3b0, rummel: 0xffd23a, magnet: 0x7fd0ff, gipfel: 0x9fe8ff, neon: 0x5ff3ff, kristall: 0xc77dff, talsperre: 0xffe2a0, baum: 0xffd27a, daecher: 0xffd890, rampe: 0xffd27a, kippbrett: 0xffd890, seife: 0xffe6f4, uhrturm: 0xffd89a, flipper: 0xff4fd8 }[id] ?? 0x7ef0ff);
+    const cWall = id === 'neon' ? rgb(0x262a4e) : id === 'nacht' ? rgb(0x2d3050) : id === 'wolken' ? rgb(0xe9eef6) : id === 'gipfel' ? rgb(0xbfe4f4) : id === 'talsperre' ? rgb(0xb9b2a5) : id === 'rampe' ? rgb(0xc4c0b6) : id === 'flipper' ? rgb(0x3a2a5e) : id === 'zirkus' ? rgb(0xf4ead2) : rgb(0xd9c7a8);
+    const cBand = id === 'neon' ? rgb(0xff3fae) : id === 'nacht' ? rgb(0xff5ad1) : id === 'wolken' ? rgb(0xe8483f) : id === 'gipfel' ? rgb(0x4fb6dc) : id === 'talsperre' ? rgb(0xf2b630) : id === 'rampe' ? rgb(0xff6a1f) : id === 'flipper' ? rgb(0x4ff0ff) : id === 'zirkus' ? rgb(0xf2b632) : rgb(0x6fd0e6);
+    const cRoof = id === 'neon' ? rgb(0x1b1e3a) : id === 'nacht' ? rgb(0x23263f) : id === 'wolken' ? rgb(0x8fa3bd) : id === 'gipfel' ? rgb(0x7fb8d8) : id === 'talsperre' ? rgb(0x8c867b) : id === 'rampe' ? rgb(0x4a4a4f) : id === 'flipper' ? rgb(0x241a40) : id === 'zirkus' ? rgb(0xd8282f) : rgb(0xb5543c);
+    const cGlow = rgb({ werkshof: 0xfff3b0, klippe: 0x7ef0ff, glut: 0xff8a2a, nacht: 0xff5ad1, wolken: 0xfff3b0, riff: 0x7effd8, eis: 0x9fe8ff, mond: 0xff8a2a, hafen: 0xffd23f, vulkan: 0xff8a2a, ruine: 0x58f0d8, gewitter: 0xbfe9ff, dschungel: 0xfff3b0 , spiegel: 0x9fe8ff, wueste: 0xffd23f, zimmer: 0xfff3b0, rummel: 0xffd23a, magnet: 0x7fd0ff, gipfel: 0x9fe8ff, neon: 0x5ff3ff, kristall: 0xc77dff, talsperre: 0xffe2a0, baum: 0xffd27a, daecher: 0xffd890, rampe: 0xffd27a, kippbrett: 0xffd890, seife: 0xffe6f4, uhrturm: 0xffd89a, flipper: 0xff4fd8, zirkus: 0xffd36b }[id] ?? 0x7ef0ff);
     // Querschnitt von links unten über den Scheitel nach rechts unten:
     // innen [Anteil der halben Breite, Höhe], außen [Anteil der halben Breite, Anteil des Mantels, Höhe].
     const IN: [number, number][] = hall
@@ -1385,7 +1386,8 @@ export class World {
     // Sturmhafen: die Lücke hinter der Schanze ist eine Ladeluke – das Gelände darunter liegt tief (über dem Meeresspiegel).
     // Gipfelbahn: unter der Skisprungschanze liegt die Klamm.
     // Flipperhalle: Senkloch und Kickerloch sind Löcher im Spielfeld.
-    const gapPit = t.def.theme === 'hafen' ? 3.4 : t.def.theme === 'gipfel' ? 16 : t.def.theme === 'flipper' ? 9 : 0;
+    // Zirkuskuppel: unter den Sprungtüchern liegt der Orchestergraben (die Kapelle darin zeichnet life/zirkus.ts).
+    const gapPit = t.def.theme === 'hafen' ? 3.4 : t.def.theme === 'gipfel' ? 16 : t.def.theme === 'flipper' ? 9 : t.def.theme === 'zirkus' ? 3.2 : 0;
     for (const i of this.deckSegs) {
       const cap = t.py[i] - (this.pitAt(i) ? PIT_D : (t.edge[i] & EDGE_RIVER) !== 0 ? RIVER_D : gapPit > 0 && (t.edge[i] & EDGE_GAP) !== 0 ? gapPit : DECK_D + 0.8);
       if (h <= cap) continue;
@@ -1605,7 +1607,8 @@ export class World {
     // Baumkronenpfad: Der Waldteich liegt tiefer als der Waldboden – die große Grundfläche liegt deshalb unter seinem
     // Grund (sonst deckte sie ihn zu), und das Gelände fällt am Rand des Rasters sanft zu ihr ab (im Dunst).
     // (Seifenwerk ebenso: Wanne, Strudelbecken und Laugenbecken liegen unter dem Werksboden.)
-    const rim = t.def.theme === 'baum' ? th.farY - 9 : t.def.theme === 'seife' ? th.farY - 11 : th.farY;
+    // Zirkuskuppel: ebenso unter dem Orchestergraben.
+    const rim = t.def.theme === 'baum' ? th.farY - 9 : t.def.theme === 'seife' ? th.farY - 11 : t.def.theme === 'zirkus' ? th.farY - 4 : th.farY;
     if (!flat) {
       const h = new Float32Array((nx + 1) * (nz + 1));
       for (let iz = 0; iz <= nz; iz++) {

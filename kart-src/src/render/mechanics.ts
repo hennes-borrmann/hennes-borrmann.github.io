@@ -29,6 +29,7 @@ import { buildCanopy } from './mechanics/canopy';
 import { buildAltstadt } from './mechanics/altstadt';
 import { buildRampe } from './mechanics/rampe';
 import { buildKippbrett } from './mechanics/kippbrett';
+import { buildZirkus } from './mechanics/zirkus';
 import { buildRails } from './mechanics/rails';
 import { buildSeife } from './mechanics/seife';
 import { buildSizers } from './mechanics/sizers';
@@ -95,6 +96,8 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   // Seifenwerk: Düsenfelder, Blasen um die Karts, Pusteringe, Schaumberge, Laugenbecken, Trockenregale, Siedekessel, Strudel,
   // die Strömung in der Wanne (dazu die Optik der Schwamm-Trampoline)
   if (track.def.theme === 'seife') out.push(buildSeife(track, detail, world));
+  // Zirkuskuppel: die Kanone mit ihren Zielscheiben (Netze und Sprungtücher: Optik in mechanics/zirkus.ts, gebaut mit den Trampolinen)
+  if (track.cannon) out.push(buildZirkus(track, detail, world));
   const presses = track.pulses.some((p) => p.kind === PULSE_PRESS);
   if (track.pulses.some((p) => p.kind === PULSE_VENT || p.kind === PULSE_BOMB) || track.floods.length > 0) out.push(buildLava(track, detail));
   // (Im Dschungel ist ein „Band“ die Querströmung der Furt: die zeichnet mechanics/river.ts.)
