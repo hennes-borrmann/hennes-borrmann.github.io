@@ -35,6 +35,7 @@ import { inLake, landCut, landHeight } from './life/talsperreLand';
 import { pondTest } from './life/baumLand';
 import { landCut as daecherCut, landHeight as daecherLand } from './life/daecherLand';
 import { landHeight as kraterLand } from './life/kraterLand';
+import { landHeight as hoelleLand } from './life/hoelleLand';
 import { seifeBoden, seifeCut } from './mechanics/seife';
 import { flipperLand } from './life/flipperLand';
 import { buildScenery } from './scenery';
@@ -230,6 +231,8 @@ export class World {
   private readonly timed: THREE.ShaderMaterial[] = [];
   private boxMesh: THREE.InstancedMesh | null = null;
   private boxOutline: THREE.InstancedMesh | null = null;
+  /** Raketenkisten (PathFeatures.rocketRows): rot mit Rakete – eigene Instanzen, dieselbe Form. */
+  private rocketMesh: THREE.InstancedMesh | null = null;
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly v = new THREE.Vector3();
@@ -280,7 +283,9 @@ export class World {
     const kasten = t.def.theme === 'flipper';
     // (Kraterflug: Vulkankegel mit Caldera, Kratersee, Schlucht und Hügel – life/kraterLand.ts.)
     const krater = t.def.theme === 'krater';
-    this.land = dam ? (x, z) => landHeight(x, z, t.sea) : daecher ? daecherLand(t) : kasten ? flipperLand : krater ? kraterLand : null;
+    // (Abfahrt der Hölle: Bergsee, Höllenschlund, Bachtobel, Westkante und Teufelsfels – life/hoelleLand.ts.)
+    const hoelle = t.def.theme === 'hoelle';
+    this.land = dam ? (x, z) => landHeight(x, z, t.sea) : daecher ? daecherLand(t) : kasten ? flipperLand : krater ? kraterLand : hoelle ? hoelleLand : null;
     this.landCut = dam ? (x, z) => landCut(x, z) : daecher ? daecherCut(t, this.terrainCell) : t.def.theme === 'seife' ? seifeCut(t) : null;
     // (Baumkronenpfad: der Waldteich, durch den die Strecke taucht – life/baumLand.ts.)
     this.lake = dam ? (x, z) => inLake(x, z, 6) : t.def.theme === 'baum' ? pondTest(t) : null;
@@ -302,7 +307,7 @@ export class World {
       if ((t.edge[i] & EDGE_DECK) === 0) {
         // (In der Gebirgslandschaft liegen Tunnel im Berg: Sie ziehen das Gelände nicht zu sich herunter.)
         // (Ebenso der Unterbau des Flipperautomaten: Er liegt unter der Schürze.)
-        if (!((dam || kasten || krater) && (t.edge[i] & EDGE_TUNNEL) !== 0)) this.nonDeck.push(i);
+        if (!((dam || kasten || krater || hoelle) && (t.edge[i] & EDGE_TUNNEL) !== 0)) this.nonDeck.push(i);
         else this.tunnelSegs.push(i);
         if (i % 8 === 0) this.idwSegs.push(i);
       } else {
@@ -1018,7 +1023,7 @@ export class World {
     const cWall = id === 'neon' ? rgb(0x262a4e) : id === 'nacht' ? rgb(0x2d3050) : id === 'wolken' ? rgb(0xe9eef6) : id === 'gipfel' ? rgb(0xbfe4f4) : id === 'talsperre' ? rgb(0xb9b2a5) : id === 'rampe' ? rgb(0xc4c0b6) : id === 'flipper' ? rgb(0x3a2a5e) : id === 'zirkus' ? rgb(0xf4ead2) : id === 'orgel' ? rgb(0x8a5a34) : rgb(0xd9c7a8);
     const cBand = id === 'neon' ? rgb(0xff3fae) : id === 'nacht' ? rgb(0xff5ad1) : id === 'wolken' ? rgb(0xe8483f) : id === 'gipfel' ? rgb(0x4fb6dc) : id === 'talsperre' ? rgb(0xf2b630) : id === 'rampe' ? rgb(0xff6a1f) : id === 'flipper' ? rgb(0x4ff0ff) : id === 'zirkus' ? rgb(0xf2b632) : id === 'orgel' ? rgb(0xe0b04a) : rgb(0x6fd0e6);
     const cRoof = id === 'neon' ? rgb(0x1b1e3a) : id === 'nacht' ? rgb(0x23263f) : id === 'wolken' ? rgb(0x8fa3bd) : id === 'gipfel' ? rgb(0x7fb8d8) : id === 'talsperre' ? rgb(0x8c867b) : id === 'rampe' ? rgb(0x4a4a4f) : id === 'flipper' ? rgb(0x241a40) : id === 'zirkus' ? rgb(0xd8282f) : id === 'orgel' ? rgb(0x4a2c1a) : rgb(0xb5543c);
-    const cGlow = rgb({ werkshof: 0xfff3b0, klippe: 0x7ef0ff, glut: 0xff8a2a, nacht: 0xff5ad1, wolken: 0xfff3b0, riff: 0x7effd8, eis: 0x9fe8ff, mond: 0xff8a2a, hafen: 0xffd23f, vulkan: 0xff8a2a, ruine: 0x58f0d8, gewitter: 0xbfe9ff, dschungel: 0xfff3b0 , spiegel: 0x9fe8ff, wueste: 0xffd23f, zimmer: 0xfff3b0, rummel: 0xffd23a, magnet: 0x7fd0ff, gipfel: 0x9fe8ff, neon: 0x5ff3ff, kristall: 0xc77dff, talsperre: 0xffe2a0, baum: 0xffd27a, daecher: 0xffd890, rampe: 0xffd27a, kippbrett: 0xffd890, orgel: 0xffd890, seife: 0xffe6f4, uhrturm: 0xffd89a, flipper: 0xff4fd8, zirkus: 0xffd36b, krater: 0xffb35a }[id] ?? 0x7ef0ff);
+    const cGlow = rgb({ werkshof: 0xfff3b0, klippe: 0x7ef0ff, glut: 0xff8a2a, nacht: 0xff5ad1, wolken: 0xfff3b0, riff: 0x7effd8, eis: 0x9fe8ff, mond: 0xff8a2a, hafen: 0xffd23f, vulkan: 0xff8a2a, ruine: 0x58f0d8, gewitter: 0xbfe9ff, dschungel: 0xfff3b0 , spiegel: 0x9fe8ff, wueste: 0xffd23f, zimmer: 0xfff3b0, rummel: 0xffd23a, magnet: 0x7fd0ff, gipfel: 0x9fe8ff, neon: 0x5ff3ff, kristall: 0xc77dff, talsperre: 0xffe2a0, baum: 0xffd27a, daecher: 0xffd890, rampe: 0xffd27a, kippbrett: 0xffd890, orgel: 0xffd890, seife: 0xffe6f4, uhrturm: 0xffd89a, flipper: 0xff4fd8, zirkus: 0xffd36b, krater: 0xffb35a, hoelle: 0xffb070 }[id] ?? 0x7ef0ff);
     // Querschnitt von links unten über den Scheitel nach rechts unten:
     // innen [Anteil der halben Breite, Höhe], außen [Anteil der halben Breite, Anteil des Mantels, Höhe].
     const IN: [number, number][] = hall
@@ -1982,6 +1987,58 @@ export class World {
     this.boxMesh = new THREE.InstancedMesh(geo, mat, n);
     this.boxMesh.frustumCulled = false;
     this.group.add(this.boxMesh);
+    if (this.track.boxes.some((b) => b.rocket)) {
+      // Raketenkiste: rot, darauf eine Rakete mit Flammenschweif – „hier kommt (fast) sicher eine Rakete heraus“.
+      const rc = document.createElement('canvas');
+      rc.width = rc.height = 128;
+      const r = rc.getContext('2d')!;
+      r.fillStyle = '#e8322a';
+      r.fillRect(0, 0, 128, 128);
+      r.strokeStyle = '#16131c';
+      r.lineWidth = 12;
+      r.strokeRect(6, 6, 116, 116);
+      // schräg nach rechts oben fliegend
+      r.translate(64, 64);
+      r.rotate(-Math.PI / 4);
+      // Flamme
+      r.fillStyle = '#ffd23f';
+      r.beginPath();
+      r.moveTo(-24, -9);
+      r.lineTo(-50, 0);
+      r.lineTo(-24, 9);
+      r.closePath();
+      r.fill();
+      // Rumpf mit Spitze
+      r.fillStyle = '#fff4e0';
+      r.beginPath();
+      r.moveTo(-26, -10);
+      r.lineTo(18, -10);
+      r.lineTo(40, 0);
+      r.lineTo(18, 10);
+      r.lineTo(-26, 10);
+      r.closePath();
+      r.fill();
+      r.lineWidth = 5;
+      r.stroke();
+      // Leitwerk
+      r.fillStyle = '#16131c';
+      r.beginPath();
+      r.moveTo(-26, -10);
+      r.lineTo(-34, -24);
+      r.lineTo(-14, -10);
+      r.moveTo(-26, 10);
+      r.lineTo(-34, 24);
+      r.lineTo(-14, 10);
+      r.fill();
+      const rtex = new THREE.CanvasTexture(rc);
+      rtex.colorSpace = THREE.SRGBColorSpace;
+      const rmat = new THREE.MeshBasicMaterial({ map: rtex });
+      this.rocketMesh = new THREE.InstancedMesh(geo, rmat, n);
+      this.rocketMesh.frustumCulled = false;
+      this.rocketMesh.name = 'Raketenkisten';
+      this.group.add(this.rocketMesh);
+      this.disposables.push(rmat, rtex);
+    }
     if (this.detail > 0) {
       this.boxOutline = new THREE.InstancedMesh(geo, outlineMaterial(0.07), n);
       this.boxOutline.frustumCulled = false;
@@ -2069,10 +2126,17 @@ export class World {
         this.q.setFromEuler(this.euler);
         this.s.setScalar(pop);
         this.m4.compose(this.v, this.q, this.s);
-        this.boxMesh.setMatrixAt(i, this.m4);
         this.boxOutline?.setMatrixAt(i, this.m4);
+        // (Jede Kiste steht in beiden Instanzlisten – in der fremden auf Größe null.)
+        if (this.rocketMesh) {
+          (b.rocket ? this.rocketMesh : this.boxMesh).setMatrixAt(i, this.m4);
+          this.s.setScalar(0);
+          this.m4.compose(this.v, this.q, this.s);
+          (b.rocket ? this.boxMesh : this.rocketMesh).setMatrixAt(i, this.m4);
+        } else this.boxMesh.setMatrixAt(i, this.m4);
       }
       this.boxMesh.instanceMatrix.needsUpdate = true;
+      if (this.rocketMesh) this.rocketMesh.instanceMatrix.needsUpdate = true;
       if (this.boxOutline) this.boxOutline.instanceMatrix.needsUpdate = true;
     }
   }
@@ -2081,5 +2145,6 @@ export class World {
     for (const d of this.disposables) d.dispose();
     this.boxMesh?.dispose();
     this.boxOutline?.dispose();
+    this.rocketMesh?.dispose();
   }
 }

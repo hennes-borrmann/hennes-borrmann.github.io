@@ -12,6 +12,7 @@ import { PULSE_AVALANCHE, PULSE_BOMB, PULSE_BUBBLE, PULSE_ICICLE, PULSE_METEOR, 
 import { buildDive } from './mechanics/dive';
 import { buildFlight, hasGlide } from './mechanics/flight';
 import { buildHarbor } from './mechanics/harbor';
+import { buildHoelle } from './mechanics/hoelle';
 import { buildLava } from './mechanics/lava';
 import { buildMachines } from './mechanics/machines';
 import { buildMirrors } from './mechanics/mirrors';
@@ -131,6 +132,8 @@ export function buildMechanics(track: Track, detail: boolean, world: World): Mec
   // (Das Tor der U-Bahn zeigt mechanics/metro.ts.)
   // (Das Tor der Schleuse auf der Talsperre zeigt mechanics/dam.ts, die Weiche der Kristallmine mechanics/mine.ts, das Tor
   // der Zeigerbrücke mechanics/uhrturm.ts, den Registerzug des Orgelwerks mechanics/orgel.ts.)
+  // (Die Schranke vor dem Bohlendamm der Abfahrt der Hölle zeigt mechanics/hoelle.ts.)
+  else if (track.def.theme === 'hoelle') out.push(buildHoelle(track, detail));
   else if (track.drums.length === 0 && !track.metro && track.def.theme !== 'talsperre' && track.def.theme !== 'kristall' && track.def.theme !== 'rampe' && track.def.theme !== 'uhrturm' && track.def.theme !== 'orgel' && (track.holes.length > 0 || track.gates.some((g) => g.only === 0))) out.push(buildVolcano(track, detail));
   return out;
 }
