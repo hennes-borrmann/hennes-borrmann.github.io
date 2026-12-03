@@ -2004,8 +2004,11 @@ export function botCmd(s: KartState, b: BotBrain, others: KartState[], racing: b
   }
   // Vor der Zirkuskanone: auf den Volltreffer warten (siehe oben).
   if (cannonV > 0 && v > cannonV + 0.3) buttons = (buttons & ~BTN_GAS) | (v > cannonV + 3 ? BTN_BRAKE : 0);
-  // Kein Durchkommen im Verkehr: bremsen, bis sich eine Lücke auftut.
+  // Kein Durchkommen im Verkehr: bremsen, bis sich eine Lücke auftut. (Vor einer Lücke nicht – dort braucht es Anlauf –,
+  // außer ein Tor direkt voraus ist zu: Dann hilft kein Anlauf, sondern nur Warten. Sonst fuhr die KI etwa in die
+  // Mündung zum Windschacht des Orgelwerks, während das Registertor schloss, und prallte an den Keil.)
   if (jam && !gapAhead) buttons = (buttons & ~BTN_GAS) | (v > haltSpeed ? BTN_BRAKE : 0);
+  else if (jam && gateWait) buttons = (buttons & ~BTN_GAS) | (vf > haltSpeed ? BTN_BRAKE : 0);
   // Autopilot hinter einem Kart, an dem kein Platz zum Vorbeifahren ist: dessen Tempo halten.
   if (v > follow + 0.5 && !gapAhead) buttons = (buttons & ~BTN_GAS) | (v > follow + 3 ? BTN_BRAKE : 0);
   // Flipperarm voraus (Flipperhalle): mit dem Wunschtempo ins Schlagfeld, vor der Kante dahinter anhalten. Das geht vor

@@ -9,12 +9,16 @@
 //   – Mondscheinfahrt: dieselbe Flugweite, keine größere Höhe; Flummi: das Tuch federt, keine Explosion;
 //   – KI und Autopilot: Profi und mittlere KI kommen über eine Kette, der Profi timt fast immer, die leichte selten;
 //     der Autopilot nimmt die Kette ohne Sturz und mit Timing;
-//   – Netz: der Snapshot trägt die neuen Felder; alles ist deterministisch.
+//   – Netz: der Snapshot trägt die neuen Felder; alles ist deterministisch;
+//   – alle Strecken: An jeder Trampolin-Stelle jeder veröffentlichten Strecke kommt ein Fahrer ohne Drift hinüber (aus dem
+//     Stand nach dem Wiedereinsetzen, langsam, mittel, Vollgas, Turbo, seitlich versetzt; an den Inselketten jedes Tempo
+//     von 6 bis 34 m/s, auch in der Mondscheinfahrt) – und perfektes Timing spart dort weiter Zeit.
 
 import * as THREE from 'three';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AI_EASY, AI_HARD, AI_LEVEL_NAMES, AI_MEDIUM, AI_PRO, AI_VERY_EASY, botCmd, botSpeed, newBrain, trampPlan } from '../../src/game/ai';
 import { AutoPilot } from '../../src/game/planner';
+import { RELEASED_TRACKS, TRACK_DEFS } from '../../src/game/tracks';
 import { WERKSHOF } from '../../src/game/tracks/werkshof';
 import {
   SPRING_HOP,
@@ -22,6 +26,7 @@ import {
   SPRING_WALL,
   TAP_WINDOW,
   TRAMP_BOOST,
+  type Trampoline,
   TRAMP_PUSH,
   TRAMP_PUSH_TO,
 } from '../../src/game/mechanics';
@@ -33,6 +38,7 @@ import {
   FLAG_AIR,
   AUTO_TICKS,
   NEUTRAL,
+  V_BOOST,
   V_MAX,
   copyState,
   gridState,
@@ -46,19 +52,24 @@ import {
 import {
   EDGE_GAP,
   TRACK,
+  addProgress,
   buildTrack,
   groundAt,
   NO_GROUND,
+  progDelta,
   proj,
   projectOnTrack,
   rightX,
   rightZ,
+  routeSeg,
   setTrack,
   trackHeading,
   useTrack,
+  walk,
   type PathFeatures,
   type Track,
 } from '../../src/game/track';
+import { withoutMechanics } from './helpers';
 
 afterAll(() => setTrack(0));
 
@@ -636,6 +647,291 @@ describe('Trampolin: KI und Autopilot', () => {
       expect(perfect).toBe(bounces);
       expect(proj.seg * t.step).toBeGreaterThan(400);
     }
+  });
+});
+
+// --- Alle Strecken: jede Trampolin-Stelle ohne Timing ------------------------------------------------------------------
+// Ein Fahrer, der nur Gas gibt und der Fahrbahn auf seiner Spur folgt – nie Drift –, muss an jeder Trampolin-Stelle jeder
+// veröffentlichten Strecke ankommen: aus dem Stand nach dem Wiedereinsetzen, langsam, mittel, mit Vollgas und mit Turbo,
+// auch seitlich versetzt. (Ohne Streckenmechanik – Verkehr, Kugeln, Wind –: geprüft wird das Federn, nicht der Zufall.)
+
+/** Eine Trampolin-Stelle: Trampoline auf einem Weg, höchstens 40 m auseinander. */
+interface Stelle {
+  name: string;
+  /** Weg: Bit der Abzweigung (0 = Hauptstrecke). */
+  route: number;
+  list: Trampoline[];
+  /** Beginn der Stelle (Kante der Lücke vor einer Insel, sonst das erste Tuch), Beginn der Anfahrt, Ziel 30 m dahinter. */
+  entry: number;
+  start: number;
+  goal: number;
+  /** Hier setzt ein Sturz in der Lücke wieder auf (−1: keine Lücke). */
+  respawn: number;
+  /** Seitliche Lagen, auf denen angefahren wird. */
+  lanes: number[];
+  /** Nur mit der Zirkuskanone erreichbar (Netze hinter der Mündung). */
+  cannon: boolean;
+}
+
+function stellen(t: Track): Stelle[] {
+  const byPath = t.trampolines.slice().sort((a, b) => t.branchOf[a.seg] - t.branchOf[b.seg] || a.seg - b.seg);
+  // (Netze der Kanone, das Fangnetz und gewöhnliche Tücher sind je eigene Stellen.)
+  const sort = (p: Trampoline): number => (p.net !== null ? 2 : p.island && !p.aim ? 1 : 0);
+  const groups: Trampoline[][] = [];
+  for (const p of byPath) {
+    const g = groups[groups.length - 1];
+    const q = g?.[g.length - 1];
+    if (q && t.branchOf[q.seg] === t.branchOf[p.seg] && sort(q) === sort(p) && (p.seg - (q.seg + q.count)) * t.step <= 40) g.push(p);
+    else groups.push([p]);
+  }
+  return groups.map((list) => {
+    const first = list[0];
+    const b = t.branchOf[first.seg];
+    const route = b >= 0 ? 1 << b : 0;
+    let entry = first.seg;
+    while ((t.edge[t.prev[entry]] & EDGE_GAP) !== 0) entry = t.prev[entry];
+    let start = entry;
+    for (let i = 0; i < Math.round(40 / t.step); i++) {
+      const q = t.prev[start];
+      if ((t.edge[q] & EDGE_GAP) !== 0) break;
+      start = q;
+    }
+    const last = Math.max(...list.map((p) => p.seg + p.count - 1));
+    const goal = walk(t, last, Math.round(30 / t.step), route);
+    const floor = list.find((p) => p.wall === 0);
+    const cannon = list.every((p) => p.island && !p.aim && p.net === null);
+    let lanes: number[];
+    if (cannon) lanes = [0];
+    else if (floor && floor.net !== null) {
+      // Fangnetz unter einer schmalen Fahrbahn: auf ihr – und knapp daneben, also hinab ins Netz.
+      const off = t.rh[floor.seg] + 1.5;
+      lanes = [floor.lat, floor.lat - off, floor.lat + off];
+    } else if (floor) {
+      const half = t.rh[first.seg] - 1;
+      const c = Math.max(-half, Math.min(half, floor.lat));
+      const off = Math.max(0, Math.min(0.6 * floor.halfWidth, half - Math.abs(c)));
+      lanes = off > 0.3 ? [c, c - off, c + off] : [c];
+    } else lanes = [0, list[0].wall * (t.rh[first.seg] - 1.2)];
+    const kind = cannon ? 'Kanonennetze' : list.some((p) => p.net !== null) ? 'Fangnetz' : list.some((p) => p.island) ? 'Inseln' : floor ? 'Tuch' : 'Bande';
+    const where = b >= 0 ? `Abzweigung ${b}` : 'Hauptstrecke';
+    const m = Math.round((b >= 0 ? first.seg - t.branches[b].first : first.seg) * t.step);
+    return {
+      name: `${where} ${m} m: ${kind} (${list.length})`,
+      route,
+      list,
+      entry,
+      start,
+      goal,
+      respawn: (t.edge[entry] & EDGE_GAP) !== 0 ? t.respawn[entry] : -1,
+      lanes,
+      cannon,
+    };
+  });
+}
+
+/** Lenkt auf die seitliche Lage lat voraus (10 m, schnell weiter: 0,6 s) auf dem Weg route; Gas (extra: weitere Knöpfe). */
+function follow(s: KartState, lat: number, route: number, extra = 0): Cmd {
+  const t = TRACK;
+  projectOnTrack(t, s.x, s.z, s.seg);
+  const ahead = Math.max(10, 0.6 * Math.hypot(s.vx, s.vz));
+  const a = walk(t, routeSeg(t, proj.seg, route), Math.round(ahead / t.step), route);
+  const tx = t.px[a] + rightX(t, a) * lat;
+  const tz = t.pz[a] + rightZ(t, a) * lat;
+  let err = Math.atan2(tx - s.x, tz - s.z) - s.heading;
+  while (err > Math.PI) err -= 2 * Math.PI;
+  while (err < -Math.PI) err += 2 * Math.PI;
+  return { steer: Math.max(-127, Math.min(127, Math.round(-err * 400))), buttons: BTN_GAS | extra };
+}
+
+/** Anfahrten: aus dem Stand (nach dem Wiedereinsetzen), mit festem Höchsttempo, Vollgas, Vollgas mit Turbo. */
+const ANFAHRTEN = ['Stand', '8', '12', '18', 'Voll', 'Turbo'] as const;
+type Anfahrt = (typeof ANFAHRTEN)[number];
+
+interface Lauf {
+  falls: number;
+  /** Schritte bis zum Ziel (Infinity: nicht angekommen). */
+  ticks: number;
+  bounces: number;
+  perfect: number;
+}
+
+/** Anfahrt als Zahlen: Tempo am Start, Tempo-Faktor (Höchsttempo V_MAX · sf), Schub-Ticks am Start. */
+interface Tempo {
+  v: number;
+  sf: number;
+  boost: number;
+}
+function tempo(a: Anfahrt): Tempo {
+  if (a === 'Stand') return { v: 0, sf: 1, boost: 0 };
+  if (a === 'Voll') return { v: V_MAX, sf: 1, boost: 0 };
+  if (a === 'Turbo') return { v: V_BOOST, sf: 1, boost: 100 };
+  return { v: Number(a), sf: Number(a) / V_MAX, boost: 0 };
+}
+
+/**
+ * Eine Fahrt über die Stelle: Anfahrt a, Spur lane, Rennzeit ab t0. timed: vor jedem Federn ein frischer Druck auf Drift
+ * (3 Schritte vor dem Aufprall, wie in timer) – sonst nie Drift. mod: Modifikation der Spezialrunde.
+ */
+function fahrt(st: Stelle, a: Anfahrt | Tempo, lane: number, t0: number, timed = false, mod = 0): Lauf {
+  const t = TRACK;
+  const s = gridState(0);
+  const { v, sf, boost } = typeof a === 'string' ? tempo(a) : a;
+  const e = (tick: number): StepEnv => ({ canDrive: true, speedFactor: sf, time: t0 + tick, mod });
+  if (a === 'Stand' && st.respawn >= 0) {
+    // Abgestürzt in der Lücke: wieder aufgesetzt, aus dem Stand weiter.
+    placeAt(s, st.entry, 0, 0, -(t.fallDepth + 5));
+    s.flags = FLAG_AIR;
+    expect(stepKart(s, NEUTRAL, e(-1)) & EV_FALL).not.toBe(0);
+  } else placeAt(s, st.start, lane, v);
+  s.boost = boost;
+  const from = s.seg;
+  let progress = t.prog[from];
+  const need = progress + progDelta(t, from, st.goal);
+  const r: Lauf = { falls: 0, ticks: Infinity, bounces: 0, perfect: 0 };
+  let pressed = false;
+  for (let tick = 0; tick < 60 * 40; tick++) {
+    let extra = 0;
+    if (timed && !pressed && s.respawn === 0) {
+      // Vorausschau wie timer(): Schritte bis zum nächsten Federn, wenn er so weiterfährt.
+      const c = copyState(newState(), s);
+      for (let n = 1; n <= 40; n++) {
+        stepKart(c, follow(c, lane, st.route), e(tick + n - 1));
+        if (springEvent(c) !== 0) {
+          if (n - 1 <= 3) {
+            extra = BTN_DRIFT;
+            pressed = true;
+          }
+          break;
+        }
+        if (c.respawn > 0) break;
+      }
+    }
+    const before = s.seg;
+    const ev = stepKart(s, follow(s, lane, st.route, extra), e(tick));
+    if (ev & EV_FALL) r.falls++;
+    const k = springEvent(s);
+    if (k !== 0) {
+      r.bounces++;
+      if (k & SPRING_PERFECT) r.perfect++;
+      pressed = false;
+    }
+    progress = addProgress(t, progress, before, s.seg);
+    if (progress >= need && (s.flags & FLAG_AIR) === 0) {
+      r.ticks = tick + 1;
+      break;
+    }
+  }
+  return r;
+}
+
+/** Alle Fahrten einer Stelle mit Anfahrt a: Stürze und wie viele nicht ankamen. */
+function stelleFahren(st: Stelle, a: Anfahrt): { runs: number; falls: number; stuck: number } {
+  const out = { runs: 0, falls: 0, stuck: 0 };
+  // (Zur Kanone: zu verschiedenen Zeiten im Umlauf – sie schießt mal aufs Podest, mal in ein Netz.)
+  const times = st.cannon ? [0, 37, 74, 111, 148, 185, 222, 259] : [0];
+  const lanes = a === 'Stand' && st.respawn >= 0 ? [0] : st.lanes;
+  for (const t0 of times) {
+    for (const lane of lanes) {
+      const r = fahrt(st, a, lane, 2000 + t0);
+      out.runs++;
+      out.falls += r.falls;
+      if (r.ticks === Infinity) out.stuck++;
+    }
+  }
+  return out;
+}
+
+describe('Trampolin: alle Strecken ohne Timing', () => {
+  it('jede Trampolin-Stelle jeder veröffentlichten Strecke: mit normalem Fahren hinüber, ohne Sturz', () => {
+    const lines: string[] = [`Stelle | ${ANFAHRTEN.join(' | ')}   (Stürze/Fahrten, h = nicht angekommen)`];
+    let falls = 0;
+    let stuck = 0;
+    let places = 0;
+    for (let i = 0; i < RELEASED_TRACKS; i++) {
+      const t = setTrack(i);
+      if (t.trampolines.length === 0) continue;
+      withoutMechanics(() => {
+        for (const st of stellen(t)) {
+          places++;
+          const cells: string[] = [];
+          for (const a of ANFAHRTEN) {
+            const r = stelleFahren(st, a);
+            falls += r.falls;
+            stuck += r.stuck;
+            cells.push(`${r.falls}/${r.runs}${r.stuck > 0 ? ` h${r.stuck}` : ''}`);
+          }
+          lines.push(`${TRACK_DEFS[i].name} · ${st.name} | ${cells.join(' | ')}`);
+        }
+      });
+    }
+    console.log(`Trampolin-Stellen ohne Timing (${places} Stellen):\n  ${lines.join('\n  ')}\n  Summe: ${falls} Stürze, ${stuck} nicht angekommen`);
+    expect(places).toBeGreaterThanOrEqual(15);
+    expect(falls).toBe(0);
+    expect(stuck).toBe(0);
+  });
+
+  // (Mondscheinfahrt mit Turbo nicht: Dort trägt schon die Kuppe vor der Kante manchen über alle Inseln hinweg, ohne dass
+  // er ein Tuch berührt – das ist kein Federn, das ist die Anfahrt.)
+  it('Inselketten: jedes Anlauftempo von 6 bis 34 m/s, jede Spur, auch in der Mondscheinfahrt (bis Vollgas) – kein Sturz', () => {
+    const lines: string[] = [];
+    let runs = 0;
+    let falls = 0;
+    let stuck = 0;
+    for (let i = 0; i < RELEASED_TRACKS; i++) {
+      const t = setTrack(i);
+      if (t.trampolines.length === 0) continue;
+      withoutMechanics(() => {
+        for (const st of stellen(t)) {
+          if (!st.list.some((p) => p.island && p.aim)) continue;
+          const bad: string[] = [];
+          for (const mod of [0, MOD_MOON]) {
+            for (let v = 6; v <= (mod === MOD_MOON ? V_MAX : 34); v += 2) {
+              const sp: Tempo = v <= V_MAX ? { v, sf: v / V_MAX, boost: 0 } : { v, sf: 1, boost: 100 };
+              for (const lane of st.lanes) {
+                const r = fahrt(st, sp, lane, 2000, false, mod);
+                runs++;
+                falls += r.falls;
+                if (r.ticks === Infinity) stuck++;
+                if (r.falls > 0 || r.ticks === Infinity) bad.push(`${mod ? 'Mond ' : ''}${v} m/s Spur ${lane.toFixed(1)}`);
+              }
+            }
+          }
+          lines.push(`${TRACK_DEFS[i].name} · ${st.name}: ${bad.length === 0 ? 'alle sicher' : bad.join(', ')}`);
+        }
+      });
+    }
+    console.log(`Inselketten, Anlauftempo 6 … 34 m/s (${runs} Fahrten):\n  ${lines.join('\n  ')}`);
+    expect(falls).toBe(0);
+    expect(stuck).toBe(0);
+  });
+
+  it('Timing bleibt Lohn: an jeder Inselkette spart perfektes Federn Zeit (Vollgas, Mitte der Spur)', () => {
+    const lines: string[] = [];
+    for (let i = 0; i < RELEASED_TRACKS; i++) {
+      const t = setTrack(i);
+      if (t.trampolines.length === 0) continue;
+      withoutMechanics(() => {
+        for (const st of stellen(t)) {
+          if (!st.list.some((p) => p.island && p.aim)) continue;
+          const cells: string[] = [];
+          for (const a of ['Voll', '18', 'Stand'] as const) {
+            const plain = fahrt(st, a, st.lanes[0], 2000);
+            const timed = fahrt(st, a, st.lanes[0], 2000, true);
+            const gain = (plain.ticks - timed.ticks) / 60;
+            cells.push(
+              `${a}: ohne ${(plain.ticks / 60).toFixed(2)} s (Stürze ${plain.falls}), perfekt ${(timed.ticks / 60).toFixed(2)} s (Stürze ${timed.falls}, ${timed.perfect}/${timed.bounces}) → ${gain.toFixed(2)} s`,
+            );
+            expect(plain.falls, `${st.name}, ${a}`).toBe(0);
+            expect(timed.falls, `${st.name}, ${a}`).toBe(0);
+            expect(timed.perfect, `${st.name}, ${a}`).toBeGreaterThan(0);
+            expect(gain, `${TRACK_DEFS[i].name} · ${st.name}, ${a}`).toBeGreaterThan(0.05);
+          }
+          lines.push(`${TRACK_DEFS[i].name} · ${st.name}:\n    ${cells.join('\n    ')}`);
+        }
+      });
+    }
+    console.log(`Gewinn durch Timing an den Inselketten:\n  ${lines.join('\n  ')}`);
+    expect(lines.length).toBeGreaterThanOrEqual(5);
   });
 });
 

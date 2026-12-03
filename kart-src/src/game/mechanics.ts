@@ -1139,6 +1139,14 @@ export const LAUNCH_SPEED = 9;
 //   * Takt statt Höhe: Bei geringer Schwerkraft (Mond, Mondscheinfahrt) wird alles Steigen mit der Schwerkraft kleiner.
 //     So bleiben Flugzeit und Weite gleich – eine Kette über einer Lücke trägt bei jeder Schwerkraft –, und niedriger
 //     als auf der Erde ist der Sprung dann ohnehin.
+//   * Geführter Absprung über einer Lücke (sim.ts: trampGuide): Wo unter dem Tuch kein Boden ist (Insel, Fangnetz),
+//     schiebt das Tuch mindestens auf TRAMP_CREEP m/s längs der Strecke – niemand hüpft auf der Stelle. Und von einer
+//     Insel endet kein Sprung in der Lücke: Würde er es, stellt das Tuch Steigen und Richtung so ein, dass er auf
+//     tragendem Boden endet – weiter vorn auf derselben Insel, auf der nächsten (nicht zu nah an ihren Enden und
+//     Rändern) oder auf der Fahrbahn hinter der Lücke. Gewählt wird das Ziel, für das sich das Steigen am wenigsten
+//     ändert; es bleibt zwischen dem Grundhüpfer (TRAMP_BASE) und der Obergrenze. Reicht das Tempo auch mit der
+//     Obergrenze nicht, schiebt das Tuch gerade so weit nach vorn wie nötig. Gebremst wird nie – so bleibt der Schub
+//     des perfekten Timings ein Vorsprung, nur hinüber kommt man auch ohne.
 // Die Rechnung steht in sim.ts (stepKart: „Trampolin“), hier nur Maße und Formeln.
 
 /** Ein Trampolin auf der Strecke. */
@@ -1200,6 +1208,25 @@ export const TRAMP_RISE_MAX = 12;
 export const TRAMP_EDGE = 0.35;
 /** Länge (m), wenn nichts angegeben ist. */
 export const TRAMP_LENGTH = 6;
+/** Über einer Lücke (Insel, Fangnetz): so schnell (m/s) längs der Strecke schiebt jedes Federn mindestens. */
+export const TRAMP_CREEP = 10;
+/**
+ * Geführter Absprung: Ziel auf einem Tuch mindestens TRAMP_AIM_IN m von seinen Enden und TRAMP_AIM_SIDE m von seinen
+ * Rändern, auf der Fahrbahn hinter der Lücke zwischen TRAMP_AIM_ROAD und TRAMP_AIM_ROAD_END m hinter der Kante. Gesucht wird
+ * bis TRAMP_AIM_LOOK m voraus.
+ */
+export const TRAMP_AIM_IN = 1.5;
+export const TRAMP_AIM_SIDE = 1.2;
+export const TRAMP_AIM_ROAD = 3;
+export const TRAMP_AIM_ROAD_END = 25;
+export const TRAMP_AIM_LOOK = 140;
+/**
+ * Geführter Absprung: Ein Sprung dauert mindestens TRAMP_AIM_HOP s (sichtbar ein Hüpfer, kein Schleifen übers Tuch) – außer
+ * der gewöhnliche ist ohnehin kürzer. Und er gilt nur als getragen, wenn er höchstens TRAMP_AIM_STEP m unter der Kante des
+ * Bodens ankommt (bis 0,9 m stiege das Kart zwar noch hinauf – das sähe aus, als käme es von unten durch das Tuch).
+ */
+export const TRAMP_AIM_HOP = 0.3;
+export const TRAMP_AIM_STEP = 0.3;
 /** Höhe des Tuchs an der Bande (m über der Fahrbahn). */
 export const TRAMP_WALL_HEIGHT = 1.8;
 /**

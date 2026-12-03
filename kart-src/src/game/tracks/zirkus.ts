@@ -69,11 +69,12 @@ export const ABGANG_Y = 3.5;
 const NETZ_LAENGE = 88;
 
 /**
- * Orchestergraben (Gabelung a, Stützpunkt-Einheiten der Abzweigung): Beginn und Länge der Lücke (m), Beginn der drei
- * Sprungtücher (je 14 m; das erste gut 3 m hinter der Kante, dazwischen 2 m Luft). Die Abzweigung läuft dort schnurgerade –
- * in der Luft lenkt niemand um, eine Kurve über dem Graben wäre eine Falle.
+ * Orchestergraben (Gabelung a, Stützpunkt-Einheiten der Abzweigung): Beginn und Länge der Lücke (m), Beginn und Länge (m)
+ * der drei Sprungtücher (das erste 1 m hinter der Kante – sonst fiele, wer langsam ankommt, schon vor ihm hinunter –,
+ * dazwischen 2 m Luft). Die Abzweigung läuft dort schnurgerade – in der Luft lenkt niemand um, eine Kurve über dem Graben
+ * wäre eine Falle.
  */
-export const GRABEN = { at: 1.29, gap: 50, tuecher: [1.47, 2.183, 2.91] };
+export const GRABEN = { at: 1.29, gap: 50, tuecher: [1.425, 2.183, 2.91], laengen: [15, 14, 14] };
 
 const M = [KANONE.x, KANONE.z, KANONE.y];
 const D = KANONE.dir;
@@ -234,7 +235,7 @@ export const ZIRKUS: TrackDef = {
       shoulder: 0.6,
       surface: 'wood',
       ramps: [{ at: GRABEN.at, length: 1, height: 0, gap: GRABEN.gap }],
-      trampolines: GRABEN.tuecher.map((at, i) => ({ at, length: 14, lat: i % 2 === 0 ? -1 : 1, halfWidth: 3.5, rise: 2, skin: 'zirkus-tuch' })),
+      trampolines: GRABEN.tuecher.map((at, i) => ({ at, length: GRABEN.laengen[i], lat: i % 2 === 0 ? -1 : 1, halfWidth: 3.5, rise: 2, skin: 'zirkus-tuch' })),
     },
     // b) Ostmanege: mitten durch die Sägespäne; quer pendeln zwei Paradewagen, ein Sprungtuch davor trägt über sie hinweg.
     {
