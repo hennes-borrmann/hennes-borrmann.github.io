@@ -72,6 +72,9 @@ import {
   type Band,
   type MetroPlan,
   type Trampoline,
+  type Pipe,
+  PIPE_ABOVE,
+  PIPE_BELOW,
   type Cannon,
   type CannonAim,
   TRAMP_EDGE,
@@ -99,7 +102,7 @@ import { boardHole, boardLift, buildBoards, type Board, type BoardBall, type Boa
 import { TRACK_DEFS } from './tracks';
 import { buildBlase, type Blase, type BlaseDef } from './blasen';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -295,9 +298,10 @@ export interface PathFeatures {
   /**
    * Tore: sperren eine Abzweigung an ihrer Mündung (auf der Hauptstrecke: den Weg bei at) – von Rennbeginn
    * bis opens (Sekunden) und/oder ab closes (Sekunden). Mit every (Sekunden) wiederholt sich der Plan; dann
-   * ist das Tor in [closes, opens) zu.
+   * ist das Tor in [closes, opens) zu. Mit entryOnly sperrt es nur die Einfahrt: Wer beim Zugehen schon jenseits der
+   * Bandenlinie der Hauptstrecke auf der Abzweigung ist, fährt weiter (Orgelwerk: die lange Mündung des Windschachts).
    */
-  gates?: { at?: number; opens?: number; closes?: number; every?: number; noteOpen?: string; noteShut?: string; era?: 0 | 1; only?: 'small' | 'big' }[];
+  gates?: { at?: number; opens?: number; closes?: number; every?: number; noteOpen?: string; noteShut?: string; era?: 0 | 1; only?: 'small' | 'big'; entryOnly?: boolean }[];
   /**
    * Größenringe (mechanics.ts, Sizer): Ring bei at, seitlich lat0 … lat1; grow = lässt wachsen, sonst schrumpfen.
    * Ein Tor mit only ('small' | 'big') lässt an seiner Abzweigung nur Karts dieser Größe durch.
@@ -311,6 +315,15 @@ export interface PathFeatures {
    * Sekunden (ohne Angabe 1,1) zum Landepunkt land auf demselben Weg.
    */
   flippers?: { from: number; to: number; land: number; side: -1 | 1; period: number; phase: number; flight?: number }[];
+  /**
+   * Orgelwind (Orgelwerk; mechanics.ts „Orgelwind“): Über from … to (Stützpunkt-Einheiten), seitlich lat ± halfWidth (ohne
+   * Angabe bzw. 0: ganze Breite samt Seitenstreifen) stehen Pfeifen, die im Takt blasen – die ersten on Sekunden jedes
+   * Zyklus von period Sekunden (phase in Sekunden wie bei den Geysiren: Stand im Zyklus = Rennzeit + phase). Solange sie
+   * blasen, hebt der Wind bis top Meter über die Fahrbahn am Anfang des Felds und hält dort (Luftpolster) – auch über einer
+   * Lücke; lift = höchstes Steigen in m/s (ohne Angabe 9), carry = bis zu diesem Tempo schiebt er nach vorn (m/s, ohne
+   * Angabe 0), warn = so lange holen die Pfeifen vorher hörbar Luft (Sekunden, ohne Angabe 1).
+   */
+  pipes?: { from: number; to: number; lat?: number; halfWidth?: number; top: number; lift?: number; carry?: number; period: number; phase?: number; on: number; warn?: number }[];
   /**
    * Zeigerbrücke (Uhrturm, mechanics.ts „Uhrturm“): Von from bis to liegt die Fahrbahn auf dem Minutenzeiger der Turmuhr
    * (TrackDef.clock) – einem Balken, der sich in der Mitte von [from, to] um seine Achse dreht. Zur Viertelstunde liegt er
@@ -631,6 +644,8 @@ export interface Track {
   trampolines: Trampoline[];
   trampA: Int16Array;
   trampB: Int16Array;
+  /** Orgelwind (Orgelwerk): Felder über Pfeifen, die im Takt blasen (mechanics.ts „Orgelwind“). */
+  pipes: Pipe[];
   /** Anteil der Schwerkraft (1 = Erde). */
   gravity: number;
   /** Dunkle Strecke: es ist finster, Blitze erhellen sie (mechanics.ts, stormLight). */
@@ -1361,6 +1376,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     trampolines: [],
     trampA: new Int16Array(total).fill(-1),
     trampB: new Int16Array(total).fill(-1),
+    pipes: [],
     gravity: def.gravity ?? 1,
     dark: def.dark !== undefined,
     flashes: (def.dark?.flashes ?? []).map((f) => ({ period: Math.round(f.period * 60), phase: Math.round(f.phase * 60), power: f.power })),
@@ -1605,6 +1621,24 @@ export function buildTrack(def: TrackDef, index = 0): Track {
         }
       }
     }
+    for (const w of p.f.pipes ?? []) {
+      const first = segAt(p, w.from);
+      const last = segAt(p, w.to);
+      track.pipes.push({
+        first,
+        count: Math.max(1, last - first + 1),
+        lat: w.lat ?? 0,
+        half: w.halfWidth ? w.halfWidth : wh[first],
+        base: py[first] + (w.lat ?? 0) * bank[first],
+        top: py[first] + (w.lat ?? 0) * bank[first] + w.top,
+        lift: w.lift ?? 9,
+        carry: w.carry ?? 0,
+        period: Math.round(w.period * 60),
+        phase: Math.round((w.phase ?? 0) * 60),
+        on: Math.round(w.on * 60),
+        warn: Math.round((w.warn ?? 1) * 60),
+      });
+    }
     for (const h of p.f.hands ?? []) {
       // Zeigerbrücke: ein „Ponton“, dessen Hub die Steigung des Zeigers ist; Gewicht = Abstand zur Achse (Meter).
       if (p.closed || !track.clock) throw new Error(`${def.id}: Zeigerbrücke nur auf einer Abzweigung und mit Turmuhr`);
@@ -1797,7 +1831,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
         period = 0;
         spans.length = 0;
       }
-      track.gates.push({ first, count, plan: { period, spans }, warn: GATE_WARN, noteOpen: g.noteOpen ?? '', noteShut: g.noteShut ?? '', only });
+      track.gates.push({ first, count, plan: { period, spans }, warn: GATE_WARN, noteOpen: g.noteOpen ?? '', noteShut: g.noteShut ?? '', only, entryOnly: g.entryOnly === true });
       if (only !== 0 && !p.closed && branchOf[first] >= 0) track.branchOnly[branchOf[first]] = only;
     }
     // Kippbrett: Diese Stücke zeichnet die Darstellung des Bretts (EDGE_FLOAT), und sie stehen frei (EDGE_DECK).
@@ -2602,6 +2636,20 @@ export function trampTop(t: Track, k: number, seg: number, along: number, lat: n
  * eine Lücke ist bzw. das Kart über eine Kante ohne Bande hinaus ist.
  * (Ein Trampolin ist Boden – auch als Insel mitten in einer Lücke.)
  */
+/**
+ * Orgelwind: das Feld, in dem ein Kart an dieser Stelle (Abschnitt, seitlich, Höhe) ist – oder −1. Ob die Pfeifen gerade
+ * blasen, sagt pipeBlowing (mechanics.ts).
+ */
+export function pipeAt(t: Track, seg: number, lat: number, y: number): number {
+  for (let k = 0; k < t.pipes.length; k++) {
+    const p = t.pipes[k];
+    if (seg < p.first || seg >= p.first + p.count || Math.abs(lat - p.lat) > p.half) continue;
+    if (y > p.top + PIPE_ABOVE || y < p.base - PIPE_BELOW) continue;
+    return k;
+  }
+  return -1;
+}
+
 export function groundAt(t: Track, seg: number, along: number, lat: number): number {
   // (Ein Fangnetz trägt nur, wo darüber keine Fahrbahn ist.)
   let below = NO_GROUND;
@@ -2699,6 +2747,15 @@ export function gateShut(t: Track, seg: number, time: number, size: number): boo
     if (seg < g.first || seg >= g.first + g.count) continue;
     if (g.only !== 0 ? (size > 0 ? 1 : size < 0 ? -1 : 0) !== g.only : planActive(g.plan, time)) return true;
   }
+  return false;
+}
+
+/**
+ * Sperrt das Tor an diesem Abschnitt nur die Einfahrt (Gate.entryOnly)? Dann schiebt es niemanden zurück, der schon
+ * jenseits der Bandenlinie der Hauptstrecke auf der Abzweigung war, als es zuging (sim.ts: entryShut).
+ */
+export function gateEntryOnly(t: Track, seg: number): boolean {
+  for (const g of t.gates) if (g.entryOnly === true && seg >= g.first && seg < g.first + g.count) return true;
   return false;
 }
 

@@ -386,6 +386,18 @@ const SHOTS = {
     ],
     when: '(window.__kb || (window.__kb = setInterval(() => window.__kart.clock(1), 50)), (window.__kn = (window.__kn || 0) + 1) > 20)',
   },
+  // Orgelwerk: von Süden über die Tastenbrücke – drei Karts drücken Tasten hinunter (sie leuchten warm auf), dahinter der
+  // Pfeifenwald und ringsum die Pfeifenreihen an den Wänden des Orgelgehäuses.
+  orgel: {
+    from: { xyz: [104, 21, 170] },
+    to: { xyz: [96, 16, 110] },
+    fov: 55,
+    karts: [
+      [1, 236, -3],
+      [2, 246, 2.5],
+      [3, 256, -0.5],
+    ],
+  },
   // Seifenwerk: über die Wanne mit dem Abfluss-Strudel, den Blasensteg mit seinem Düsenfeld und die Seifenbahn dahinter
   seife: {
     from: { xyz: [-215, 22, 20] },

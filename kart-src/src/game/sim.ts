@@ -131,6 +131,13 @@ import {
   trampOut,
   trampOwn,
   type Trampoline,
+  PIPE_CENTER,
+  PIPE_GRIP,
+  PIPE_PUSH,
+  PIPE_STEADY,
+  PIPE_RISE,
+  PIPE_SINK,
+  pipeBlowing,
   FOAM_DRAG,
   PULSE_FOAM,
   turnAngle,
@@ -169,6 +176,7 @@ import {
   bankAt,
   centerHeight,
   gridPosition,
+  gateEntryOnly,
   gateShut,
   groundAt,
   groundNow,
@@ -194,6 +202,7 @@ import {
   trampLanding,
   netUnder,
   trampWallAt,
+  pipeAt,
   turntableUnder,
 } from './track';
 import { FLIPPER_REACH, POP_BACK, POP_GRAZE, POP_GRAZE_SPEED, POP_HEIGHT, POP_KICK, ballAt, flipperShot, flipperStrikes } from './flipper';
@@ -1628,6 +1637,35 @@ function railProject(t: Track, x: number, z: number, hint: number, time: number,
 }
 
 /**
+ * Mündung hinter einem Tor, das nur die Einfahrt sperrt (Gate.entryOnly; Orgelwerk: der Windschacht). Ist es zu, zählt
+ * dort für jedes Kart, das nicht schon drin war, die Hauptstrecke (wie an einer Weiche, railProject), und auf der Seite
+ * der Abzweigung gilt die Bande der Hauptstrecke – sie läuft an der Mündung durch. Drin ist, wer im vorigen Schritt schon
+ * auf dieser Abzweigung war (before) und jenseits dieser Bandenlinie steht: Er fährt weiter, und nichts schiebt ihn
+ * zurück. (Ein Tor, das zurückschiebt, drückt ein Kart, das beim Zugehen tief in einer langen Mündung steckt, gegen den
+ * Keil der Abzweigung: Es säße fest, bis das Tor wieder aufgeht.) Ordnet proj – frisch von projectOnTrack – wenn nötig
+ * der Hauptstrecke zu; Ergebnis: die Seite der Abzweigung (−1 / 1), auf der die Bande der Hauptstrecke gilt, sonst 0.
+ */
+function entryShut(t: Track, x: number, z: number, before: number, time: number, size: number): number {
+  const q = proj.seg;
+  const tw = t.twin[q];
+  if (tw < 0) return 0;
+  const onBranch = t.branchOf[q] >= 0;
+  const b = onBranch ? q : tw;
+  const m = onBranch ? tw : q;
+  if (!gateEntryOnly(t, b) || !gateShut(t, b, time, size)) return 0;
+  const k = t.branchOf[b];
+  const side = t.branches[k].side;
+  const dx = x - t.px[m];
+  const dz = z - t.pz[m];
+  const lat = dx * -t.tz[m] + dz * t.tx[m];
+  if (t.branchOf[before] === k && lat * side > t.wh[m] - KART_RADIUS) return 0;
+  proj.seg = m;
+  proj.lat = lat;
+  proj.along = dx * t.tx[m] + dz * t.tz[m];
+  return side;
+}
+
+/**
  * Schwebeband an der Wand (EDGE_TWIST): So schnell (rad/s, Vorzeichen wie die Lenkung: positiv = nach rechts) dreht das
  * Band ein Kart mit, das an der Stelle (seg, along, lat) mit der Geschwindigkeit (vx, vz) fährt. Gerechnet wird die Bahn
  * flach; im Bild ist sie verdreht (track.ts: twistWarp), und von ihrer Kurve sieht man dort nur den Anteil cos(Verdrehung)
@@ -1949,6 +1987,7 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   const z0 = s.z;
   const y0 = s.y;
   projectOnTrack(t, x0, z0, s.seg);
+  if (t.gates.length > 0) entryShut(t, x0, z0, s.seg, env.time, s.gold > 0 ? 0 : s.size);
   const seg0 = proj.seg;
   const lat0 = proj.lat;
   const along0 = proj.along;
@@ -2253,6 +2292,9 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
 
   // --- Strecke: Abschnitt, Bande ---
   projectOnTrack(t, s.x, s.z, s.seg);
+  // (Gesperrte Mündung hinter einem Tor, das nur die Einfahrt sperrt: Wer nicht schon drin war, fährt auf der
+  // Hauptstrecke, und auf der Seite der Abzweigung – shutSide – hält ihn deren durchlaufende Bande.)
+  const shutSide = t.gates.length > 0 ? entryShut(t, s.x, s.z, s.seg, env.time, s.gold > 0 ? 0 : s.size) : 0;
   s.seg = proj.seg;
   let lat = proj.lat;
   let along = proj.along;
@@ -2262,11 +2304,11 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   // (Auf einer pendelnden Hängebrücke pendelt das Geländer mit: gemessen wird gegenüber der Brücke.)
   const shift = t.swaying && t.floatA[s.seg] >= 0 ? swayAt(t, s.seg, along, env.time) : 0;
   const side = lat - shift > 0 ? 1 : -1;
-  const limit = sideLimit(t, s.seg, side) - KART_RADIUS;
+  const limit = (side === shutSide ? t.wh[s.seg] : sideLimit(t, s.seg, side)) - KART_RADIUS;
   if (!sunk && Math.abs(lat - shift) > limit) {
-    const open = (t.edge[s.seg] & (side > 0 ? EDGE_OPEN_R : EDGE_OPEN_L)) !== 0;
+    const open = side !== shutSide && (t.edge[s.seg] & (side > 0 ? EDGE_OPEN_R : EDGE_OPEN_L)) !== 0;
     // Trampolin an der Bande: Es ist dort die Bande – und wirft zurück (mechanics.ts „Trampoline“).
-    const wk = t.trampolines.length > 0 ? trampWallAt(t, s.seg, side) : -1;
+    const wk = t.trampolines.length > 0 && side !== shutSide ? trampWallAt(t, s.seg, side) : -1;
     if (wk >= 0) {
       const nx = rightX(t, s.seg) * side;
       const nz = rightZ(t, s.seg) * side;
@@ -2318,8 +2360,9 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
   // An der Mündung liegen Abzweigung und Hauptstrecke noch ineinander: dort läuft, solange das Tor zu ist, die
   // Bande der Hauptstrecke einfach durch. (Wer tiefer drin ist, wenn es schließt, kommt noch hinaus.)
   // (Wer Get Gold trinkt oder gold ist, zählt für die Größentore als normal groß – er kommt in keine Größen-Abkürzung.)
+  // (Ein Tor, das nur die Einfahrt sperrt, hat oben schon gewirkt: entryShut.)
   const gateSize = s.gold > 0 ? 0 : s.size;
-  if (t.gates.length > 0 && gateShut(t, s.seg, env.time, gateSize)) {
+  if (t.gates.length > 0 && gateShut(t, s.seg, env.time, gateSize) && !gateEntryOnly(t, s.seg)) {
     const tw = t.twin[s.seg];
     if (tw >= 0) {
       const nx = rightX(t, tw);
@@ -2688,6 +2731,38 @@ export function stepKart(s: KartState, cmd: Cmd, env: StepEnv): number {
       s.vy = p.kind === PULSE_VENT ? VENT_LAUNCH : p.kind === PULSE_BLAST ? BLAST_LAUNCH : p.kind === PULSE_FLAME ? FLAME_LAUNCH : 4.5;
       s.y += AIR_EPS + 0.05;
       flags |= FLAG_AIR;
+    }
+  }
+
+  // --- Orgelwind: Blasen die Pfeifen, trägt ihr Wind (mechanics.ts „Orgelwind“) ---
+  // Er hebt bis zum Luftpolster und hält dort (die Schwerkraft ist aufgehoben); wer zu langsam ist, wird nach vorn geschoben.
+  if (t.pipes.length > 0 && env.canDrive && s.respawn === 0 && s.rocket === 0 && s.tow === 0) {
+    const w = pipeAt(t, s.seg, lat, s.y);
+    if (w >= 0 && pipeBlowing(t.pipes[w], env.time)) {
+      const p = t.pipes[w];
+      const want = Math.max(-PIPE_SINK, Math.min(p.lift, (p.top - s.y) * PIPE_RISE));
+      if ((flags & FLAG_AIR) === 0 && want > 1) {
+        // vom Boden lösen – dann hebt allein der Wind
+        s.y += AIR_EPS + 0.05;
+        flags |= FLAG_AIR;
+        ev |= EV_TAKEOFF;
+      }
+      if ((flags & FLAG_AIR) !== 0) {
+        s.vy += (GRAVITY * grav + (want - s.vy) * PIPE_GRIP) * DT;
+        // In der Säule führt der Wind zur Mitte des Felds – wer schräg hineinkommt, treibt nicht über den Rand hinaus.
+        const rx = rightX(t, s.seg);
+        const rz = rightZ(t, s.seg);
+        const side = s.vx * rx + s.vz * rz;
+        const d = (-(lat - p.lat) * PIPE_CENTER - side) * Math.min(1, PIPE_STEADY * DT);
+        s.vx += rx * d;
+        s.vz += rz * d;
+      }
+      const ahead = s.vx * t.tx[s.seg] + s.vz * t.tz[s.seg];
+      if (ahead < p.carry) {
+        const add = Math.min(p.carry - ahead, PIPE_PUSH * DT);
+        s.vx += t.tx[s.seg] * add;
+        s.vz += t.tz[s.seg] * add;
+      }
     }
   }
 

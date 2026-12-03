@@ -472,6 +472,8 @@ export class World {
     const looks: SurfaceLook[] = SURFACES.map((sf): SurfaceLook => {
       switch (sf.id) {
         case 'wood':
+          // (Orgelwerk: dunkles, gewachstes Eichenparkett der Orgelempore, Brüstung aus Nussholz mit goldener Leiste.)
+          if (t.def.theme === 'orgel') return { a: col(0x7a4a2a), b: col(0x6c4024), c: col(0x3c2414), band: 1, plain: false, lines: false, kerbs: false, shoulder: col(0x4a2c1a), detail: 'planks', barrier: 'fence', wallA: col(0x5a3420), wallB: col(0xd9a842) };
           // (Flipperhalle: der Boden im Unterbau des Automaten – helles Sperrholz, Bande aus Chrom statt Seil.)
           if (t.def.theme === 'flipper') return { a: rgb(0xc89a62), b: rgb(0xbb8c55), c: rgb(0x7a5634), band: 1, plain: false, lines: true, line: rgb(0x4ff0ff), kerbs: false, shoulder: rgb(0x5a3e28), detail: 'planks', barrier: 'rail', wallA: rgb(0x3a2a5e), wallB: rgb(0x4ff0ff) };
           // (Kippbrett: Bahnen aus hellem Ahorn mit Seitenbrettern aus Buche – wie eine Murmelbahn.)
@@ -543,6 +545,9 @@ export class World {
           // Seifenbahn: glatte, lila-weiße Seife mit hellen Schlieren und rosa Randlinien, weiße Mauer mit Fliederfeldern
           return { a: col(0xeadcf6), b: col(0xe2d2f0), c: col(0xffffff), band: 3, plain: false, lines: true, line: col(0xff8fc4), kerbs: false, shoulder: col(0xd6c6ea), detail: 'cracks', barrier: 'stone', wallA: col(0xfaf4fc), wallB: col(0xc8a8ff) };
         case 'marble':
+          // (Orgelwerk: die Tastenbrücke – die Tasten selbst zeichnet mechanics/orgel.ts darüber; ringsum Ebenholz, eine
+          // Messingschiene als Brüstung.)
+          if (t.def.theme === 'orgel') return { a: col(0xf2e8d0), b: col(0xe8dcc0), c: col(0x2a2018), band: 2, plain: false, lines: false, kerbs: false, shoulder: col(0x231a16), detail: 'none', barrier: 'rail', wallA: col(0x2a1e18), wallB: col(0xe0b04a) };
           // Tempelplatten: heller Sandstein mit Fugen, Brüstung aus Quadern
           return { a: col(0xe6d6ac), b: col(0xd9c798), c: col(0xa9966a), band: 2, plain: false, lines: false, kerbs: false, shoulder: col(0xbcaa80), detail: 'plates', barrier: 'stone', wallA: col(0xdccb9e), wallB: col(0xc4b286) };
         default:
@@ -1000,16 +1005,17 @@ export class World {
     const id = t.def.theme;
     // Werkshof und Stadt bekommen eine Halle bzw. Unterführung mit geraden
     // Wänden, die Naturstrecken eine Höhle im Fels.
-    const hall = id === 'werkshof' || id === 'nacht' || id === 'wolken' || id === 'hafen' || id === 'neon' || id === 'talsperre' || id === 'rampe' || id === 'flipper' || id === 'zirkus';
+    const hall = id === 'werkshof' || id === 'nacht' || id === 'wolken' || id === 'hafen' || id === 'neon' || id === 'talsperre' || id === 'rampe' || id === 'flipper' || id === 'zirkus' || id === 'orgel';
     const H = TUNNEL_H;
     const R = hall ? 0.9 : TUNNEL_ROCK;
     const cRock = rgb(th.ground[2]);
     // (Gipfelbahn: Tunnel im Gletschereis – hellblaues Eis, dunkleres Blau im Scheitel.)
     // (Talsperre: Stollen mit Betonschale, gelb-schwarzer Warnstreifen, dunkle Firste.)
-    const cWall = id === 'neon' ? rgb(0x262a4e) : id === 'nacht' ? rgb(0x2d3050) : id === 'wolken' ? rgb(0xe9eef6) : id === 'gipfel' ? rgb(0xbfe4f4) : id === 'talsperre' ? rgb(0xb9b2a5) : id === 'rampe' ? rgb(0xc4c0b6) : id === 'flipper' ? rgb(0x3a2a5e) : id === 'zirkus' ? rgb(0xf4ead2) : rgb(0xd9c7a8);
-    const cBand = id === 'neon' ? rgb(0xff3fae) : id === 'nacht' ? rgb(0xff5ad1) : id === 'wolken' ? rgb(0xe8483f) : id === 'gipfel' ? rgb(0x4fb6dc) : id === 'talsperre' ? rgb(0xf2b630) : id === 'rampe' ? rgb(0xff6a1f) : id === 'flipper' ? rgb(0x4ff0ff) : id === 'zirkus' ? rgb(0xf2b632) : rgb(0x6fd0e6);
-    const cRoof = id === 'neon' ? rgb(0x1b1e3a) : id === 'nacht' ? rgb(0x23263f) : id === 'wolken' ? rgb(0x8fa3bd) : id === 'gipfel' ? rgb(0x7fb8d8) : id === 'talsperre' ? rgb(0x8c867b) : id === 'rampe' ? rgb(0x4a4a4f) : id === 'flipper' ? rgb(0x241a40) : id === 'zirkus' ? rgb(0xd8282f) : rgb(0xb5543c);
-    const cGlow = rgb({ werkshof: 0xfff3b0, klippe: 0x7ef0ff, glut: 0xff8a2a, nacht: 0xff5ad1, wolken: 0xfff3b0, riff: 0x7effd8, eis: 0x9fe8ff, mond: 0xff8a2a, hafen: 0xffd23f, vulkan: 0xff8a2a, ruine: 0x58f0d8, gewitter: 0xbfe9ff, dschungel: 0xfff3b0 , spiegel: 0x9fe8ff, wueste: 0xffd23f, zimmer: 0xfff3b0, rummel: 0xffd23a, magnet: 0x7fd0ff, gipfel: 0x9fe8ff, neon: 0x5ff3ff, kristall: 0xc77dff, talsperre: 0xffe2a0, baum: 0xffd27a, daecher: 0xffd890, rampe: 0xffd27a, kippbrett: 0xffd890, seife: 0xffe6f4, uhrturm: 0xffd89a, flipper: 0xff4fd8, zirkus: 0xffd36b }[id] ?? 0x7ef0ff);
+    // (Orgelwerk: die Windlade – ein Kasten aus Eichenholz mit goldener Leiste, darüber die Pfeifenstöcke.)
+    const cWall = id === 'neon' ? rgb(0x262a4e) : id === 'nacht' ? rgb(0x2d3050) : id === 'wolken' ? rgb(0xe9eef6) : id === 'gipfel' ? rgb(0xbfe4f4) : id === 'talsperre' ? rgb(0xb9b2a5) : id === 'rampe' ? rgb(0xc4c0b6) : id === 'flipper' ? rgb(0x3a2a5e) : id === 'zirkus' ? rgb(0xf4ead2) : id === 'orgel' ? rgb(0x8a5a34) : rgb(0xd9c7a8);
+    const cBand = id === 'neon' ? rgb(0xff3fae) : id === 'nacht' ? rgb(0xff5ad1) : id === 'wolken' ? rgb(0xe8483f) : id === 'gipfel' ? rgb(0x4fb6dc) : id === 'talsperre' ? rgb(0xf2b630) : id === 'rampe' ? rgb(0xff6a1f) : id === 'flipper' ? rgb(0x4ff0ff) : id === 'zirkus' ? rgb(0xf2b632) : id === 'orgel' ? rgb(0xe0b04a) : rgb(0x6fd0e6);
+    const cRoof = id === 'neon' ? rgb(0x1b1e3a) : id === 'nacht' ? rgb(0x23263f) : id === 'wolken' ? rgb(0x8fa3bd) : id === 'gipfel' ? rgb(0x7fb8d8) : id === 'talsperre' ? rgb(0x8c867b) : id === 'rampe' ? rgb(0x4a4a4f) : id === 'flipper' ? rgb(0x241a40) : id === 'zirkus' ? rgb(0xd8282f) : id === 'orgel' ? rgb(0x4a2c1a) : rgb(0xb5543c);
+    const cGlow = rgb({ werkshof: 0xfff3b0, klippe: 0x7ef0ff, glut: 0xff8a2a, nacht: 0xff5ad1, wolken: 0xfff3b0, riff: 0x7effd8, eis: 0x9fe8ff, mond: 0xff8a2a, hafen: 0xffd23f, vulkan: 0xff8a2a, ruine: 0x58f0d8, gewitter: 0xbfe9ff, dschungel: 0xfff3b0 , spiegel: 0x9fe8ff, wueste: 0xffd23f, zimmer: 0xfff3b0, rummel: 0xffd23a, magnet: 0x7fd0ff, gipfel: 0x9fe8ff, neon: 0x5ff3ff, kristall: 0xc77dff, talsperre: 0xffe2a0, baum: 0xffd27a, daecher: 0xffd890, rampe: 0xffd27a, kippbrett: 0xffd890, orgel: 0xffd890, seife: 0xffe6f4, uhrturm: 0xffd89a, flipper: 0xff4fd8, zirkus: 0xffd36b }[id] ?? 0x7ef0ff);
     // Querschnitt von links unten über den Scheitel nach rechts unten:
     // innen [Anteil der halben Breite, Höhe], außen [Anteil der halben Breite, Anteil des Mantels, Höhe].
     const IN: [number, number][] = hall
@@ -1387,7 +1393,8 @@ export class World {
     // Gipfelbahn: unter der Skisprungschanze liegt die Klamm.
     // Flipperhalle: Senkloch und Kickerloch sind Löcher im Spielfeld.
     // Zirkuskuppel: unter den Sprungtüchern liegt der Orchestergraben (die Kapelle darin zeichnet life/zirkus.ts).
-    const gapPit = t.def.theme === 'hafen' ? 3.4 : t.def.theme === 'gipfel' ? 16 : t.def.theme === 'flipper' ? 9 : t.def.theme === 'zirkus' ? 3.2 : 0;
+    // Orgelwerk: Orchestergraben und Windschacht sind tief.
+    const gapPit = t.def.theme === 'hafen' ? 3.4 : t.def.theme === 'gipfel' ? 16 : t.def.theme === 'flipper' ? 9 : t.def.theme === 'zirkus' ? 3.2 : t.def.theme === 'orgel' ? 9 : 0;
     for (const i of this.deckSegs) {
       const cap = t.py[i] - (this.pitAt(i) ? PIT_D : (t.edge[i] & EDGE_RIVER) !== 0 ? RIVER_D : gapPit > 0 && (t.edge[i] & EDGE_GAP) !== 0 ? gapPit : DECK_D + 0.8);
       if (h <= cap) continue;

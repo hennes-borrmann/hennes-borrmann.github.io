@@ -841,6 +841,12 @@ export interface Gate {
    * bzw. nur für riesige Karts (KartState.size), für alle anderen läuft die Bande durch – unabhängig von der Zeit.
    */
   only: number;
+  /**
+   * Sperrt nur die Einfahrt (TrackDef gates entryOnly): Wer beim Zugehen schon jenseits der Bandenlinie der Hauptstrecke
+   * auf der Abzweigung ist, wird nicht zurückgeschoben und fährt weiter – in einer langen Mündung säße er sonst zwischen
+   * der durchlaufenden Bande und dem Keil der Abzweigung fest, bis das Tor wieder aufgeht.
+   */
+  entryOnly?: boolean;
 }
 
 /** So lange vorher kündigt sich ein Bruch bzw. das Schließen eines Tors an (Ticks). */
@@ -1239,6 +1245,75 @@ export function trampOut(fall: number, own: number, perfect: boolean, cap: numbe
 /** Obergrenze der Steiggeschwindigkeit (m/s) für die Steighöhe rise (m) bei der Fallbeschleunigung g (m/s²). */
 export function trampCap(rise: number, g: number): number {
   return Math.sqrt(2 * Math.max(0.1, g) * rise);
+}
+
+// --- Orgelwind (Orgelwerk) ---------------------------------------------------------------
+// Über einem Stück Fahrbahn oder einem Schacht stehen Orgelpfeifen, die im Takt blasen. Solange sie blasen, trägt ihr Wind:
+// Wer über dem Feld ist – am Boden oder schon in der Luft –, wird angehoben bis zur Höhe top und dort auf einem Luftpolster
+// gehalten (die Schwerkraft ist dort aufgehoben); wer langsamer ist als carry, wird bis dahin nach vorn geschoben. So trägt
+// der Wind über einen Schacht und hebt auf eine höhere Galerie. Vor dem Blasen holen die Pfeifen hörbar Luft (warn Ticks).
+// Wann sie blasen, folgt allein der Rennzeit (wie alles hier); nichts davon steht im Spielstand.
+
+/** Ein Windfeld über Pfeifen. Lage in Abschnitten und Metern, Zeiten in Ticks. */
+export interface Pipe {
+  /** Erster Abschnitt und Anzahl (auf einem Weg, in Fahrtrichtung). */
+  first: number;
+  count: number;
+  /** Seitliche Mitte und halbe Breite des Felds (Meter). */
+  lat: number;
+  half: number;
+  /** Höhe der Fahrbahn am Anfang des Felds und des Luftpolsters (Weltkoordinate y). */
+  base: number;
+  top: number;
+  /** So schnell hebt der Wind höchstens (m/s). */
+  lift: number;
+  /** Bis zu diesem Tempo längs der Strecke schiebt er nach vorn (m/s; 0 = gar nicht). */
+  carry: number;
+  /** Takt: Zyklus period, Versatz phase; die ersten on Ticks jedes Zyklus bläst er, die letzten warn holt er Luft. */
+  period: number;
+  phase: number;
+  on: number;
+  warn: number;
+}
+
+/** Wie stark sich die Steiggeschwindigkeit im Wind auf ihr Ziel einstellt (1/s) – und wie steil das Ziel unter dem Polster ansteigt (1/s). */
+export const PIPE_GRIP = 6;
+export const PIPE_RISE = 4;
+/** Über dem Polster sinkt man höchstens so schnell zurück (m/s), und so weit darüber trägt das Feld noch (m). */
+export const PIPE_SINK = 3;
+export const PIPE_ABOVE = 2.5;
+/** So weit unter der Fahrbahn am Anfang des Felds erreicht der Wind einen Fallenden noch (m). */
+export const PIPE_BELOW = 3;
+/** Schub nach vorn (m/s²), solange man langsamer ist als carry. */
+export const PIPE_PUSH = 14;
+/**
+ * In der Luft führt der Wind zur Mitte des Felds: seitlich will er so schnell zur Mitte (1/s, je Meter Abstand), und so
+ * schnell stellt sich die seitliche Geschwindigkeit darauf ein (1/s).
+ */
+export const PIPE_CENTER = 0.8;
+export const PIPE_STEADY = 3;
+
+/** Stand im Zyklus der Pfeifen: 0 ≤ c < period; c < on = sie blasen. */
+export function pipeCycle(p: Pipe, time: number): number {
+  const c = (time + p.phase) % p.period;
+  return c < 0 ? c + p.period : c;
+}
+
+/** Blasen die Pfeifen zur Rennzeit time? */
+export function pipeBlowing(p: Pipe, time: number): boolean {
+  return pipeCycle(p, time) < p.on;
+}
+
+/** 0 = Ruhe … 1 = sie blasen gleich (die Pfeifen holen Luft). */
+export function pipeBreath(p: Pipe, time: number): number {
+  const c = pipeCycle(p, time);
+  return c >= p.period - p.warn ? (c - (p.period - p.warn)) / p.warn : 0;
+}
+
+/** Ticks, bis die Pfeifen (wieder) blasen: 0 = sie blasen gerade. */
+export function pipeUntil(p: Pipe, time: number): number {
+  const c = pipeCycle(p, time);
+  return c < p.on ? 0 : p.period - c;
 }
 
 // --- Uhrturm: Uhr, Zeigerbrücke, Drehscheiben --------------------------------------------

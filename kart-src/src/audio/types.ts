@@ -1,6 +1,6 @@
 // Öffentliche Typen des Audio-Moduls.
 
-export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus' | 'results';
+export type MusicId = 'menu' | 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus' | 'results';
 
 export type SfxName =
   | 'ui-click'
@@ -143,6 +143,12 @@ export type SfxName =
   | 'ratchet' // Kippbrett: Ansage vor dem Kippen (ortsfest in der Mitte des Bretts, im ganzen Park): eine Sperrklinke rattert immer dichter über ein Zahnrad, darunter ächzt das Brett (~2 s)
   | 'tilt' // Kippbrett: das Brett kippt (ortsfest, 3,5 s): langes tiefes Knarzen, nachgebende Bohlen, Rumpeln, mahlende Zahnstangen, am Ende ein dumpfer Stoß
   | 'marble' // Kippbrett: eine Stahlkugel rollt los (ortsfest an ihr, ~2,4 s): schweres Rollen über Holz, Klopfen der Fugen, leiser metallischer Nachklang
+  | 'organkey' // Orgelwerk: ein Kart rollt auf eine Taste der Tastenbrücke (auch fremde): kurzer Orgelton aus drei Pfeifenreihen mit „Spucken“ und Tastenklack (~0,4 s); Tonhöhe pitch (1 = a')
+  | 'inhale' // Orgelwerk: die Pfeifen im Windschacht holen Luft (ortsfest, zwei Schläge bevor sie blasen): anschwellendes Einatmen, Ansaugen der Bälge (~0,8 s)
+  | 'pipes' // Orgelwerk: die Pfeifen im Windschacht blasen (ortsfest, auf der Eins jeder Viertaktgruppe): tiefer Orgelakkord in a-Moll mit fauchendem Wind (~2,4 s)
+  | 'timpani' // Orgelwerk: ein Kart federt auf einer Pauke (auch fremde): gestimmter Kesselton mit dumpfem Anschlag, dann ein abschwellender Wirbel (~1 s); Tonhöhe nach Stärke (pitch)
+  | 'timpani-perfect' // Orgelwerk, perfekt getimt: der Wirbel schwillt an, zweiter Schlag und Schubrauschen (~1,1 s)
+  | 'drawstop' // Orgelwerk: der Registerzug an der Mündung zum Windschacht wird gezogen (pitch 1: Schleifen, hölzernes Klonk, Wind strömt ein) bzw. hineingeschoben (pitch < 1: tiefer, ohne Wind)
   | 'blase' // Seifenwerk: eine Seifenblase schließt ein Kart ein (auch fremde) bzw. es fliegt durch einen Pustering (pitch höher): wabbelnd hinaufgleitender Ton, Schimmer (~0,4 s)
   | 'blase-platzt' // Seifenwerk: die Blase platzt (an der Landung oder getroffen): trockenes „Plopp“, Sprühnebel, abperlende Tröpfchen (~0,25 s)
   | 'schaum' // Seifenwerk: ein Schaumberg quillt aus seinem Gitter (ortsfest): dumpfes Aufwallen mit Blubbern (~0,9 s)

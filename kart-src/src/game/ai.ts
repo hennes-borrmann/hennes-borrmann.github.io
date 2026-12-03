@@ -432,6 +432,7 @@ export const PRO_ROUTE: Record<string, number> = {
   baum: 3,
   daecher: 3,
   rampe: 1,
+  orgel: 0,
   uhrturm: 3,
   flipper: 3,
   kippbrett: 1,

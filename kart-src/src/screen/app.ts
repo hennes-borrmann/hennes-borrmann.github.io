@@ -1374,6 +1374,8 @@ export class App {
       this.sound.music(TRACK.def.theme as MusicName);
       this.finalLapUntil = 0;
     }
+    // Ein Stück im Takt der Strecke (Orgelwerk) folgt der Rennzeit.
+    this.sound.raceTime(race.phase === RACE_RESULTS ? null : race.time / TICK_RATE);
 
     // Countdown: 3 – 2 – 1 – Los
     let countdown: string | null = null;

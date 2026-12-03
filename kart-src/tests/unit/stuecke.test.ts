@@ -12,6 +12,7 @@ import { KRISTALL_STUECK } from '../../src/audio/stuecke/kristall';
 import { RAMPE_STUECK } from '../../src/audio/stuecke/rampe';
 import { FLIPPER_STUECK } from '../../src/audio/stuecke/flipper';
 import { KIPPBRETT_STUECK } from '../../src/audio/stuecke/kippbrett';
+import { ORGEL_STUECK } from '../../src/audio/stuecke/orgel';
 import { SEIFE_STUECK } from '../../src/audio/stuecke/seife';
 import { UHRTURM_STUECK } from '../../src/audio/stuecke/uhrturm';
 import { ZIRKUS_STUECK } from '../../src/audio/stuecke/zirkus';
@@ -47,6 +48,7 @@ const STUECKE: { schluessel: MusicId; def: SongDef }[] = [
   { schluessel: 'rampe', def: RAMPE_STUECK },
   { schluessel: 'flipper', def: FLIPPER_STUECK },
   { schluessel: 'kippbrett', def: KIPPBRETT_STUECK },
+  { schluessel: 'orgel', def: ORGEL_STUECK },
   { schluessel: 'seife', def: SEIFE_STUECK },
   { schluessel: 'uhrturm', def: UHRTURM_STUECK },
   { schluessel: 'zirkus', def: ZIRKUS_STUECK },
