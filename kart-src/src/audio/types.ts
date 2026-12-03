@@ -138,6 +138,9 @@ export type SfxName =
   | 'ratchet' // Kippbrett: Ansage vor dem Kippen (ortsfest in der Mitte des Bretts, im ganzen Park): eine Sperrklinke rattert immer dichter über ein Zahnrad, darunter ächzt das Brett (~2 s)
   | 'tilt' // Kippbrett: das Brett kippt (ortsfest, 3,5 s): langes tiefes Knarzen, nachgebende Bohlen, Rumpeln, mahlende Zahnstangen, am Ende ein dumpfer Stoß
   | 'marble' // Kippbrett: eine Stahlkugel rollt los (ortsfest an ihr, ~2,4 s): schweres Rollen über Holz, Klopfen der Fugen, leiser metallischer Nachklang
+  | 'kanone' // Zirkuskuppel: die Kanone schießt ein Kart ab (ortsfest an der Mündung, im ganzen Zelt): dumpfer Knall mit Druckstoß, Pulverzischen, Nachhall unter der Kuppel (~1,4 s)
+  | 'trommel' // Zirkuskuppel: Trommelwirbel – gleich zielt die Kanone auf das Podest (ortsfest an der Kanone, im ganzen Zelt): Wirbel, der anschwillt, am Ende ein Beckenschlag (~1 s)
+  | 'tusch' // Zirkuskuppel: Volltreffer – ein Kart landet aus der Kanone auf dem Podest: Tusch der Kapelle, drei Blechbläser-Akkordschläge mit Beckenschlag (~1,2 s)
   | 'wind' // Fahrtwind im Gleitflug, nur eigenes Kart (wird etwa alle 0,42 s aufgerufen und verschmilzt zu einem Rauschen)
   | 'win'
   | 'lose'; // Ergebnis: Platz 1 bzw. hinten

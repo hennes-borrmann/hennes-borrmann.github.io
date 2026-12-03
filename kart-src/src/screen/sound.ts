@@ -139,6 +139,10 @@ const HEARD_FROM_OTHERS = new Set<SceneEvent['kind']>([
   'ratchet',
   'tilt',
   'marble',
+  // Zirkuskuppel: Kanonenschuss und Trommelwirbel (ortsfest an der Kanone), der Tusch für den Volltreffer anderer
+  'kanone',
+  'trommel',
+  'tusch',
 ]);
 
 export class Sound {

@@ -349,6 +349,11 @@ const LEVEL: Record<SfxName, number> = {
   ratchet: 2.2,
   tilt: 2.6,
   marble: 2.4,
+  // Zirkuskuppel: Der Kanonenschuss so mächtig wie eine Sprengung (er kommt oft von weit her durchs Zelt), der Wirbel so
+  // deutlich wie das Rattern vor dem Kippen (er ist die Ansage), der Tusch wie ein perfekter Federschlag (eine Belohnung).
+  kanone: 3,
+  trommel: 2.2,
+  tusch: 2.8,
   rumble: 1.2,
   charge: 2,
   // Kristallmine: die Sprengung so kräftig wie der Meteorit (sie kommt ortsfest und muss aus 30 m über Motor und Musik
@@ -2230,6 +2235,51 @@ export class SfxPlayer {
           at += 0.32 - i * 0.025;
         }
         v.tone('sine', 1900, 1890, 1.6, 0.02, { attack: 0.3, vibHz: 5, vibDepth: 0.004 }).tone('sine', 3100, 3090, 1.2, 0.012, { attack: 0.3, at: 0.1 });
+        break;
+      }
+      // --- Zirkuskuppel ---
+      case 'kanone': {
+        // Die Kanone schießt (ortsfest an der Mündung, im ganzen Zelt): ein dumpfer Knall – Sinus-Stoß, der von 110 auf 38 Hz
+        // fällt, darüber ein Druckstoß aus braunem Rauschen (Tiefpass, sehr kurz angerissen) und der Knall selbst (helles
+        // Rauschen, 20 ms) –, danach zischt das Pulver ab (Hochpass-Rauschen, das ausläuft) und die Kuppel hallt nach (leises,
+        // tiefes Rauschen, 1,2 s). Ganz am Ende ein kleines Pfeifen: das Kart fliegt (Sinus, der ansteigt und leiser wird).
+        v.tone('sine', 110, 38, 0.6, 0.55, { attack: 0.002 })
+          .noise(420, 120, 0.35, 0.5, { type: 'lowpass', brown: true, attack: 0.001 })
+          .noise(3200, 1800, 0.05, 0.3, { q: 0.7, attack: 0.001 })
+          .noise(5200, 7400, 0.5, 0.08, { type: 'highpass', at: 0.04, attack: 0.02 })
+          .noise(260, 160, 1.3, 0.14, { q: 0.8, brown: true, at: 0.08, attack: 0.15 })
+          .tone('sine', 900, 1500, 0.5, 0.025, { at: 0.18, attack: 0.08 });
+        break;
+      }
+      case 'trommel': {
+        // Trommelwirbel (ortsfest an der Kanone, ~1 s): eine kleine Trommel schlägt dichte, leicht ungleich starke Schläge
+        // (Bandpass-Rauschen um 1,9 kHz mit kurzem Fellbauch um 210 Hz), erst leise, dann immer lauter; mit dem letzten
+        // Schlag ein Beckenschlag (breites Hochpass-Rauschen mit langem Ausklang) und eine tiefe Pauke darunter.
+        const n = 26;
+        for (let i = 0; i < n; i++) {
+          const at = i * 0.034;
+          const g = 0.05 + (0.13 * i) / n + (i % 2) * 0.02;
+          v.noise(1900, 1600, 0.03, g, { q: 1.6, at, attack: 0.001 }).tone('triangle', 210, 170, 0.03, g * 0.5, { at, attack: 0.001 });
+        }
+        v.noise(6800, 5200, 0.9, 0.16, { type: 'highpass', at: n * 0.034, attack: 0.002 })
+          .tone('sine', 82, 60, 0.45, 0.3, { at: n * 0.034, attack: 0.003 });
+        break;
+      }
+      case 'tusch': {
+        // Tusch (am landenden Kart, ~1,2 s): die Kapelle schlägt drei kurze Akkorde an und hält den letzten – Blech aus
+        // verstimmten Sägezähnen (C-Dur in enger Lage, zuletzt mit der Oktave), darunter die Tuba (Dreieck) und zu jedem Schlag
+        // ein Beckenschlag; der letzte Akkord bekommt ein Vibrato und klingt aus.
+        const akk = [60, 64, 67];
+        const at = [0, 0.13, 0.26];
+        for (let i = 0; i < 3; i++) {
+          const len = i === 2 ? 0.9 : 0.1;
+          for (const m of i === 2 ? [...akk, 72] : akk) {
+            const f = 440 * Math.pow(2, (m - 69) / 12);
+            v.tone('sawtooth', f, f, len, 0.045, { at: at[i], attack: 0.01, vibHz: i === 2 ? 6 : 0, vibDepth: i === 2 ? 0.006 : 0, sustain: i === 2 ? 0.55 : 0 })
+              .tone('sawtooth', f * 1.004, f * 1.004, len, 0.035, { at: at[i], attack: 0.012, sustain: i === 2 ? 0.55 : 0 });
+          }
+          v.tone('triangle', 65.4, 65.4, len, 0.2, { at: at[i], attack: 0.005 }).noise(7200, 6000, i === 2 ? 0.8 : 0.2, 0.09, { type: 'highpass', at: at[i], attack: 0.002 });
+        }
         break;
       }
       case 'cone': {

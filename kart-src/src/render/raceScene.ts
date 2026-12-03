@@ -89,6 +89,9 @@ import {
   VEH_STADTBAHN,
   BAND_HOVER,
   SPRING_PERFECT,
+  CANNON_WARN,
+  cannonAim,
+  cannonLeft,
 } from '../game/mechanics';
 import { clearStep, isCareful, markStep, readCrash, skipList } from './gfxGuard';
 import { buildMechanics, type MechanicView } from './mechanics';
@@ -327,7 +330,10 @@ export interface SceneEvent {
     /** Kippbrett (ortsfest): die Zahnräder rattern vor einer Drehung / das Brett kippt (Knarzen, Rumpeln) / eine Stahlkugel rollt los. */
     | 'ratchet'
     | 'tilt'
-    | 'marble';
+    | 'marble'
+    | 'kanone'
+    | 'trommel'
+    | 'tusch';
   slot: number;
   local: boolean;
   /** -1 links … 1 rechts, aus Sicht der Kamera */
@@ -417,6 +423,9 @@ interface KartView {
   boostWas: number;
   /** Trampolin: KartState.spring im vorigen Bild (wird es kleiner oder springt es von 0 an, hat das Kart gefedert). */
   springWas: number;
+  /** Zirkuskanone: KartState.shot im vorigen Bild; nach einem Schuss aufs Podest (Volltreffer) bis zum Aufsetzen gesetzt. */
+  shotWas: number;
+  volltreffer: boolean;
   /** Magnetwerk: in der Magnettrommel im letzten Bild; Zeit bis zum nächsten Brummen des eigenen Karts. */
   drum: boolean;
   /** Schwebeband: wie weit das Kart gerade schwebt (0 … 1, weich nachgeführt). */
@@ -1291,6 +1300,8 @@ export class RaceScene {
       slopeWas: 0,
       boostWas: 0,
       springWas: 0,
+      shotWas: 0,
+      volltreffer: false,
       drum: false,
       hoverK: 0,
       humWait: 0,
@@ -1388,6 +1399,12 @@ export class RaceScene {
           this.onEvent?.({ kind: 'rift', slot: -1, local: true, pan: 0, gain: 1 });
           this.shake = Math.max(this.shake, 0.3);
         }
+      }
+      // Zirkuskanone: Bevor das Rohr auf das Podest schwenkt (die Zeit des Volltreffers), wirbelt die Trommel.
+      const cn = t.cannon;
+      if (cn && time > 0 && cannonLeft(cn, time) <= CANNON_WARN && cannonLeft(cn, before) > CANNON_WARN) {
+        const next = cn.aims[(cannonAim(cn, time) + 1) % cn.aims.length];
+        if (t.trampA[next.seg] < 0) this.emitAt('trommel', cn.x, cn.y, cn.z, 260);
       }
       // Kippbrett: Vor der Drehung rattern die Zahnräder, dann knarzt und rumpelt das Brett; rollt eine Kugel los, donnert sie.
       for (const b of t.boards) {
@@ -2658,6 +2675,40 @@ export class RaceScene {
         } else if (local && e.springChain === 1) this.pop('BOING!', e, 'cool', 2.8);
       }
       k.springWas = sp;
+    }
+    // Zirkuskanone: abgeschossen? (shot springt auf 1 und zählt hoch.) Knall an der Mündung, „BUMM!“ am eigenen Kart (Rauch und
+    // Konfetti macht die Kanone selbst, mechanics/zirkus.ts). Ging der Schuss aufs Podest – erkennbar an der Flugrichtung, die
+    // genau die eines Ziels ist –, gibt es beim Aufsetzen den Tusch und „VOLLTREFFER!“.
+    const cn = this.track.cannon;
+    if (cn) {
+      const sh = e.shot;
+      if (!k.fresh && sh > 0 && (k.shotWas === 0 || sh < k.shotWas) && e.respawn === 0) {
+        let best = 0;
+        let bd = Infinity;
+        cn.aims.forEach((a, i) => {
+          const d = Math.hypot(a.vx - e.vx, a.vz - e.vz);
+          if (d < bd) {
+            bd = d;
+            best = i;
+          }
+        });
+        k.volltreffer = this.track.trampA[cn.aims[best].seg] < 0;
+        this.emitAt('kanone', cn.x, cn.y, cn.z, 260);
+        k.visual.squash(-0.8);
+        if (local) {
+          this.shake = Math.max(this.shake, 0.45);
+          this.pop('BUMM!', e, 'hot', 4.4);
+        }
+      }
+      if (k.volltreffer && (e.respawn !== 0 || (wasAir && !air))) {
+        if (e.respawn === 0) {
+          this.emit('tusch', k, local);
+          if (local) this.popAhead('VOLLTREFFER!', e, 'warm', 3.8);
+          this.burst(e.x, e.y + 0.4, e.z, 18, 8, 0xffd23a, true, 0.45, 0.5, 5);
+        }
+        k.volltreffer = false;
+      }
+      k.shotWas = sh;
     }
     if (!k.fresh) {
       if (dive !== k.dive && e.respawn === 0 && k.respawn === 0) {
