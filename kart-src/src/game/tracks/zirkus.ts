@@ -172,6 +172,8 @@ export const ZIRKUS: TrackDef = {
     [W0 + 0.4, W1 - 0.2, -0.8],
     // eben: Kanonenpodest, Mastpodest, Seil, Abgangspodest
     [K - 2, K + 13, 0],
+    // eben an Gabelung b: Ringgang und Manegenweg liegen dort ineinander und müssen eine Ebene bilden
+    [36.8, 38.5, 0],
   ],
   surfaces: [
     // Steilwand, Hochsteg, Mastpodest, Seil, Abgangspodest: Holz
@@ -222,7 +224,8 @@ export const ZIRKUS: TrackDef = {
       from: 32,
       to: 35.8,
       points: [
-        [125, -36, 1],
+        // flacher Winkel an der Gabelung: sonst ragte die äußere Bande der Abzweigung in die Hauptstrecke
+        [128, -34, 1],
         [123, -14, 0.5],
         [123, 8, 0.5],
         [125, 28, 0.5],
