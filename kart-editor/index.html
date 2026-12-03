@@ -1134,7 +1134,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; cv.classList.remove('pan'); } });
 
 // ---------- Export / Import ----------
-const README = 'Streckenplan für Schräglage. Draufsicht: x nach rechts (Osten), z nach unten (Süden), y = Höhe, alles in Metern – wie die Stützpunkte [x, z, höhe] in kart-src/src/game/tracks. at/from/to = Stützpunkt-Einheiten des jeweiligen Wegs (12.5 = halb zwischen Stützpunkt 12 und 13; bei Abzweigungen ist 0 die Gabelung, 1 ihr erster eigener Punkt). m = Meter ab Start dieses Wegs. lat = seitlicher Abstand von der Mittellinie in Metern, rechts in Fahrtrichtung positiv. Kommentare und Notizen sind Mitteilungen des Erstellers an Claude.';
+const README = 'Streckenplan für Schräglage. Draufsicht: x nach rechts (Osten), z nach unten (Süden), y = Höhe, alles in Metern – wie die Stützpunkte [x, z, höhe] in kart-src/src/game/tracks. at/from/to = Stützpunkt-Einheiten des jeweiligen Wegs (12.5 = halb zwischen Stützpunkt 12 und 13; bei Abzweigungen ist 0 die Gabelung, 1 ihr erster eigener Punkt). m = Meter ab Stützpunkt 0 dieses Wegs (nicht ab der Startlinie), entlang der Mittellinie mit Höhe. lat = seitlicher Abstand von der Mittellinie in Metern, rechts in Fahrtrichtung positiv. Kommentare und Notizen sind Mitteilungen des Erstellers an Claude.';
 function buildExport() {
   sampleAll();
   const pt = (p) => [r2(p.x), r2(p.z), r2(p.y)];
