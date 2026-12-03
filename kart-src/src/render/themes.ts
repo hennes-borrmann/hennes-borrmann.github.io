@@ -1046,6 +1046,47 @@ export const THEMES: Record<ThemeId, Theme> = {
     rough: 2.6,
     snowLine: 28,
   },
+  // Lindner Weg: ein Frühlingsmorgen im Flusstal, kurz nach Sonnenaufgang. Die Sonne steht tief im Osten, der Himmel ist
+  // oben ein blasses, kühles Blau und zum Horizont hin aprikosenfarben; über dem Tal liegt noch ein milchiger Morgendunst
+  // (er beginnt früh, die fernen Hänge verschwimmen). Taufrische, kräftig grüne Wiesen, leuchtend gelbe Rapsfelder, heller
+  // Kalkstein im Steinbruch, ein Feldweg aus rötlich-braunem Lehm. Wasser: ein klarer, grünlich-blauer Fluss.
+  lindner: {
+    sky: [0x6d93c4, 0xb4c9dc, 0xf6d5b8],
+    fog: 0xe4dcd6,
+    fogNear: 110,
+    fogFar: 620,
+    sunDir: [0.78, 0.3, -0.2],
+    sunColor: 0xffdcb0,
+    sunIntensity: 2.4,
+    hemiSky: 0xcfdcec,
+    hemiGround: 0x7d8a5a,
+    hemiIntensity: 1.25,
+    disc: 0xfff0d0,
+    discSize: 36,
+    clouds: 0xfbefe6,
+    cloudShade: 0xc8b8c4,
+    stars: false,
+    road: 0x9a7350,
+    roadAlt: 0xa37a55,
+    line: 0xf4ead2,
+    kerbA: 0xf2ece0,
+    kerbB: 0x5f8a3a,
+    shoulder: 0x6f8f44,
+    wallA: 0x8a6a48,
+    wallB: 0xf2ece0,
+    wallCap: 0x4e3a28,
+    deck: 0x9c7a55,
+    deckDark: 0x5e452e,
+    pillar: 0xb8b0a0,
+    ground: [0x7fbf4e, 0x5f9e3e, 0xc9c2b2, 0xe8e2d2],
+    liquidY: -5,
+    liquid: [0x24566e, 0x3a8296, 0xcfe6e8],
+    clear: 0.85,
+    liquidGlow: false,
+    farY: 0,
+    rough: 1.6,
+    snowLine: 40,
+  },
 
   // Sturmhafen: tiefe Wolken, nasser Asphalt, graugrüne See mit Schaumkronen.
   hafen: {

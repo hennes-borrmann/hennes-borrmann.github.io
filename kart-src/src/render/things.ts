@@ -848,6 +848,26 @@ export class ThingVisuals {
       // Wimpel am Stab
       put(b, new THREE.CylinderGeometry(0.05, 0.05, 1.6, 5), 0x5a3a2e, 1.15, 2.6, 0);
       put(b, new THREE.ConeGeometry(0.3, 0.9, 3), 0xffd23a, 1.45, 3.15, 0, 1, 1, 0.3, 0, 0, -Math.PI / 2);
+    } else if (this.theme === 'lindner') {
+      // Heuwagen der Lindners: ein Leiterwagen mit Heu, quer zur Fahrbahn (er rollt über den Feldweg hin und her);
+      // Holzkasten mit Leitern an den Seiten, vier Speichenräder, vorn die Deichsel, obendrauf ein runder Heuberg.
+      const HOLZ = 0x9a6a3e;
+      const HOLZ_D = 0x5e3f26;
+      const HEU = 0xe8c860;
+      put(b, new THREE.BoxGeometry(2.9, 0.5, 1.7), HOLZ, 0, 1.0, 0);
+      for (const z of [-0.88, 0.88]) {
+        put(b, new THREE.BoxGeometry(3.1, 0.12, 0.1), HOLZ_D, 0, 1.95, z);
+        for (const x of [-1.3, -0.65, 0, 0.65, 1.3]) put(b, new THREE.BoxGeometry(0.09, 0.95, 0.09), HOLZ_D, x, 1.6, z, 1, 1, 1, 0, 0, 0.12);
+      }
+      put(b, new THREE.SphereGeometry(1, 12, 8), HEU, 0, 1.95, 0, 1.6, 0.9, 0.95);
+      put(b, new THREE.SphereGeometry(1, 10, 6), 0xf2d878, 0.25, 2.55, 0.1, 0.9, 0.45, 0.6);
+      for (const x of [-0.95, 0.95]) {
+        for (const z of [-0.98, 0.98]) {
+          put(b, new THREE.TorusGeometry(0.5, 0.07, 5, 14), HOLZ_D, x, 0.55, z);
+          for (let k = 0; k < 3; k++) put(b, new THREE.BoxGeometry(0.9, 0.07, 0.07), HOLZ_D, x, 0.55, z, 1, 1, 1, 0, 0, (k * Math.PI) / 3);
+        }
+      }
+      put(b, new THREE.BoxGeometry(1.6, 0.1, 0.1), HOLZ_D, 2.2, 0.8, 0);
     } else {
       // Kehrroboter mit Warnlicht
       b.box(0, 0.75, 0, 2.3, 1.0, 1.9, rgb(0x1fd6c8), 0, rgb(0x16a79c));

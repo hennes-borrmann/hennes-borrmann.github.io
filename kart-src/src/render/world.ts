@@ -35,6 +35,7 @@ import { inLake, landCut, landHeight } from './life/talsperreLand';
 import { pondTest } from './life/baumLand';
 import { landCut as daecherCut, landHeight as daecherLand } from './life/daecherLand';
 import { landHeight as kraterLand } from './life/kraterLand';
+import { landHeight as lindnerLand } from './life/lindnerLand';
 import { seifeBoden, seifeCut } from './mechanics/seife';
 import { flipperLand } from './life/flipperLand';
 import { buildScenery } from './scenery';
@@ -280,7 +281,9 @@ export class World {
     const kasten = t.def.theme === 'flipper';
     // (Kraterflug: Vulkankegel mit Caldera, Kratersee, Schlucht und Hügel – life/kraterLand.ts.)
     const krater = t.def.theme === 'krater';
-    this.land = dam ? (x, z) => landHeight(x, z, t.sea) : daecher ? daecherLand(t) : kasten ? flipperLand : krater ? kraterLand : null;
+    // (Lindner Weg: Flusstal mit Steinbruch, Mühlenkamm und Kapellenberg – life/lindnerLand.ts.)
+    const lindner = t.def.theme === 'lindner';
+    this.land = dam ? (x, z) => landHeight(x, z, t.sea) : daecher ? daecherLand(t) : kasten ? flipperLand : krater ? kraterLand : lindner ? lindnerLand : null;
     this.landCut = dam ? (x, z) => landCut(x, z) : daecher ? daecherCut(t, this.terrainCell) : t.def.theme === 'seife' ? seifeCut(t) : null;
     // (Baumkronenpfad: der Waldteich, durch den die Strecke taucht – life/baumLand.ts.)
     this.lake = dam ? (x, z) => inLake(x, z, 6) : t.def.theme === 'baum' ? pondTest(t) : null;
@@ -302,7 +305,7 @@ export class World {
       if ((t.edge[i] & EDGE_DECK) === 0) {
         // (In der Gebirgslandschaft liegen Tunnel im Berg: Sie ziehen das Gelände nicht zu sich herunter.)
         // (Ebenso der Unterbau des Flipperautomaten: Er liegt unter der Schürze.)
-        if (!((dam || kasten || krater) && (t.edge[i] & EDGE_TUNNEL) !== 0)) this.nonDeck.push(i);
+        if (!((dam || kasten || krater || lindner) && (t.edge[i] & EDGE_TUNNEL) !== 0)) this.nonDeck.push(i);
         else this.tunnelSegs.push(i);
         if (i % 8 === 0) this.idwSegs.push(i);
       } else {
@@ -1018,7 +1021,7 @@ export class World {
     const cWall = id === 'neon' ? rgb(0x262a4e) : id === 'nacht' ? rgb(0x2d3050) : id === 'wolken' ? rgb(0xe9eef6) : id === 'gipfel' ? rgb(0xbfe4f4) : id === 'talsperre' ? rgb(0xb9b2a5) : id === 'rampe' ? rgb(0xc4c0b6) : id === 'flipper' ? rgb(0x3a2a5e) : id === 'zirkus' ? rgb(0xf4ead2) : id === 'orgel' ? rgb(0x8a5a34) : rgb(0xd9c7a8);
     const cBand = id === 'neon' ? rgb(0xff3fae) : id === 'nacht' ? rgb(0xff5ad1) : id === 'wolken' ? rgb(0xe8483f) : id === 'gipfel' ? rgb(0x4fb6dc) : id === 'talsperre' ? rgb(0xf2b630) : id === 'rampe' ? rgb(0xff6a1f) : id === 'flipper' ? rgb(0x4ff0ff) : id === 'zirkus' ? rgb(0xf2b632) : id === 'orgel' ? rgb(0xe0b04a) : rgb(0x6fd0e6);
     const cRoof = id === 'neon' ? rgb(0x1b1e3a) : id === 'nacht' ? rgb(0x23263f) : id === 'wolken' ? rgb(0x8fa3bd) : id === 'gipfel' ? rgb(0x7fb8d8) : id === 'talsperre' ? rgb(0x8c867b) : id === 'rampe' ? rgb(0x4a4a4f) : id === 'flipper' ? rgb(0x241a40) : id === 'zirkus' ? rgb(0xd8282f) : id === 'orgel' ? rgb(0x4a2c1a) : rgb(0xb5543c);
-    const cGlow = rgb({ werkshof: 0xfff3b0, klippe: 0x7ef0ff, glut: 0xff8a2a, nacht: 0xff5ad1, wolken: 0xfff3b0, riff: 0x7effd8, eis: 0x9fe8ff, mond: 0xff8a2a, hafen: 0xffd23f, vulkan: 0xff8a2a, ruine: 0x58f0d8, gewitter: 0xbfe9ff, dschungel: 0xfff3b0 , spiegel: 0x9fe8ff, wueste: 0xffd23f, zimmer: 0xfff3b0, rummel: 0xffd23a, magnet: 0x7fd0ff, gipfel: 0x9fe8ff, neon: 0x5ff3ff, kristall: 0xc77dff, talsperre: 0xffe2a0, baum: 0xffd27a, daecher: 0xffd890, rampe: 0xffd27a, kippbrett: 0xffd890, orgel: 0xffd890, seife: 0xffe6f4, uhrturm: 0xffd89a, flipper: 0xff4fd8, zirkus: 0xffd36b, krater: 0xffb35a }[id] ?? 0x7ef0ff);
+    const cGlow = rgb({ werkshof: 0xfff3b0, klippe: 0x7ef0ff, glut: 0xff8a2a, nacht: 0xff5ad1, wolken: 0xfff3b0, riff: 0x7effd8, eis: 0x9fe8ff, mond: 0xff8a2a, hafen: 0xffd23f, vulkan: 0xff8a2a, ruine: 0x58f0d8, gewitter: 0xbfe9ff, dschungel: 0xfff3b0 , spiegel: 0x9fe8ff, wueste: 0xffd23f, zimmer: 0xfff3b0, rummel: 0xffd23a, magnet: 0x7fd0ff, gipfel: 0x9fe8ff, neon: 0x5ff3ff, kristall: 0xc77dff, talsperre: 0xffe2a0, baum: 0xffd27a, daecher: 0xffd890, rampe: 0xffd27a, kippbrett: 0xffd890, orgel: 0xffd890, seife: 0xffe6f4, uhrturm: 0xffd89a, flipper: 0xff4fd8, zirkus: 0xffd36b, krater: 0xffb35a, lindner: 0xffe2a8 }[id] ?? 0x7ef0ff);
     // Querschnitt von links unten über den Scheitel nach rechts unten:
     // innen [Anteil der halben Breite, Höhe], außen [Anteil der halben Breite, Anteil des Mantels, Höhe].
     const IN: [number, number][] = hall
@@ -1522,10 +1525,17 @@ export class World {
     const H = TUNNEL_H;
     // Abschnitte der Röhre und je vier davor und dahinter (vor dem Portal ist Zufahrt, nicht Röhre).
     const near: number[] = [];
+    // (Entlang der Verkettung gezählt: Auch eine Röhre in einer Abzweigung findet so ihre Nachbarn.)
     for (const i of this.tunnelSegs) {
-      for (let k = -4; k <= 4; k++) {
-        const j = (((i + k) % t.n) + t.n) % t.n;
+      let a = i;
+      let b = i;
+      for (let k = 0; k < 4; k++) {
+        a = t.prev[a];
+        b = t.next[b];
+      }
+      for (let j = a; ; j = t.next[j]) {
         if (!near.includes(j)) near.push(j);
+        if (j === b) break;
       }
     }
     let x0 = Infinity;

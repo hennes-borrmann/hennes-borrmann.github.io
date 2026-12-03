@@ -186,7 +186,8 @@ export function buildScenery(world: World): { group: THREE.Group; dispose(): voi
     // (Die Gipfelbahn auch: Ihre Kulisse legt eigene Bergschultern über das Gelände und pflanzt Fichten am Hang und Laubbäume im Tal darauf.)
     // (Der Baumkronenpfad hat seinen eigenen Herbstwald: life/baum.ts.)
     // (Die Dächerjagd liegt in der Stadt: Ihre Bäume und Gärten pflanzt life/daecher.ts.)
-    const cap = ['ruine', 'dschungel', 'spiegel', 'wueste', 'zimmer', 'rummel', 'magnet', 'gipfel', 'baum', 'daecher'].includes(t.def.theme) ? 0 : Math.round(170 * dense);
+    // (Der Lindner Weg führt durch Wiesen und Felder: Hecken, Obst- und Laubbäume setzt life/lindner.ts.)
+    const cap = ['ruine', 'dschungel', 'spiegel', 'wueste', 'zimmer', 'rummel', 'magnet', 'gipfel', 'baum', 'daecher', 'lindner'].includes(t.def.theme) ? 0 : Math.round(170 * dense);
     for (let i = 0; i < t.total && spots.length < cap; i++) {
       if (t.surf[i] !== dirt || t.edge[i] & (EDGE_DECK | EDGE_TUNNEL)) continue;
       // Dicht an den Weg heran, dahinter lichter – auf jeder Seite etwa ein Baum alle drei Meter.
