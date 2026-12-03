@@ -1,0 +1,1274 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schräglage · Streckenplaner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE   ruhiges Werkzeug, präzise wie ein Streckenplan der Rennleitung
+IDEA    der Bauplan einer Kartbahn: Asphaltband auf Vermessungsraster, Markierungen in Signalfarben
+PICTURE die Strecke selbst, groß, mit Höhenprofil darunter
+COLOUR  Asphaltgrau, Raster-Hellgrau, Signalorange als Akzent, Markierungsblau für Auswahl
+TYPE    Barlow Semi Condensed für Beschriftung (Straßenschild-Anmutung), Barlow für Text
+*/
+:root{color-scheme:light dark;
+--bg:light-dark(#f2f3f5,#101215);--panel:light-dark(#ffffff,#181b20);--ink:light-dark(#14171c,#e9ebef);--mute:light-dark(#5a616d,#98a0ac);
+--line:light-dark(#dcdfe4,#2a2f37);--ground:light-dark(#e6e8eb,#1b1f25);--grid:light-dark(#d3d7dc,#262b33);--grid2:light-dark(#bfc4cb,#323843);
+--asph:light-dark(#3b4048,#4b515b);--shoulder:light-dark(#c3c8cf,#2c3139);--edge:#f7f7f2;--acc:#ff4f1a;--acc-ink:#fff;--sel:#1463ff;--branch:#f2b705;
+--soft:light-dark(#f6f7f9,#1f2329);--warn:light-dark(#b34000,#ff8a4c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+.cond{font-family:"Barlow Semi Condensed",Barlow,sans-serif}
+.top{height:54px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:9px;margin-right:6px;white-space:nowrap}
+.brand svg{flex:none}
+.brand b{font:700 18px/1 "Barlow Semi Condensed",sans-serif;letter-spacing:.01em}
+.brand span{font:500 14px/1 "Barlow Semi Condensed",sans-serif;color:var(--mute)}
+#mapName{width:220px;border:1px solid transparent;background:transparent;border-radius:6px;padding:6px 8px;font:600 16px "Barlow Semi Condensed",sans-serif}
+#mapName:hover{border-color:var(--line)}#mapName:focus{border-color:var(--sel);outline:none;background:var(--soft)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:7px;border:1px solid var(--line);background:var(--panel);cursor:pointer;white-space:nowrap;font:600 14px "Barlow Semi Condensed",sans-serif}
+.btn:hover{background:var(--soft)}.btn:focus-visible,.tool:focus-visible,.pal button:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}.btn.pri:hover{filter:brightness(1.06)}
+.btn.ghost{border-color:transparent;background:transparent}.btn.ghost:hover{background:var(--soft)}
+.btn.danger{color:#d4380d}
+.btn[disabled]{opacity:.4;cursor:default}
+.sp{flex:1}
+.app{display:grid;grid-template-columns:186px minmax(0,1fr) 312px;height:calc(100% - 54px)}
+.tools{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:10px 8px}
+.tool{display:flex;align-items:center;gap:10px;width:100%;height:40px;padding:0 10px;border:0;border-radius:7px;background:transparent;cursor:pointer;text-align:left;font:600 15px "Barlow Semi Condensed",sans-serif}
+.tool:hover{background:var(--soft)}
+.tool.on{background:var(--ink);color:var(--panel)}
+.tool kbd{margin-left:auto;font:500 12px Barlow,sans-serif;opacity:.55}
+.tool svg{flex:none}
+.pal{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.pal h4{margin:10px 4px 4px;font:600 12px Barlow,sans-serif;color:var(--mute)}
+.pal button{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 8px;border:1px solid transparent;border-radius:6px;background:transparent;cursor:pointer;text-align:left;font-size:14px}
+.pal button:hover{background:var(--soft)}
+.pal button.on{border-color:var(--sel);background:color-mix(in srgb,var(--sel) 10%,transparent)}
+.chip{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;color:#fff;font:700 12px "Barlow Semi Condensed",sans-serif}
+.sw{flex:none;width:22px;height:10px;border-radius:3px}
+.stage{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;background:var(--ground)}
+.cvwrap{position:relative;overflow:hidden;touch-action:none}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair;user-select:none;-webkit-user-select:none}
+#cv.pan,#cv.panning{cursor:grab}#cv.panning{cursor:grabbing}#cv.sel{cursor:default}
+.hud{position:absolute;left:12px;bottom:10px;display:flex;gap:10px;align-items:center;font:500 13px Barlow,sans-serif;color:var(--mute);pointer-events:none}
+.hint{position:absolute;left:12px;top:10px;right:12px;display:flex;justify-content:flex-start;pointer-events:none}
+.hint div{background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:8px;padding:7px 11px;font-size:14px;max-width:640px;box-shadow:0 2px 10px #0001}
+.hint b{font-weight:600}
+.zoom{position:absolute;right:12px;bottom:10px;display:flex;flex-direction:column;gap:6px}
+.zoom .btn{width:38px;justify-content:center;padding:0;background:var(--panel)}
+.scalebar{height:6px;border:2px solid var(--mute);border-top:0}
+.prof{border-top:1px solid var(--line);background:var(--panel)}
+.prof header{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;font:600 14px "Barlow Semi Condensed",sans-serif}
+.prof header span{color:var(--mute);font:500 13px Barlow,sans-serif}
+#pfw{position:relative;height:150px}
+#pf{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.prof.min #pfw{display:none}
+.insp{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:14px 14px 40px}
+.insp h2{margin:0 0 2px;font:700 22px/1.1 "Barlow Semi Condensed",sans-serif}
+.insp h3{margin:20px 0 8px;font:600 13px Barlow,sans-serif;color:var(--mute)}
+.insp .sub{color:var(--mute);font-size:13px;margin:0 0 10px}
+.f{display:grid;gap:4px;margin:10px 0}
+.f label{font:500 13px Barlow,sans-serif;color:var(--mute)}
+.f input,.f select,.f textarea{width:100%;min-height:38px;border:1px solid var(--line);border-radius:7px;background:var(--panel);padding:7px 9px;font-size:16px}
+.f textarea{min-height:86px;resize:vertical;line-height:1.4}
+.f input:focus,.f select:focus,.f textarea:focus{outline:2px solid var(--sel);outline-offset:-1px;border-color:transparent}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.num{display:flex;align-items:center;gap:8px}.num input[type=range]{flex:1;min-height:auto;padding:0;border:0;accent-color:var(--acc)}
+.num input[type=number]{width:84px;flex:none}
+.u{font-size:13px;color:var(--mute);white-space:nowrap}
+.stat{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14px}
+.stat dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.stat dt{color:var(--mute)}
+.big{font:700 34px/1 "Barlow Semi Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.big small{font-size:16px;color:var(--mute);font-weight:600;margin-left:3px}
+.meter{height:6px;border-radius:3px;background:var(--soft);margin:8px 0 2px;position:relative;overflow:hidden}
+.meter i{position:absolute;inset:0 auto 0 0;background:var(--acc);border-radius:3px}
+.meter b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink)}
+.clist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.clist button{display:flex;gap:9px;width:100%;text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:8px;cursor:pointer;font-size:14px}
+.clist button:hover{background:var(--soft)}
+.pin{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50% 50% 50% 4px;background:var(--acc);color:#fff;font:700 12px "Barlow Semi Condensed",sans-serif}
+.warn{margin:6px 0;padding:8px 10px;border-radius:7px;background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--warn);font-size:14px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.empty,.tip{color:var(--mute);font-size:13px}
+dialog{border:0;border-radius:12px;padding:0;background:var(--panel);color:var(--ink);box-shadow:0 20px 60px #0005;width:min(680px,94vw)}
+dialog::backdrop{background:#0008}
+.dlg{padding:20px 22px}
+.dlg h2{margin:0 0 6px;font:700 24px/1.1 "Barlow Semi Condensed",sans-serif}
+.dlg p{margin:6px 0 12px;color:var(--mute)}
+.dlg textarea{width:100%;height:240px;border:1px solid var(--line);border-radius:8px;background:var(--soft);padding:10px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+.dlg .acts{justify-content:flex-end}
+.msg{min-height:22px;font-size:14px;color:var(--sel);margin-top:8px}
+.msg.err{color:#d4380d}
+.help{columns:2 260px;column-gap:28px;font-size:14px}
+.help section{break-inside:avoid;margin-bottom:14px}
+.help h4{margin:0 0 4px;font:600 16px "Barlow Semi Condensed",sans-serif}
+.help p{margin:0;color:inherit}
+kbd.k{font:600 12px Barlow,sans-serif;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--soft)}
+.maps{list-style:none;padding:0;margin:0;display:grid;gap:6px;max-height:50vh;overflow:auto}
+.maps li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.maps li span{flex:1}.maps li small{color:var(--mute)}
+@media (max-width:1100px){.app{grid-template-columns:160px minmax(0,1fr) 280px}#mapName{width:150px}}
+@media (max-width:860px){
+ body{overflow:auto}
+ .top{flex-wrap:wrap;height:auto;padding:8px}
+ .brand span,#saveState{display:none}
+ .app{display:flex;flex-direction:column;height:auto}
+ .tools{display:flex;gap:4px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:6px}
+ .tool{width:auto;flex:none}.tool kbd{display:none}
+ .pal{display:flex;gap:4px;margin:0;border:0;padding:0 0 0 6px;border-left:1px solid var(--line)}
+ .pal h4{display:none}.pal button{width:auto;flex:none;white-space:nowrap}
+ .stage{height:72vh}
+ .insp{border-left:0;border-top:1px solid var(--line)}
+}
+@media (prefers-reduced-motion:no-preference){.tool,.btn,.pal button{transition:background .12s}}
+</style>
+</head>
+<body>
+<header class="top">
+ <div class="brand">
+  <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M4 20c3-9 8-14 18-15" fill="none" stroke="var(--asph)" stroke-width="6" stroke-linecap="round"/><path d="M4 20c3-9 8-14 18-15" fill="none" stroke="var(--acc)" stroke-width="1.6" stroke-dasharray="3 3"/></svg>
+  <b>Schräglage</b><span>Streckenplaner</span>
+ </div>
+ <input id="mapName" aria-label="Name der Strecke" placeholder="Name der Strecke">
+ <button class="btn ghost" id="bNew" title="Neue leere Strecke">Neu</button>
+ <button class="btn ghost" id="bTpl" title="Eine Strecke aus dem Spiel als Ausgangspunkt">Vorlage</button>
+ <button class="btn ghost" id="bOpen" title="Gespeicherte Strecke öffnen">Öffnen</button>
+ <button class="btn ghost" id="bUndo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M6 4 2 8l4 4M2 8h9a5 5 0 0 1 0 10H8" fill="none" stroke="currentColor" stroke-width="1.8" transform="translate(0 -1)"/></svg></button>
+ <button class="btn ghost" id="bRedo" title="Wiederholen (Strg+Umschalt+Z)" aria-label="Wiederholen"><svg width="18" height="18" viewBox="0 0 18 18"><path d="m12 4 4 4-4 4m4-4H7a5 5 0 0 0 0 10h3" fill="none" stroke="currentColor" stroke-width="1.8" transform="translate(0 -1)"/></svg></button>
+ <span class="sp"></span>
+ <span id="saveState" class="u"></span>
+ <button class="btn ghost" id="bHelp">Anleitung</button>
+ <button class="btn pri" id="bExport">Exportieren</button>
+</header>
+
+<div class="app">
+ <nav class="tools" id="tools" aria-label="Werkzeuge"></nav>
+ <section class="stage">
+  <div class="cvwrap" id="cvwrap">
+   <svg id="cv" aria-label="Streckenplan"></svg>
+   <div class="hint"><div id="hint"></div></div>
+   <div class="hud"><div><div class="scalebar" id="scalebar"></div><div id="scaletxt" style="margin-top:2px"></div></div><div id="coords"></div></div>
+   <div class="zoom">
+    <button class="btn" id="zIn" aria-label="Hineinzoomen">+</button>
+    <button class="btn" id="zOut" aria-label="Herauszoomen">−</button>
+    <button class="btn" id="zFit" aria-label="Ganze Strecke zeigen" title="Ganze Strecke zeigen (F)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+   </div>
+  </div>
+  <div class="prof" id="prof">
+   <header><span style="color:var(--ink);font:600 14px 'Barlow Semi Condensed'">Höhenprofil</span><span id="pfName"></span><span class="sp"></span><button class="btn ghost" id="pfToggle" style="height:28px">Einklappen</button></header>
+   <div id="pfw"><svg id="pf" aria-label="Höhenprofil"></svg></div>
+  </div>
+ </section>
+ <aside class="insp" id="insp" aria-label="Eigenschaften"></aside>
+</div>
+
+<dialog id="dlgExport"><div class="dlg">
+ <h2>Exportieren</h2>
+ <p>Alles in einer Datei: Verlauf, Höhen, Abzweigungen, Elemente, Bereiche, Kulisse und deine Kommentare. Schick mir die Datei oder den Text – ich baue die Strecke daraus für das Spiel.</p>
+ <textarea id="expText" readonly aria-label="Exportierte Daten"></textarea>
+ <div class="msg" id="expMsg"></div>
+ <div class="acts">
+  <button class="btn" id="expClose">Schließen</button>
+  <button class="btn" id="expFile">Als Datei speichern</button>
+  <button class="btn" id="expCopy">Text kopieren</button>
+  <button class="btn pri" id="expSend" hidden>An Claude übergeben</button>
+ </div>
+</div></dialog>
+
+<dialog id="dlgOpen"><div class="dlg">
+ <h2>Öffnen</h2>
+ <div id="openSaved"></div>
+ <h3 style="font:600 14px Barlow;color:var(--mute);margin:16px 0 6px">Aus Datei oder Text</h3>
+ <p style="margin-top:0">Eine exportierte .json-Datei wählen oder den Text hier einfügen.</p>
+ <input type="file" id="openFile" accept=".json,application/json,text/plain">
+ <textarea id="openText" style="height:140px;margin-top:10px" aria-label="Exportierten Text einfügen" placeholder="{ &quot;format&quot;: &quot;schraeglage-streckenplan&quot;, … }"></textarea>
+ <div class="msg" id="openMsg"></div>
+ <div class="acts"><button class="btn" id="openClose">Abbrechen</button><button class="btn pri" id="openGo">Text laden</button></div>
+</div></dialog>
+
+<dialog id="dlgTpl"><div class="dlg">
+ <h2>Vorlage aus dem Spiel</h2>
+ <p>Übernimmt Verlauf, Höhen, Abzweigungen und die Grundelemente (Boost, Kisten, Schanzen, Kuppen, Tunnel, Brücken, Untergründe, Neigungen) einer bestehenden Strecke. Die Spezialmechanik der Welt ist nicht dabei – beschreib sie mit Elementen oder Kommentaren.</p>
+ <div class="f"><label for="tplSel">Strecke</label><select id="tplSel"></select></div>
+ <div class="acts"><button class="btn" id="tplClose">Abbrechen</button><button class="btn pri" id="tplGo">Laden</button></div>
+</div></dialog>
+
+<dialog id="dlgConfirm"><div class="dlg">
+ <h2 id="cfTitle"></h2><p id="cfText"></p>
+ <div class="acts"><button class="btn" id="cfNo">Abbrechen</button><button class="btn pri" id="cfYes">Weiter</button></div>
+</div></dialog>
+
+<dialog id="dlgHelp"><div class="dlg">
+ <h2>So funktioniert der Streckenplaner</h2>
+ <p>Du legst Verlauf, Höhen und Ideen fest – ich baue die Strecke danach sauber ins Spiel ein. Ungefähr reicht: was unklar ist, schreibst du als Kommentar dazu.</p>
+ <div class="help">
+  <section><h4>1 · Verlauf <kbd class="k">P</kbd></h4><p>Klick ins Feld setzt einen Stützpunkt; ist ein Punkt ausgewählt, kommt der neue direkt dahinter. Klick auf die Fahrbahn setzt einen Punkt genau dort ein. Punkte ziehen zum Verschieben. Die Strecke ist immer ein Rundkurs, Fahrtrichtung zeigen die Pfeile.</p></section>
+  <section><h4>2 · Höhe</h4><p>Punkt auswählen und Höhe eintragen – oder im Höhenprofil unten den Punkt hoch- und runterziehen. Kreuzt die Strecke sich selbst, braucht die obere Fahrbahn deutlich mehr Höhe (Brücke).</p></section>
+  <section><h4>3 · Abzweigung <kbd class="k">A</kbd></h4><p>Auf die Hauptstrecke klicken (Gabelung), dann Punkte für den Weg setzen, zum Schluss wieder auf die Hauptstrecke klicken (Einmündung). <kbd class="k">Esc</kbd> bricht ab. Im Spiel sind höchstens zwei Abzweigungen sinnvoll.</p></section>
+  <section><h4>4 · Elemente <kbd class="k">E</kbd></h4><p>Links ein Element wählen (Boost, Kisten, Schanze, Geysir …) und auf die Fahrbahn klicken. Seitliche Lage zählt: links, Mitte, rechts. „Eigenes Element“ für alles, was es noch nicht gibt.</p></section>
+  <section><h4>5 · Bereiche <kbd class="k">B</kbd></h4><p>Für alles mit Anfang und Ende: Untergrund, Tunnel, Brücke, ohne Bande, Steilkurve, Förderband … Auf der Fahrbahn drücken und entlang ziehen.</p></section>
+  <section><h4>6 · Kulisse <kbd class="k">L</kbd> und Kommentare <kbd class="k">K</kbd></h4><p>Kulisse sind Dinge neben der Strecke (Wahrzeichen, Wasser, Abgrund). Kommentare setzt du überall hin – das sind deine Mitteilungen an mich.</p></section>
+  <section><h4>Bewegen</h4><p>Mausrad oder zwei Finger: zoomen. Leertaste halten, mittlere Maustaste oder Ziehen im leeren Feld (Auswahl-Werkzeug): verschieben. <kbd class="k">F</kbd> zeigt alles.</p></section>
+  <section><h4>Fertig?</h4><p><b>Exportieren</b> → „An Claude übergeben“ (wenn angeboten) oder „Text kopieren“ und in den Chat einfügen. Dein Stand wird in diesem Browser automatisch gemerkt.</p></section>
+ </div>
+ <div class="acts"><button class="btn pri" id="helpClose">Loslegen</button></div>
+</div></dialog>
+
+<script src="vorlagen.js"></script>
+<script>
+{
+'use strict';
+const VORLAGEN = window.VORLAGEN || [];
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const r1 = (v) => Math.round(v * 10) / 10;
+const r2 = (v) => Math.round(v * 100) / 100;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const uid = (p) => p + Math.random().toString(36).slice(2, 7);
+const fmtM = (m) => Math.round(m).toLocaleString('de-DE') + ' m';
+
+// ---------- Kataloge ----------
+const SURF = [['asphalt', 'Asphalt'], ['wood', 'Holz'], ['sand', 'Sand'], ['dirt', 'Erde / Waldweg'], ['gravel', 'Kies'], ['grass', 'Gras'], ['meadow', 'Wiese'], ['rock', 'Fels'], ['metal', 'Metall'], ['cobble', 'Kopfsteinpflaster'], ['concrete', 'Beton'], ['tiles', 'Fliesen'], ['marble', 'Marmor'], ['panel', 'Platten'], ['neon', 'Neon'], ['snow', 'Schnee'], ['ice', 'Eis'], ['regolith', 'Mondstaub'], ['bark', 'Rinde'], ['straw', 'Stroh'], ['soap', 'Seife'], ['band', 'Gummiband']];
+const SURF_COL = { asphalt: '#59606b', wood: '#b07a45', sand: '#e2c27c', dirt: '#8b6a48', gravel: '#a7a196', grass: '#6aa84f', meadow: '#8cc56a', rock: '#857f77', metal: '#98a6b4', cobble: '#7c7468', concrete: '#b4b6b8', tiles: '#d9e4ea', marble: '#ece9e2', panel: '#8fa0ad', neon: '#ff3fb4', snow: '#f4f7fa', ice: '#9fdcf2', regolith: '#b9b5ad', bark: '#6d4c33', straw: '#e7cf6a', soap: '#f6c5e4', band: '#d4475b' };
+const N = (k, l, min, max, step, d, u) => ({ k, l, min, max, step, d, u, t: 'num' });
+const TAKT = N('takt', 'Takt (alle … Sekunden)', 1, 30, 0.5, 5, 's');
+const GRP_COL = { Tempo: '#ff4f1a', Sprung: '#7b4dff', Gefahr: '#d4213d', Spezial: '#0a8f8f' };
+const ELEM = {
+  boost: { n: 'Boostfeld', g: 'Tempo', key: 'pads', gl: '»', p: [N('breite', 'Breite (0 = Standard)', 0, 20, 0.5, 0, 'm')] },
+  items: { n: 'Item-Kisten', g: 'Tempo', key: 'boxRows', gl: '?', nolat: 1, p: [N('anzahl', 'Kisten in der Reihe', 1, 8, 1, 4, '')] },
+  launcher: { n: 'Sprungplatte', g: 'Sprung', key: 'launchers', gl: '↑', p: [N('staerke', 'Stärke', 4, 30, 1, 12, 'm/s')] },
+  trampoline: { n: 'Trampolin', g: 'Sprung', key: 'trampolines', gl: 'T', p: [N('breite', 'Breite (0 = ganze Bahn)', 0, 20, 0.5, 0, 'm')] },
+  ramp: { n: 'Schanze', g: 'Sprung', key: 'ramps', gl: '◢', nolat: 1, p: [N('laenge', 'Länge', 3, 30, 0.5, 9, 'm'), N('hoehe', 'Höhe', 0.3, 8, 0.1, 1.3, 'm'), N('luecke', 'Lücke dahinter', 0, 40, 1, 0, 'm')] },
+  bump: { n: 'Kuppe', g: 'Sprung', key: 'bumps', gl: '∩', nolat: 1, p: [N('laenge', 'Länge', 4, 40, 1, 15, 'm'), N('hoehe', 'Höhe', 0.3, 5, 0.1, 1.3, 'm')] },
+  thermal: { n: 'Aufwind', g: 'Sprung', key: 'thermals', gl: '≈', p: [N('staerke', 'Steigen', 2, 20, 1, 7, 'm/s')] },
+  ring: { n: 'Flugring', g: 'Sprung', key: 'rings', gl: '○', p: [N('hoehe', 'Höhe über der Bahn', 1, 30, 0.5, 6, 'm')] },
+  hazard: { n: 'Pendel-Hindernis', g: 'Gefahr', key: 'hazards', gl: '↔', nolat: 1, p: [N('ausschlag', 'Ausschlag', 1, 8, 0.2, 3.6, 'm'), N('takt', 'Takt', 1, 20, 0.2, 4.6, 's')] },
+  vent: { n: 'Geysir', g: 'Gefahr', key: 'vents', gl: 'G', p: [TAKT] },
+  bomb: { n: 'Lavabombe', g: 'Gefahr', key: 'bombs', gl: 'L', p: [TAKT] },
+  press: { n: 'Stampfpresse', g: 'Gefahr', key: 'presses', gl: 'P', p: [TAKT] },
+  flame: { n: 'Flammenwerfer', g: 'Gefahr', key: 'flames', gl: 'F', p: [TAKT] },
+  avalanche: { n: 'Lawine', g: 'Gefahr', key: 'avalanches', gl: 'W', p: [TAKT] },
+  icicle: { n: 'Eiszapfen', g: 'Gefahr', key: 'icicles', gl: 'Z', p: [TAKT] },
+  meteor: { n: 'Meteor', g: 'Gefahr', key: 'meteors', gl: 'M', p: [TAKT] },
+  bolt: { n: 'Blitzeinschlag', g: 'Gefahr', key: 'bolts', gl: 'B', p: [TAKT] },
+  bumper: { n: 'Bumper', g: 'Gefahr', key: 'bumpers', gl: '◉', p: [] },
+  portal: { n: 'Portal', g: 'Spezial', key: 'portals', gl: '◎', p: [{ k: 'ziel', l: 'Wohin führt es?', t: 'text', d: '' }] },
+  gate: { n: 'Tor / Schranke', g: 'Spezial', key: 'gates', gl: '▮', nolat: 1, p: [N('offen', 'offen', 1, 60, 1, 8, 's'), N('zu', 'geschlossen', 1, 60, 1, 6, 's')] },
+  sizer: { n: 'Größenfeld', g: 'Spezial', key: 'sizers', gl: '±', p: [{ k: 'art', l: 'Wirkung', t: 'sel', o: [['klein', 'macht klein'], ['gross', 'macht groß']], d: 'klein' }] },
+  custom: { n: 'Eigenes Element', g: 'Spezial', key: null, gl: '✎', p: [{ k: 'name', l: 'Was ist das?', t: 'text', d: '' }] },
+};
+const HALF = [['0', 'ganze Breite'], ['-1', 'linke Hälfte'], ['1', 'rechte Hälfte']];
+const SECT = {
+  surface: { n: 'Untergrund', key: 'surfaces', c: '#e2c27c', p: [{ k: 'art', l: 'Belag', t: 'sel', o: SURF, d: 'sand' }] },
+  tunnel: { n: 'Tunnel / Höhle', key: 'tunnels', c: '#1d2026', p: [] },
+  deck: { n: 'Brücke / Steg', key: 'decks', c: '#b07a45', p: [] },
+  open: { n: 'Ohne Bande', key: 'open', c: '#d4213d', p: [{ k: 'seite', l: 'Seite', t: 'sel', o: [['0', 'beide Seiten'], ['-1', 'links'], ['1', 'rechts']], d: '0' }] },
+  width: { n: 'Andere Breite', key: 'widths', c: '#7b4dff', p: [N('breite', 'Fahrbahnbreite', 4, 30, 0.5, 9, 'm')] },
+  bank: { n: 'Steilkurve / Neigung', key: 'banks', c: '#ff8a00', p: [N('grad', 'Neigung (+ = rechts tiefer)', -45, 45, 1, 20, '°')] },
+  glide: { n: 'Gleitflug', key: 'glides', c: '#6ec6ff', p: [] },
+  dive: { n: 'Unterwasser', key: 'dives', c: '#1673d6', p: [] },
+  belt: { n: 'Förderband', key: 'belts', c: '#ffb400', p: [N('tempo', 'Tempo (− = rückwärts)', -15, 15, 0.5, 5, 'm/s'), { k: 'seite', l: 'Wo', t: 'sel', o: HALF, d: '0' }] },
+  current: { n: 'Strömung', key: 'currents', c: '#00a6c8', p: [N('tempo', 'Tempo (− = rückwärts)', -15, 15, 0.5, 4, 'm/s'), { k: 'seite', l: 'Wo', t: 'sel', o: HALF, d: '0' }] },
+  wind: { n: 'Wind / Böen', key: 'winds', c: '#9fb3c8', p: [N('staerke', 'Schub (+ = nach rechts)', -12, 12, 0.5, 4, 'm/s'), N('takt', 'Takt', 1, 20, 0.5, 6, 's')] },
+  tidal: { n: 'Flutzone', key: 'tidal', c: '#3d8bd9', p: [] },
+  flood: { n: 'Lavaschwall', key: 'floods', c: '#ff3b00', p: [TAKT] },
+  crack: { n: 'Einbrechender Boden', key: 'cracks', c: '#5b3a29', p: [] },
+  pontoon: { n: 'Schwimmbrücke', key: 'pontoons', c: '#2a9d8f', p: [] },
+  rail: { n: 'Schienen', key: 'rails', c: '#6b7280', p: [] },
+  custom: { n: 'Eigener Bereich', key: null, c: '#0a8f8f', p: [{ k: 'name', l: 'Was passiert hier?', t: 'text', d: '' }] },
+};
+const SCEN = {
+  landmark: { n: 'Wahrzeichen', c: '#ff4f1a' }, building: { n: 'Gebäude', c: '#8a8f98' }, water: { n: 'Wasser', c: '#3d8bd9' },
+  rock: { n: 'Fels / Berg', c: '#8b7d6b' }, trees: { n: 'Bäume / Wald', c: '#4f8f3a' }, abyss: { n: 'Abgrund', c: '#111418' }, custom: { n: 'Eigenes', c: '#0a8f8f' },
+};
+const KIND = [['', 'gleichwertig'], ['item', 'Abkürzung, lohnt nur mit Item'], ['risk', 'Risiko-Abkürzung (Absturzgefahr)'], ['window', 'Zeitfenster (Tor, Fahrplan)'], ['custom', 'Etwas anderes (siehe Notiz)']];
+const WORLDS = [];
+for (const v of VORLAGEN) if (!WORLDS.some((w) => w[0] === v.theme)) WORLDS.push([v.theme, v.name]);
+
+// ---------- Zustand ----------
+const STORE = 'schraeglage-streckenplaner-v1';
+let S;
+let sel = null;
+let tool = 'select';
+let cur = { element: 'boost', section: 'surface', scenery: 'landmark' };
+let pending = null; // Abzweigung im Bau
+let undo = [], redo = [];
+const cam = { x: 0, y: 0, k: 1 };
+
+function blank() {
+  const pts = [];
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    pts.push({ x: r1(Math.cos(a) * 250), z: r1(Math.sin(a) * 140), y: 0 });
+  }
+  return {
+    v: 1,
+    meta: { id: uid('map-'), name: 'Neue Strecke', world: '', worldNew: '', idea: '', laps: 3, roadHalf: 6.4, shoulder: 2.4, surface: 'asphalt', grade: 2, template: null },
+    main: { points: pts, startAt: 0 },
+    branches: [], elements: [], sections: [], scenery: [], comments: [],
+  };
+}
+
+// ---------- Kurven ----------
+const branchOf = (id) => S.branches.find((b) => b.id === id);
+const rhOf = (path) => (path === 'main' ? S.meta.roadHalf : branchOf(path)?.roadHalf || S.meta.roadHalf);
+const shOf = () => S.meta.shoulder;
+function cr(p0, p1, p2, p3, t) {
+  const d = (a, b) => Math.max(1e-4, Math.pow(Math.hypot(b.x - a.x, b.z - a.z, b.y - a.y), 0.5));
+  const t0 = 0, t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
+  const tt = t1 + (t2 - t1) * t;
+  const L = (a, b, ta, tb) => { const w = (tt - ta) / (tb - ta); return { x: a.x + (b.x - a.x) * w, y: a.y + (b.y - a.y) * w, z: a.z + (b.z - a.z) * w }; };
+  const A1 = L(p0, p1, t0, t1), A2 = L(p1, p2, t1, t2), A3 = L(p2, p3, t2, t3);
+  return L(L(A1, A2, t0, t2), L(A2, A3, t1, t3), t1, t2);
+}
+function evalMain(u) {
+  const P = S.main.points, n = P.length;
+  u = ((u % n) + n) % n;
+  const i = Math.floor(u), t = u - i;
+  return cr(P[(i - 1 + n) % n], P[i], P[(i + 1) % n], P[(i + 2) % n], t);
+}
+function ctrl(path) {
+  if (path === 'main') return { pts: S.main.points, closed: true };
+  const b = branchOf(path);
+  return { pts: [evalMain(b.from), ...b.points, evalMain(b.to)], closed: false, pre: evalMain(b.from - 0.5), post: evalMain(b.to + 0.5) };
+}
+function segCount(path) { const c = ctrl(path); return c.closed ? c.pts.length : c.pts.length - 1; }
+function evalC(c, u) {
+  const P = c.pts, n = P.length;
+  if (c.closed) return evalMainLike(P, u);
+  u = clamp(u, 0, n - 1);
+  let i = Math.min(Math.floor(u), n - 2); const t = u - i;
+  const p0 = i === 0 ? c.pre : P[i - 1], p3 = i + 2 > n - 1 ? c.post : P[i + 2];
+  return cr(p0, P[i], P[i + 1], p3, t);
+}
+function evalMainLike(P, u) {
+  const n = P.length; u = ((u % n) + n) % n;
+  const i = Math.floor(u), t = u - i;
+  return cr(P[(i - 1 + n) % n], P[i], P[(i + 1) % n], P[(i + 2) % n], t);
+}
+const K = 16; // Abtastungen je Abschnitt
+let SAM = {};
+function sampleAll() {
+  SAM = {};
+  for (const path of paths()) {
+    const c = ctrl(path), segs = c.closed ? c.pts.length : c.pts.length - 1;
+    const out = [];
+    let s = 0;
+    for (let j = 0; j <= segs * K; j++) {
+      const u = j / K, p = evalC(c, c.closed && j === segs * K ? 0 : u);
+      if (out.length) { const q = out[out.length - 1]; s += Math.hypot(p.x - q.x, p.z - q.z, p.y - q.y); }
+      out.push({ u, x: p.x, z: p.z, y: p.y, s });
+    }
+    for (let j = 0; j < out.length; j++) {
+      const a = out[Math.max(0, j - 1)], b = out[Math.min(out.length - 1, j + 1)];
+      const L = Math.hypot(b.x - a.x, b.z - a.z) || 1; out[j].tx = (b.x - a.x) / L; out[j].tz = (b.z - a.z) / L;
+    }
+    if (c.closed) { const f = out[0], l = out[out.length - 1]; const tx = (out[1].x - out[out.length - 2].x), tz = (out[1].z - out[out.length - 2].z), L = Math.hypot(tx, tz) || 1; f.tx = l.tx = tx / L; f.tz = l.tz = tz / L; }
+    SAM[path] = { pts: out, len: s, closed: c.closed, segs };
+  }
+}
+function paths() { return ['main', ...S.branches.map((b) => b.id)]; }
+function at(path, u) {
+  const A = SAM[path]; if (!A) return null;
+  const P = A.pts;
+  if (A.closed) u = ((u % A.segs) + A.segs) % A.segs; else u = clamp(u, 0, A.segs);
+  const f = u * K, j = Math.min(Math.floor(f), P.length - 2), w = f - j;
+  const a = P[j], b = P[j + 1];
+  const tx = a.tx + (b.tx - a.tx) * w, tz = a.tz + (b.tz - a.tz) * w, L = Math.hypot(tx, tz) || 1;
+  return { x: a.x + (b.x - a.x) * w, z: a.z + (b.z - a.z) * w, y: a.y + (b.y - a.y) * w, s: a.s + (b.s - a.s) * w, tx: tx / L, tz: tz / L };
+}
+function uOfS(path, s) {
+  const P = SAM[path].pts; s = clamp(s, 0, SAM[path].len);
+  let lo = 0, hi = P.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].s <= s) lo = m; else hi = m; }
+  const a = P[lo], b = P[hi], w = b.s > a.s ? (s - a.s) / (b.s - a.s) : 0;
+  return a.u + (b.u - a.u) * w;
+}
+const off = (p, lat) => ({ x: p.x - p.tz * lat, z: p.z + p.tx * lat });
+function project(x, z, only, nearU) {
+  let best = null;
+  for (const path of only ? [only] : paths()) {
+    const P = SAM[path].pts;
+    for (let j = 0; j < P.length - 1; j++) {
+      const a = P[j], b = P[j + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1e-9;
+      const w = clamp(((x - a.x) * dx + (z - a.z) * dz) / L2, 0, 1);
+      const px = a.x + dx * w, pz = a.z + dz * w;
+      let d = Math.hypot(x - px, z - pz);
+      const u = a.u + (b.u - a.u) * w;
+      let score = d;
+      if (nearU != null) score += Math.min(Math.abs(u - nearU), SAM[path].closed ? SAM[path].segs - Math.abs(u - nearU) : 1e9) * 2;
+      if (!best || score < best.score) {
+        const L = Math.sqrt(L2), tx = dx / L, tz = dz / L;
+        best = { path, u, d, score, lat: (x - px) * -tz + (z - pz) * tx, s: a.s + (b.s - a.s) * w };
+      }
+    }
+  }
+  return best;
+}
+function hitRoad(x, z, only) {
+  const p = project(x, z, only);
+  if (!p) return null;
+  return p.d <= rhOf(p.path) + shOf() + 10 / cam.k ? p : null;
+}
+
+// ---------- Änderungen, Rückgängig ----------
+function snap() { return JSON.stringify(S); }
+function pushUndo() { undo.push(snap()); if (undo.length > 200) undo.shift(); redo = []; }
+function mutate(fn) { pushUndo(); fn(); changed(); }
+function changed(keepInsp) { sampleAll(); draw(); drawProfile(); if (!keepInsp) renderInsp(); save(); updUndo(); }
+function updUndo() { $('#bUndo').disabled = !undo.length; $('#bRedo').disabled = !redo.length; }
+function doUndo() { if (!undo.length) return; redo.push(snap()); S = JSON.parse(undo.pop()); validateSel(); changed(); }
+function doRedo() { if (!redo.length) return; undo.push(snap()); S = JSON.parse(redo.pop()); validateSel(); changed(); }
+function validateSel() {
+  if (!sel) return;
+  const ok = { pt: () => (sel.path === 'main' ? S.main.points[sel.i] : branchOf(sel.path)?.points[sel.i]), el: () => S.elements.find((o) => o.id === sel.id), sec: () => S.sections.find((o) => o.id === sel.id), sc: () => S.scenery.find((o) => o.id === sel.id), cm: () => S.comments.find((o) => o.id === sel.id), br: () => branchOf(sel.id) }[sel.k];
+  if (!ok || !ok()) sel = null;
+}
+let saveT = 0;
+function save() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    try { localStorage.setItem(STORE, JSON.stringify({ S, cam })); $('#saveState').textContent = 'Im Browser gemerkt'; } catch (e) { $('#saveState').textContent = ''; }
+  }, 300);
+}
+
+// Alles, was auf einem Weg liegt: [Objekt, Feld]
+function anchors(path) {
+  const out = [];
+  for (const e of S.elements) if (e.path === path) out.push([e, 'at']);
+  for (const s of S.sections) if (s.path === path) { out.push([s, 'from']); out.push([s, 'to']); }
+  if (path === 'main') for (const b of S.branches) { out.push([b, 'from']); out.push([b, 'to']); }
+  return out;
+}
+function remapInsert(path, i, t) {
+  t = clamp(t, 0.05, 0.95);
+  for (const [o, f] of anchors(path)) {
+    const u = o[f];
+    if (u <= i) continue;
+    if (u < i + 1) { const fr = u - i; o[f] = fr < t ? i + fr / t : i + 1 + (fr - t) / (1 - t); } else o[f] = u + 1;
+  }
+  if (path === 'main' && S.main.startAt > i) S.main.startAt++;
+}
+function insertPoint(path, seg, t, p) {
+  remapInsert(path, seg, t);
+  if (path === 'main') S.main.points.splice(seg + 1, 0, p);
+  else branchOf(path).points.splice(seg, 0, p); // Abschnitt seg der Abzweigung liegt zwischen Steuerpunkt seg und seg+1 → eigener Index seg
+  return path === 'main' ? seg + 1 : seg;
+}
+function deletePoint(path, i) {
+  const list = anchors(path).map(([o, f]) => { const p = at(path, o[f]); return [o, f, p, o[f]]; });
+  if (path === 'main') { S.main.points.splice(i, 1); if (S.main.startAt > i) S.main.startAt--; S.main.startAt = clamp(S.main.startAt, 0, S.main.points.length - 1); }
+  else branchOf(path).points.splice(i, 1);
+  sampleAll();
+  const ctrlIdx = path === 'main' ? i : i + 1;
+  for (const [o, f, p, old] of list) {
+    const guess = old > ctrlIdx ? old - 1 : old;
+    const q = project(p.x, p.z, path, guess);
+    o[f] = r2(q.u);
+  }
+}
+
+// ---------- Zeichnen ----------
+const cv = $('#cv');
+function vb() { const r = cv.getBoundingClientRect(); return { w: r.width, h: r.height, r }; }
+function toW(e) { const { w, h, r } = vb(); return { x: cam.x + (e.clientX - r.left - w / 2) / cam.k, z: cam.y + (e.clientY - r.top - h / 2) / cam.k }; }
+const px = (n) => n / cam.k;
+function polyD(pts) { return pts.map((p, i) => (i ? 'L' : 'M') + r2(p.x) + ' ' + r2(p.z)).join(''); }
+function slice(path, u0, u1) {
+  const A = SAM[path]; const out = [];
+  if (A.closed && u1 < u0) u1 += A.segs;
+  const n = Math.max(2, Math.ceil((u1 - u0) * K) + 1);
+  for (let j = 0; j < n; j++) out.push(at(path, u0 + ((u1 - u0) * j) / (n - 1)));
+  return out;
+}
+function sectionRange(s) { return [s.from, s.to]; }
+
+function draw() {
+  const { w, h } = vb();
+  if (!w) return;
+  cv.setAttribute('viewBox', `${cam.x - w / 2 / cam.k} ${cam.y - h / 2 / cam.k} ${w / cam.k} ${h / cam.k}`);
+  let o = '';
+  // Raster
+  const minor = cam.k > 1.6 ? 10 : cam.k > 0.35 ? 50 : 250, major = minor * 5;
+  const x0 = cam.x - w / 2 / cam.k, x1 = cam.x + w / 2 / cam.k, z0 = cam.y - h / 2 / cam.k, z1 = cam.y + h / 2 / cam.k;
+  let g1 = '', g2 = '';
+  for (let x = Math.floor(x0 / minor) * minor; x <= x1; x += minor) (x % major === 0 ? (g2 += `M${x} ${z0}V${z1}`) : (g1 += `M${x} ${z0}V${z1}`));
+  for (let z = Math.floor(z0 / minor) * minor; z <= z1; z += minor) (z % major === 0 ? (g2 += `M${x0} ${z}H${x1}`) : (g1 += `M${x0} ${z}H${x1}`));
+  o += `<path d="${g1}" stroke="var(--grid)" stroke-width="1" vector-effect="non-scaling-stroke"/><path d="${g2}" stroke="var(--grid2)" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+  // Kulisse
+  for (const c of S.scenery) {
+    const d = SCEN[c.type] || SCEN.custom, on = sel?.k === 'sc' && sel.id === c.id;
+    const shape = c.type === 'building' ? `<rect x="${c.x - c.size}" y="${c.z - c.size}" width="${c.size * 2}" height="${c.size * 2}" rx="${c.size * 0.08}"` : `<circle cx="${c.x}" cy="${c.z}" r="${c.size}"`;
+    o += `<g data-k="sc" data-id="${c.id}" style="cursor:move">${shape} fill="${d.c}" fill-opacity="${c.type === 'abyss' ? 0.55 : 0.28}" stroke="${on ? 'var(--sel)' : d.c}" stroke-width="${on ? 3 : 1.5}" vector-effect="non-scaling-stroke" stroke-dasharray="${on ? '' : '6 4'}"/>`;
+    o += `<text x="${c.x}" y="${c.z}" text-anchor="middle" dominant-baseline="middle" font-size="${px(13)}" font-family="Barlow Semi Condensed" font-weight="600" fill="var(--ink)" style="pointer-events:none">${esc(c.label || d.n)}</text></g>`;
+  }
+  // Straßen: in Stücke geteilt und nach Höhe sortiert, damit Brücken oben liegen
+  const chunks = [];
+  for (const path of paths()) {
+    const P = SAM[path].pts, CH = 8;
+    for (let j = 0; j < P.length - 1; j += CH) {
+      const part = P.slice(j, Math.min(P.length, j + CH + 1));
+      chunks.push({ path, part, y: part.reduce((a, p) => a + p.y, 0) / part.length, j });
+    }
+  }
+  chunks.sort((a, b) => a.y - b.y || (a.path === 'main' ? -1 : 1));
+  const sh = shOf();
+  for (const c of chunks) {
+    const rh = rhOf(c.path), d = polyD(c.part), isB = c.path !== 'main';
+    const selB = sel?.k === 'br' && sel.id === c.path;
+    o += `<g data-k="road" data-path="${c.path}">`;
+    o += `<path d="${d}" stroke="${selB ? 'var(--sel)' : 'var(--shoulder)'}" stroke-opacity="${selB ? 0.35 : 1}" stroke-width="${(rh + sh) * 2}" fill="none" stroke-linecap="butt" stroke-linejoin="round"/>`;
+    o += `<path d="${d}" stroke="${isB ? 'var(--branch)' : 'var(--edge)'}" stroke-width="${rh * 2}" fill="none" stroke-linejoin="round"/>`;
+    o += `<path d="${d}" stroke="var(--asph)" stroke-width="${rh * 2 - Math.max(0.5, px(2))}" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`;
+    // Fahrtrichtung
+    if (cam.k > 0.25) {
+      for (let q = 0; q < c.part.length; q++) {
+        const p = c.part[q];
+        const step = cam.k > 1 ? 24 : 60;
+        const prev = q ? c.part[q - 1].s : -1;
+        if (q && Math.floor(p.s / step) !== Math.floor(prev / step)) {
+          const a = Math.max(1.6, px(6)), lx = -p.tz, lz = p.tx;
+          o += `<path d="M${p.x - p.tx * a + lx * a} ${p.z - p.tz * a + lz * a}L${p.x} ${p.z}L${p.x - p.tx * a - lx * a} ${p.z - p.tz * a - lz * a}" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="${px(2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        }
+      }
+    }
+    o += '</g>';
+  }
+  // Bereiche
+  for (const s of S.sections) {
+    if (!SAM[s.path]) continue;
+    const d = SECT[s.type] || SECT.custom, rh = rhOf(s.path), on = sel?.k === 'sec' && sel.id === s.id;
+    const pts = slice(s.path, ...sectionRange(s));
+    let col = d.c, width = rh * 1.5, lat = 0;
+    if (s.type === 'surface') col = SURF_COL[s.params?.art] || col;
+    if (s.type === 'open') { width = 1.4; }
+    if (['belt', 'current'].includes(s.type) && +s.params?.seite) { width = rh * 0.9; lat = (+s.params.seite) * rh * 0.5; }
+    if (s.type === 'width') width = 1;
+    if (s.type === 'tunnel' || s.type === 'deck') width = s.type === 'tunnel' ? Math.max(1.6, sh * 0.9) : 1;
+    const edges = [-(rh + sh * 0.55), rh + sh * 0.55];
+    const lines = s.type === 'open' ? (+s.params?.seite === 0 ? [-rh, rh] : [(+s.params?.seite) * rh]) : s.type === 'tunnel' || s.type === 'deck' ? edges : s.type === 'width' ? [-(+s.params?.breite || 9) / 2, (+s.params?.breite || 9) / 2] : [lat];
+    if (s.type === 'tunnel') o += `<path d="${polyD(pts)}" stroke="#000" stroke-opacity=".28" stroke-width="${rh * 2}" fill="none"/>`;
+    o += `<g data-k="sec" data-id="${s.id}" style="cursor:pointer">`;
+    for (const L of lines) {
+      const dd = polyD(pts.map((p) => off(p, L)));
+      if (on) o += `<path d="${dd}" stroke="var(--sel)" stroke-width="${width + px(6)}" fill="none" stroke-linecap="round" opacity=".9"/>`;
+      o += `<path d="${dd}" stroke="${col}" stroke-width="${width}" fill="none" stroke-linecap="butt" opacity="${['open', 'tunnel', 'deck', 'width'].includes(s.type) ? 1 : s.type === 'bank' ? 0.4 : 0.62}" ${s.type === 'open' || s.type === 'deck' ? `stroke-dasharray="${s.type === 'open' ? '3 2' : '0.6 1.4'}"` : ''}/>`;
+    }
+    if (cam.k > 0.6 || on) {
+      const m = pts[Math.floor(pts.length / 2)], q = off(m, rh + sh + px(14));
+      const label = s.type === 'surface' ? (SURF.find((x) => x[0] === s.params?.art)?.[1] || 'Untergrund') : s.type === 'custom' ? s.params?.name || d.n : d.n;
+      o += `<text x="${q.x}" y="${q.z}" text-anchor="middle" dominant-baseline="middle" font-size="${px(12)}" font-family="Barlow Semi Condensed" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--ground)" stroke-width="${px(3)}">${esc(label)}</text>`;
+    }
+    if (on) for (const [end, u] of [['from', s.from], ['to', s.to]]) { const p = at(s.path, u); o += `<circle data-k="secend" data-id="${s.id}" data-end="${end}" cx="${p.x}" cy="${p.z}" r="${px(8)}" fill="var(--panel)" stroke="var(--sel)" stroke-width="${px(3)}" style="cursor:ew-resize"/>`; }
+    o += '</g>';
+  }
+  // Startlinie
+  {
+    const p = at('main', S.main.startAt), rh = rhOf('main'), cells = 8, cw = (rh * 2) / cells, dep = Math.max(3, px(10));
+    let ch = '';
+    for (let r = 0; r < 2; r++) for (let q = 0; q < cells; q++) {
+      const l0 = -rh + q * cw, a0 = r * dep * 0.5;
+      const P = (a, l) => ({ x: p.x + p.tx * a - p.tz * l, z: p.z + p.tz * a + p.tx * l });
+      const c1 = P(a0, l0), c2 = P(a0, l0 + cw), c3 = P(a0 + dep * 0.5, l0 + cw), c4 = P(a0 + dep * 0.5, l0);
+      ch += `<path d="M${c1.x} ${c1.z}L${c2.x} ${c2.z}L${c3.x} ${c3.z}L${c4.x} ${c4.z}Z" fill="${(q + r) % 2 ? '#111' : '#fff'}"/>`;
+    }
+    o += `<g style="pointer-events:none">${ch}</g>`;
+  }
+  // Elemente
+  for (const e of S.elements) {
+    if (!SAM[e.path]) continue;
+    const d = ELEM[e.type] || ELEM.custom, p = at(e.path, e.at), rh = rhOf(e.path), on = sel?.k === 'el' && sel.id === e.id;
+    const col = GRP_COL[d.g];
+    const F = (a, l) => ({ x: p.x + p.tx * a - p.tz * l, z: p.z + p.tz * a + p.tx * l });
+    const quad = (a0, a1, l0, l1) => { const q = [F(a0, l0), F(a1, l0), F(a1, l1), F(a0, l1)]; return `M${q.map((v) => r2(v.x) + ' ' + r2(v.z)).join('L')}Z`; };
+    o += `<g data-k="el" data-id="${e.id}" style="cursor:move">`;
+    let shape = '';
+    if (e.type === 'boost') {
+      const hw = e.params?.breite ? e.params.breite / 2 : 2.2;
+      shape = `<path d="${quad(-4, 4, e.lat - hw, e.lat + hw)}" fill="${col}"/>`;
+      for (const a of [-2, 1]) { const c = F(a + 1.5, e.lat), l = F(a, e.lat - hw * 0.7), r = F(a, e.lat + hw * 0.7); shape += `<path d="M${l.x} ${l.z}L${c.x} ${c.z}L${r.x} ${r.z}" fill="none" stroke="#fff" stroke-width=".55"/>`; }
+    } else if (e.type === 'items') {
+      const n = clamp(+e.params?.anzahl || 4, 1, 8);
+      for (let q = 0; q < n; q++) { const l = -rh + ((q + 0.5) * rh * 2) / n; shape += `<path d="${quad(-0.9, 0.9, l - 0.9, l + 0.9)}" fill="#ffb400" stroke="#7a4b00" stroke-width=".25"/>`; }
+    } else if (e.type === 'ramp') {
+      const L = +e.params?.laenge || 9, gap = +e.params?.luecke || 0;
+      shape = `<path d="${quad(-L, 0, -rh * 0.95, rh * 0.95)}" fill="${col}" fill-opacity=".55"/><path d="${quad(-0.6, 0, -rh * 0.95, rh * 0.95)}" fill="${col}"/>`;
+      if (gap) shape += `<path d="${quad(0, gap, -rh - sh, rh + sh)}" fill="#0b0d10" fill-opacity=".85"/>`;
+    } else if (e.type === 'bump') {
+      const L = +e.params?.laenge || 15;
+      shape = `<path d="${quad(-L / 2, L / 2, -rh * 0.95, rh * 0.95)}" fill="${col}" fill-opacity=".35"/>`;
+    } else if (e.type === 'hazard') {
+      const A = +e.params?.ausschlag || 3.6;
+      const l = F(0, -A), r = F(0, A);
+      shape = `<path d="M${l.x} ${l.z}L${r.x} ${r.z}" stroke="${col}" stroke-width="${px(3)}" stroke-dasharray="${px(4)} ${px(3)}"/>`;
+    } else if (e.type === 'gate') {
+      const l = F(0, -rh - sh), r = F(0, rh + sh);
+      shape = `<path d="M${l.x} ${l.z}L${r.x} ${r.z}" stroke="${col}" stroke-width="${Math.max(0.8, px(4))}"/>`;
+    }
+    const b = d.nolat || ['boost', 'items'].includes(e.type) ? F(0, (d.nolat ? 0 : e.lat)) : F(0, e.lat);
+    const showBadge = !['boost', 'items'].includes(e.type) || on || cam.k < 0.8;
+    o += shape;
+    if (showBadge) {
+      const R = px(11);
+      o += `<circle cx="${b.x}" cy="${b.z}" r="${R}" fill="${col}" stroke="${on ? 'var(--sel)' : '#fff'}" stroke-width="${px(on ? 3.5 : 1.5)}"/>`;
+      o += `<text x="${b.x}" y="${b.z}" text-anchor="middle" dominant-baseline="central" font-size="${px(12)}" font-weight="700" font-family="Barlow Semi Condensed" fill="#fff" style="pointer-events:none">${esc(d.gl)}</text>`;
+    } else o += `<circle cx="${b.x}" cy="${b.z}" r="${Math.max(px(11), 3)}" fill="transparent"/>`;
+    if (on && shape) o += `<path d="${quad(-1, 1, -rh, rh)}" fill="none" stroke="var(--sel)" stroke-width="${px(2)}"/>`;
+    o += '</g>';
+  }
+  // Abzweigungs-Anschlüsse
+  for (const b of S.branches) {
+    const on = sel?.k === 'br' && sel.id === b.id;
+    if (!on) continue;
+    for (const [end, u] of [['from', b.from], ['to', b.to]]) { const p = at('main', u); o += `<circle data-k="junc" data-id="${b.id}" data-end="${end}" cx="${p.x}" cy="${p.z}" r="${px(9)}" fill="var(--branch)" stroke="var(--sel)" stroke-width="${px(3)}" style="cursor:ew-resize"/>`; }
+  }
+  // Stützpunkte
+  const showPts = tool === 'draw' || tool === 'select' || tool === 'branch';
+  if (showPts) {
+    const R = px(tool === 'draw' ? 7 : 5.5);
+    const drawPts = (path, list) => list.forEach((p, i) => {
+      const on = sel?.k === 'pt' && sel.path === path && sel.i === i;
+      o += `<circle data-k="pt" data-path="${path}" data-i="${i}" cx="${p.x}" cy="${p.z}" r="${on ? R * 1.35 : R}" fill="${on ? 'var(--sel)' : path === 'main' ? '#fff' : 'var(--branch)'}" stroke="${on ? '#fff' : 'var(--asph)'}" stroke-width="${px(2)}" style="cursor:move"/>`;
+      if (cam.k > 2.2 || on) o += `<text x="${p.x + R * 1.6}" y="${p.z - R * 1.6}" font-size="${px(11)}" font-family="Barlow" font-weight="600" fill="var(--ink)" paint-order="stroke" stroke="var(--ground)" stroke-width="${px(3)}" style="pointer-events:none">${path === 'main' ? i : ''}${p.y ? ' · ' + r1(p.y) + ' m' : ''}</text>`;
+    });
+    drawPts('main', S.main.points);
+    for (const b of S.branches) drawPts(b.id, b.points);
+  }
+  // Abzweigung im Bau
+  if (pending) {
+    const a = at('main', pending.from);
+    const pts = [a, ...pending.pts];
+    if (hover) pts.push(hover);
+    o += `<path d="${polyD(pts)}" fill="none" stroke="var(--branch)" stroke-width="${px(3)}" stroke-dasharray="${px(8)} ${px(5)}"/>`;
+    for (const p of [a, ...pending.pts]) o += `<circle cx="${p.x}" cy="${p.z}" r="${px(6)}" fill="var(--branch)" stroke="var(--asph)" stroke-width="${px(2)}"/>`;
+  }
+  // Kommentare
+  S.comments.forEach((c, i) => {
+    const on = sel?.k === 'cm' && sel.id === c.id;
+    o += `<g data-k="cm" data-id="${c.id}" style="cursor:move">`;
+    o += `<g transform="translate(${c.x} ${c.z}) scale(${1 / cam.k})"><path d="M0 0L0 -26A13 13 0 1 1 13 -13Z" transform="translate(0 0)" fill="${on ? 'var(--sel)' : 'var(--acc)'}" stroke="#fff" stroke-width="2"/><text x="11" y="-13" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="700" font-family="Barlow Semi Condensed" fill="#fff">${i + 1}</text>`;
+    if (c.text && (on || cam.k > 0.6)) {
+      const t = c.text.length > 42 ? c.text.slice(0, 40) + '…' : c.text;
+      o += `<text x="30" y="-13" dominant-baseline="central" font-size="13" font-family="Barlow" font-weight="500" fill="var(--ink)" paint-order="stroke" stroke="var(--ground)" stroke-width="4" style="pointer-events:none">${esc(t)}</text>`;
+    }
+    o += '</g></g>';
+  });
+  cv.innerHTML = o;
+  // Maßstab
+  const nice = [5, 10, 20, 50, 100, 200, 500, 1000].find((m) => m * cam.k >= 60) || 1000;
+  $('#scalebar').style.width = nice * cam.k + 'px';
+  $('#scaletxt').textContent = nice + ' m';
+}
+
+// ---------- Höhenprofil ----------
+const pf = $('#pf');
+function profPath() {
+  if (sel?.k === 'pt' && sel.path !== 'main') return sel.path;
+  if (sel?.k === 'br') return sel.id;
+  if ((sel?.k === 'el' || sel?.k === 'sec')) { const o = (sel.k === 'el' ? S.elements : S.sections).find((x) => x.id === sel.id); if (o && o.path !== 'main') return o.path; }
+  return 'main';
+}
+let pfMap = null, pfFix = null;
+function drawProfile() {
+  if ($('#prof').classList.contains('min')) return;
+  const r = pf.getBoundingClientRect(), W = r.width, H = r.height;
+  if (!W) return;
+  const path = profPath(), A = SAM[path];
+  if (!A) return;
+  const b = path === 'main' ? null : branchOf(path);
+  $('#pfName').textContent = (path === 'main' ? 'Hauptstrecke' : 'Abzweigung ' + (b.name || '')) + ' · ' + fmtM(A.len);
+  let lo = Infinity, hi = -Infinity;
+  for (const p of A.pts) { lo = Math.min(lo, p.y); hi = Math.max(hi, p.y); }
+  if (hi - lo < 10) { const m = (hi + lo) / 2; lo = m - 5; hi = m + 5; }
+  lo -= 2; hi += 2;
+  if (pfFix && pfFix.path === path) { lo = pfFix.lo; hi = pfFix.hi; }
+  const L = 44, R = 14, T = 12, B = 22;
+  const X = (s) => L + (s / A.len) * (W - L - R), Y = (y) => T + (1 - (y - lo) / (hi - lo)) * (H - T - B);
+  pfMap = { lo, hi, T, B, H, path };
+  let o = '';
+  const step = [1, 2, 5, 10, 20, 50].find((st) => (hi - lo) / st <= 5) || 100;
+  for (let y = Math.ceil(lo / step) * step; y <= hi; y += step) o += `<line x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(y)}" text-anchor="end" dominant-baseline="middle" font-size="11" fill="var(--mute)">${y} m</text>`;
+  const sStep = A.len > 1200 ? 250 : 100;
+  for (let s = 0; s <= A.len; s += sStep) o += `<text x="${X(s)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mute)">${s}</text>`;
+  for (const s of S.sections) if (s.path === path) {
+    const a = at(path, s.from).s, e = at(path, s.to).s, d = SECT[s.type] || SECT.custom;
+    const col = s.type === 'surface' ? SURF_COL[s.params?.art] || d.c : d.c;
+    const segs = e >= a ? [[a, e]] : [[a, A.len], [0, e]];
+    for (const [p, q] of segs) o += `<rect x="${X(p)}" y="${H - B - 5}" width="${Math.max(1, X(q) - X(p))}" height="5" fill="${col}" opacity=".8"/>`;
+  }
+  const area = A.pts.map((p) => `${X(p.s).toFixed(1)},${Y(p.y).toFixed(1)}`).join(' ');
+  o += `<polygon points="${L},${H - B} ${area} ${X(A.len)},${H - B}" fill="var(--asph)" opacity=".14"/><polyline points="${area}" fill="none" stroke="var(--asph)" stroke-width="2.2"/>`;
+  for (const e of S.elements) if (e.path === path) { const s = at(path, e.at).s, d = ELEM[e.type] || ELEM.custom; o += `<line x1="${X(s)}" x2="${X(s)}" y1="${T}" y2="${H - B}" stroke="${GRP_COL[d.g]}" stroke-opacity=".45" stroke-dasharray="2 3"/>`; }
+  if (path === 'main') o += `<line x1="${X(0)}" x2="${X(0)}" y1="${T}" y2="${H - B}" stroke="var(--ink)" stroke-width="2"/>`;
+  const list = path === 'main' ? S.main.points : b.points;
+  list.forEach((p, i) => {
+    const u = path === 'main' ? i : i + 1, s = at(path, u).s, on = sel?.k === 'pt' && sel.path === path && sel.i === i;
+    o += `<circle data-pi="${i}" cx="${X(s)}" cy="${Y(p.y)}" r="${on ? 7 : 5.5}" fill="${on ? 'var(--sel)' : path === 'main' ? 'var(--panel)' : 'var(--branch)'}" stroke="${on ? 'var(--panel)' : 'var(--asph)'}" stroke-width="2" style="cursor:ns-resize"/>`;
+  });
+  pf.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  pf.innerHTML = o;
+}
+let pfDrag = null;
+pf.addEventListener('pointerdown', (e) => {
+  const c = e.target.closest('[data-pi]'); if (!c) return;
+  const i = +c.dataset.pi; sel = { k: 'pt', path: pfMap.path, i };
+  pfDrag = { i, path: pfMap.path, pushed: false }; pf.setPointerCapture(e.pointerId); changed();
+  pfFix = { path: pfMap.path, lo: pfMap.lo - 6, hi: pfMap.hi + 6 }; drawProfile();
+});
+pf.addEventListener('pointermove', (e) => {
+  if (!pfDrag) return;
+  if (!pfDrag.pushed) { pushUndo(); pfDrag.pushed = true; }
+  const r = pf.getBoundingClientRect(), { lo, hi, T, B, H } = pfMap;
+  const y = lo + (1 - (e.clientY - r.top - T) / (H - T - B)) * (hi - lo);
+  const list = pfDrag.path === 'main' ? S.main.points : branchOf(pfDrag.path).points;
+  list[pfDrag.i].y = r1(e.shiftKey ? Math.round(y) : y);
+  sampleAll(); draw(); renderInsp(); save(); drawProfile();
+});
+pf.addEventListener('pointerup', () => { if (pfDrag) { pfDrag = null; pfFix = null; changed(); } });
+
+// ---------- Eigenschaften ----------
+const insp = $('#insp');
+const numF = (key, label, v, min, max, step, unit) => `<div class="f"><label>${esc(label)}</label><div class="num"><input type="range" data-b="${key}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)}"><input type="number" data-b="${key}" min="${min}" max="${max}" step="${step}" value="${v}"><span class="u">${esc(unit || '')}</span></div></div>`;
+const txtF = (key, label, v, area, ph) => `<div class="f"><label>${esc(label)}</label>${area ? `<textarea data-b="${key}" placeholder="${esc(ph || '')}">${esc(v)}</textarea>` : `<input data-b="${key}" value="${esc(v)}" placeholder="${esc(ph || '')}">`}</div>`;
+const selF = (key, label, v, opts) => `<div class="f"><label>${esc(label)}</label><select data-b="${key}">${opts.map(([k, n]) => `<option value="${esc(k)}"${String(k) === String(v) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
+function paramFields(defs, params, prefix) {
+  return defs.map((d) => {
+    const v = params?.[d.k] ?? d.d;
+    if (d.t === 'num') return numF(prefix + d.k, d.l, v, d.min, d.max, d.step, d.u);
+    if (d.t === 'sel') return selF(prefix + d.k, d.l, v, d.o);
+    return txtF(prefix + d.k, d.l, v);
+  }).join('');
+}
+function pathName(path) { if (path === 'main') return 'Hauptstrecke'; const b = branchOf(path); return 'Abzweigung ' + (b?.name || ''); }
+function curObj() {
+  if (!sel) return null;
+  if (sel.k === 'el') return S.elements.find((o) => o.id === sel.id);
+  if (sel.k === 'sec') return S.sections.find((o) => o.id === sel.id);
+  if (sel.k === 'sc') return S.scenery.find((o) => o.id === sel.id);
+  if (sel.k === 'cm') return S.comments.find((o) => o.id === sel.id);
+  if (sel.k === 'br') return branchOf(sel.id);
+  if (sel.k === 'pt') return (sel.path === 'main' ? S.main.points : branchOf(sel.path).points)[sel.i];
+}
+function warnings() {
+  const w = [], len = SAM.main.len;
+  if (len < 1000) w.push(`Die Hauptstrecke ist mit ${fmtM(len)} recht kurz – die Spielstrecken haben rund 1.500 m.`);
+  if (len > 2300) w.push(`Die Hauptstrecke ist mit ${fmtM(len)} sehr lang – die Spielstrecken haben rund 1.500 m.`);
+  if (S.branches.length > 2) w.push('Mehr als zwei Abzweigungen: das Spiel kann höchstens zwei. Ich würde zusammenfassen.');
+  for (const b of S.branches) if (b.to <= b.from) w.push(`Abzweigung ${b.name || ''} mündet vor ihrer Gabelung (über die Startlinie hinweg) – das kann das Spiel nicht.`);
+  return w;
+}
+function renderInsp() {
+  const o = curObj();
+  let h = '';
+  if (!sel || !o) {
+    const len = SAM.main.len;
+    let lo = Infinity, hi = -Infinity; for (const p of SAM.main.pts) { lo = Math.min(lo, p.y); hi = Math.max(hi, p.y); }
+    h += `<h2>Strecke</h2><p class="sub">Nichts ausgewählt – hier stehen die Angaben zur ganzen Strecke.</p>`;
+    h += `<div class="big">${Math.round(len).toLocaleString('de-DE')}<small>m Hauptstrecke</small></div><div class="meter"><i style="width:${clamp((len / 2400) * 100, 0, 100)}%"></i><b style="left:${(1500 / 2400) * 100}%"></b></div><div class="u">Strich = 1.500 m, die übliche Länge im Spiel</div>`;
+    h += `<dl class="stat" style="margin-top:12px"><dt>Höhenunterschied</dt><dd>${r1(hi - lo)} m</dd><dt>Stützpunkte</dt><dd>${S.main.points.length}</dd>`;
+    for (const b of S.branches) {
+      const A = SAM[b.id], ms = at('main', b.to).s - at('main', b.from).s;
+      h += `<dt>Abzweigung ${esc(b.name || '')}</dt><dd>${fmtM(A.len)} <span class="u">(${A.len - ms >= 0 ? '+' : '−'}${Math.abs(Math.round(A.len - ms))} m)</span></dd>`;
+    }
+    h += `<dt>Elemente · Bereiche</dt><dd>${S.elements.length} · ${S.sections.length}</dd></dl>`;
+    for (const t of warnings()) h += `<div class="warn">${esc(t)}</div>`;
+    h += `<h3>Grundangaben</h3>`;
+    h += txtF('m:name', 'Name', S.meta.name);
+    h += selF('m:world', 'Welt', S.meta.world, [['', 'Neue Welt'], ...WORLDS.map(([k, n]) => [k, 'wie ' + n])]);
+    if (!S.meta.world) h += txtF('m:worldNew', 'Neue Welt – Thema und Stimmung', S.meta.worldNew, false, 'z. B. Zuckerfabrik bei Nacht');
+    h += txtF('m:idea', 'Idee der Strecke', S.meta.idea, true, 'Worum geht es? Was ist der Kniff dieser Strecke? Welche Stimmung?');
+    h += `<div class="row">${selF('m:laps', 'Runden', S.meta.laps, [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']])}${selF('m:grade', 'Schwierigkeit', S.meta.grade, [[1, 'leicht'], [2, 'mittel'], [3, 'schwer']])}</div>`;
+    h += numF('m:width', 'Fahrbahnbreite', r1(S.meta.roadHalf * 2), 6, 24, 0.2, 'm');
+    h += selF('m:surface', 'Grund-Untergrund', S.meta.surface, SURF);
+    h += `<h3>Kommentare an Claude (${S.comments.length})</h3>`;
+    h += S.comments.length ? `<ul class="clist">${S.comments.map((c, i) => `<li><button data-goto="${c.id}"><span class="pin">${i + 1}</span><span>${esc(c.text || 'ohne Text')}</span></button></li>`).join('')}</ul>` : `<p class="empty">Noch keine. Werkzeug „Kommentar“ (K) wählen und irgendwo hinklicken.</p>`;
+  } else if (sel.k === 'pt') {
+    const isM = sel.path === 'main';
+    h += `<h2>Stützpunkt ${isM ? sel.i : sel.i + 1}</h2><p class="sub">${esc(pathName(sel.path))}${isM && S.main.startAt === sel.i ? ' · Startlinie' : ''}</p>`;
+    h += numF('p:y', 'Höhe', r1(o.y), -40, 80, 0.1, 'm');
+    h += `<div class="row">${numFsmall('p:x', 'x (Osten)', r1(o.x))}${numFsmall('p:z', 'z (Süden)', r1(o.z))}</div>`;
+    h += `<p class="tip">Tipp: Im Höhenprofil unten lässt sich die Höhe auch ziehen (Umschalt = ganze Meter).</p>`;
+    h += `<div class="acts">${isM ? `<button class="btn" data-act="start">Startlinie hierher</button>` : ''}<button class="btn danger" data-act="del">Punkt löschen</button></div>`;
+  } else if (sel.k === 'el') {
+    const d = ELEM[o.type] || ELEM.custom, rh = rhOf(o.path);
+    h += `<h2>${esc(d.n)}</h2><p class="sub">${esc(pathName(o.path))} · bei ${fmtM(at(o.path, o.at).s)}</p>`;
+    h += selF('o:type', 'Art', o.type, Object.entries(ELEM).map(([k, v]) => [k, v.g + ' · ' + v.n]));
+    if (!d.nolat) h += numF('o:lat', 'Seitliche Lage (− links, + rechts)', r1(o.lat), r1(-rh - shOf()), r1(rh + shOf()), 0.1, 'm');
+    h += paramFields(d.p, o.params, 'o:p:');
+    h += txtF('o:note', 'Notiz an Claude', o.note || '', true, 'Was soll hier genau passieren?');
+    h += `<div class="acts"><button class="btn" data-act="dup">Duplizieren</button><button class="btn danger" data-act="del">Löschen</button></div>`;
+  } else if (sel.k === 'sec') {
+    const d = SECT[o.type] || SECT.custom;
+    h += `<h2>${esc(d.n)}</h2><p class="sub">${esc(pathName(o.path))} · ${fmtM(lenOfSec(o))} lang</p>`;
+    h += selF('o:type', 'Art', o.type, Object.entries(SECT).map(([k, v]) => [k, v.n]));
+    h += `<div class="row">${numFsmall('o:from_m', 'von (m)', Math.round(at(o.path, o.from).s))}${numFsmall('o:to_m', 'bis (m)', Math.round(at(o.path, o.to).s))}</div>`;
+    h += paramFields(d.p, o.params, 'o:p:');
+    h += txtF('o:note', 'Notiz an Claude', o.note || '', true, 'Was soll in diesem Abschnitt passieren?');
+    h += `<p class="tip">Die Enden lassen sich auf der Karte ziehen.</p><div class="acts"><button class="btn danger" data-act="del">Löschen</button></div>`;
+  } else if (sel.k === 'sc') {
+    const d = SCEN[o.type] || SCEN.custom;
+    h += `<h2>${esc(d.n)}</h2><p class="sub">Kulisse neben der Strecke</p>`;
+    h += selF('o:type', 'Art', o.type, Object.entries(SCEN).map(([k, v]) => [k, v.n]));
+    h += txtF('o:label', 'Beschriftung', o.label || '', false, 'z. B. Leuchtturm');
+    h += numF('o:size', 'Größe (Radius)', o.size, 3, 300, 1, 'm');
+    h += txtF('o:note', 'Notiz an Claude', o.note || '', true);
+    h += `<div class="acts"><button class="btn danger" data-act="del">Löschen</button></div>`;
+  } else if (sel.k === 'cm') {
+    const i = S.comments.indexOf(o) + 1, near = project(o.x, o.z);
+    h += `<h2>Kommentar ${i}</h2><p class="sub">${near ? `nahe ${esc(pathName(near.path))} bei ${fmtM(near.s)}` : ''}</p>`;
+    h += txtF('o:text', 'Mitteilung an Claude', o.text || '', true, 'z. B. Hier soll die Strecke durch einen Wasserfall führen.');
+    h += `<div class="acts"><button class="btn danger" data-act="del">Löschen</button></div>`;
+  } else if (sel.k === 'br') {
+    const A = SAM[o.id], ms = at('main', o.to).s - at('main', o.from).s;
+    h += `<h2>Abzweigung ${esc(o.name || '')}</h2><p class="sub">${fmtM(A.len)} lang · Hauptstrecke an dieser Stelle ${fmtM(ms)}</p>`;
+    h += txtF('o:name', 'Name', o.name || '', false, 'z. B. Grotte');
+    h += selF('o:kind', 'Art', o.kind || '', KIND);
+    h += numF('o:width', 'Fahrbahnbreite', r1((o.roadHalf || S.meta.roadHalf) * 2), 4, 24, 0.2, 'm');
+    h += `<div class="row">${numFsmall('o:from_m', 'Gabelung bei (m)', Math.round(at('main', o.from).s))}${numFsmall('o:to_m', 'Einmündung bei (m)', Math.round(at('main', o.to).s))}</div>`;
+    h += txtF('o:note', 'Notiz an Claude', o.note || '', true, 'Was ist der Reiz dieses Wegs?');
+    h += `<p class="tip">Punkte der Abzweigung sind gelb und lassen sich wie alle Punkte ziehen. Mit dem Punkte-Werkzeug auf die Abzweigung klicken setzt weitere ein.</p><div class="acts"><button class="btn danger" data-act="del">Abzweigung löschen</button></div>`;
+  }
+  if (sel) h += `<div class="acts" style="margin-top:18px"><button class="btn ghost" data-act="desel">← Zur Übersicht</button></div>`;
+  insp.innerHTML = h;
+}
+function numFsmall(key, label, v) { return `<div class="f"><label>${esc(label)}</label><input type="number" step="any" data-b="${key}" value="${v}"></div>`; }
+function lenOfSec(s) { const a = at(s.path, s.from).s, b = at(s.path, s.to).s; return b >= a ? b - a : SAM[s.path].len - a + b; }
+
+let textUndoArmed = null;
+insp.addEventListener('focusin', (e) => { if (e.target.dataset.b) textUndoArmed = e.target; });
+insp.addEventListener('input', (e) => applyField(e.target, false));
+insp.addEventListener('change', (e) => applyField(e.target, true));
+function applyField(el, final) {
+  const key = el.dataset.b; if (!key) return;
+  if (el.type === 'range' && final) return;
+  if (textUndoArmed === el) { pushUndo(); textUndoArmed = null; }
+  let v = el.value;
+  const num = parseFloat(String(v).replace(',', '.'));
+  const o = curObj();
+  const isNum = el.type === 'number' || el.type === 'range';
+  if (isNum && !Number.isFinite(num)) return;
+  // gekoppelte Felder (Regler + Zahl) gleichziehen
+  for (const twin of insp.querySelectorAll(`[data-b="${key}"]`)) if (twin !== el) twin.value = v;
+  let rerender = false;
+  const [a, b, c] = key.split(':');
+  if (a === 'm') {
+    if (b === 'width') S.meta.roadHalf = num / 2;
+    else if (b === 'laps' || b === 'grade') S.meta[b] = +v;
+    else { S.meta[b] = v; if (b === 'world') rerender = true; if (b === 'name') $('#mapName').value = v; }
+  } else if (a === 'p') { o[b] = num; }
+  else if (a === 'o') {
+    if (b === 'p') { o.params = o.params || {}; o.params[c] = isNum ? num : v; }
+    else if (b === 'type') { o.type = v; o.params = defaults(sel.k === 'el' ? ELEM[v]?.p : sel.k === 'sec' ? SECT[v]?.p : [], o.params); rerender = true; }
+    else if (b === 'from_m' || b === 'to_m') {
+      const path = sel.k === 'br' ? 'main' : o.path; o[b === 'from_m' ? 'from' : 'to'] = r2(uOfS(path, num));
+    } else if (b === 'width') o.roadHalf = num / 2;
+    else if (b === 'lat' || b === 'size') o[b] = num;
+    else o[b] = v;
+  }
+  sampleAll(); draw(); drawProfile(); save(); updUndo();
+  if (rerender) renderInsp();
+}
+function defaults(defs, old) { const p = {}; for (const d of defs || []) p[d.k] = old && old[d.k] !== undefined ? old[d.k] : d.d; return p; }
+insp.addEventListener('click', (e) => {
+  const g = e.target.closest('[data-goto]');
+  if (g) { const c = S.comments.find((x) => x.id === g.dataset.goto); sel = { k: 'cm', id: c.id }; cam.x = c.x; cam.y = c.z; changed(); return; }
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'desel') { sel = null; changed(); return; }
+  if (act === 'start') { mutate(() => { S.main.startAt = sel.i; }); return; }
+  if (act === 'dup') { const o = curObj(); mutate(() => { const n = JSON.parse(JSON.stringify(o)); n.id = uid('e'); n.at = r2(n.at + 0.15); S.elements.push(n); sel = { k: 'el', id: n.id }; }); return; }
+  if (act === 'del') delSel();
+});
+function delSel() {
+  if (!sel) return;
+  if (sel.k === 'pt') {
+    if (sel.path === 'main' && S.main.points.length <= 4) { toast('Ein Rundkurs braucht mindestens vier Stützpunkte.'); return; }
+    if (sel.path !== 'main' && branchOf(sel.path).points.length <= 1) { toast('Die Abzweigung braucht mindestens einen eigenen Punkt – sonst die Abzweigung löschen.'); return; }
+    mutate(() => { deletePoint(sel.path, sel.i); sel = null; });
+    return;
+  }
+  const list = { el: 'elements', sec: 'sections', sc: 'scenery', cm: 'comments', br: 'branches' }[sel.k];
+  mutate(() => {
+    if (sel.k === 'br') { S.elements = S.elements.filter((x) => x.path !== sel.id); S.sections = S.sections.filter((x) => x.path !== sel.id); }
+    S[list] = S[list].filter((x) => x.id !== sel.id); sel = null;
+  });
+}
+function toast(t) { $('#hint').innerHTML = `<b>${esc(t)}</b>`; clearTimeout(toast.t); toast.t = setTimeout(setHint, 3500); }
+
+// ---------- Werkzeuge ----------
+const ICON = {
+  select: '<path d="M4 2l11 7-5 1.2L13 16l-2 1-3-5.6L4 14z" fill="currentColor"/>',
+  draw: '<circle cx="4" cy="14" r="2.4" fill="currentColor"/><circle cx="14" cy="4" r="2.4" fill="currentColor"/><path d="M5.5 12.5 12.5 5.5" stroke="currentColor" stroke-width="1.8"/>',
+  branch: '<path d="M3 16V9c0-3 2-5 5-5h7M3 9c0 3 2 5 5 5h7" fill="none" stroke="currentColor" stroke-width="1.9"/>',
+  element: '<rect x="3" y="3" width="12" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M9 6v6M6 9h6" stroke="currentColor" stroke-width="1.9"/>',
+  section: '<path d="M2 13c4-8 10-8 14 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".35"/><path d="M5.5 7.5c2.3-2 4.7-2 7 0" fill="none" stroke="currentColor" stroke-width="4"/>',
+  scenery: '<path d="M1 16 6.5 6l3.5 6 2-3 5 7z" fill="currentColor"/>',
+  comment: '<path d="M3 3h12v9H8l-4 3.5V12H3z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>',
+};
+const TOOLS = [['select', 'Auswahl', 'V'], ['draw', 'Verlauf', 'P'], ['branch', 'Abzweigung', 'A'], ['element', 'Element', 'E'], ['section', 'Bereich', 'B'], ['scenery', 'Kulisse', 'L'], ['comment', 'Kommentar', 'K']];
+function renderTools() {
+  let h = TOOLS.map(([k, n, key]) => `<button class="tool${tool === k ? ' on' : ''}" data-tool="${k}" title="${n} (${key})"><svg width="18" height="18" viewBox="0 0 18 18">${ICON[k]}</svg>${n}<kbd>${key}</kbd></button>`).join('');
+  if (tool === 'element') {
+    h += '<div class="pal">';
+    for (const g of ['Tempo', 'Sprung', 'Gefahr', 'Spezial']) {
+      h += `<h4>${g}</h4>`;
+      for (const [k, d] of Object.entries(ELEM)) if (d.g === g) h += `<button data-pick="${k}" class="${cur.element === k ? 'on' : ''}"><span class="chip" style="background:${GRP_COL[g]}">${esc(d.gl)}</span>${esc(d.n)}</button>`;
+    }
+    h += '</div>';
+  } else if (tool === 'section') {
+    h += '<div class="pal"><h4>Bereich</h4>' + Object.entries(SECT).map(([k, d]) => `<button data-pick="${k}" class="${cur.section === k ? 'on' : ''}"><span class="sw" style="background:${d.c}"></span>${esc(d.n)}</button>`).join('') + '</div>';
+  } else if (tool === 'scenery') {
+    h += '<div class="pal"><h4>Kulisse</h4>' + Object.entries(SCEN).map(([k, d]) => `<button data-pick="${k}" class="${cur.scenery === k ? 'on' : ''}"><span class="sw" style="background:${d.c};height:16px;border-radius:50%;width:16px"></span>${esc(d.n)}</button>`).join('') + '</div>';
+  }
+  $('#tools').innerHTML = h;
+}
+$('#tools').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-tool]'); if (t) { setTool(t.dataset.tool); return; }
+  const p = e.target.closest('[data-pick]'); if (p) { cur[tool] = p.dataset.pick; renderTools(); setHint(); }
+});
+function setTool(t) { tool = t; pending = null; renderTools(); setHint(); cv.className = t === 'select' ? 'sel' : ''; draw(); }
+function setHint() {
+  const H = {
+    select: '<b>Auswahl:</b> Punkte, Elemente und Kommentare anklicken oder ziehen. Im leeren Feld ziehen verschiebt die Ansicht.',
+    draw: '<b>Verlauf:</b> Klick ins Feld setzt einen Stützpunkt hinter den ausgewählten; Klick auf die Fahrbahn setzt einen genau dort ein. Punkte ziehen zum Formen.',
+    branch: pending ? `<b>Abzweigung:</b> ${pending.pts.length ? 'Weitere Punkte setzen – zum Abschluss auf die Hauptstrecke klicken.' : 'Jetzt den Weg mit Punkten abseits der Strecke legen.'} <b>Esc</b> bricht ab, <b>Rücktaste</b> nimmt den letzten Punkt zurück.` : '<b>Abzweigung:</b> Auf die Hauptstrecke klicken, wo der Weg abgehen soll.',
+    element: `<b>${esc(ELEM[cur.element].n)}:</b> auf die Fahrbahn klicken. Seitliche Lage zählt.`,
+    section: `<b>${esc(SECT[cur.section].n)}:</b> auf der Fahrbahn drücken und in Fahrtrichtung ziehen.`,
+    scenery: `<b>${esc(SCEN[cur.scenery].n)}:</b> neben die Strecke klicken. Größe danach rechts einstellen.`,
+    comment: '<b>Kommentar:</b> irgendwo hinklicken und rechts aufschreiben, was ich wissen soll.',
+  };
+  $('#hint').innerHTML = H[tool];
+}
+
+// ---------- Zeiger auf der Karte ----------
+let drag = null, hover = null, spaceDown = false;
+const ptrs = new Map();
+cv.addEventListener('pointerdown', (e) => {
+  cv.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag = { k: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; return; }
+  if (ptrs.size > 2) return;
+  const w = toW(e);
+  if (e.button === 1 || spaceDown || (e.button === 0 && e.altKey)) { drag = { k: 'pan', sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y }; cv.classList.add('panning'); return; }
+  if (e.button !== 0) return;
+  const t = e.target.closest('[data-k]');
+  const kind = t?.dataset.k;
+  // Ziehbare Dinge gehen in fast jedem Werkzeug
+  if (kind === 'pt' && tool !== 'branch') { sel = { k: 'pt', path: t.dataset.path, i: +t.dataset.i }; drag = { k: 'pt', pushed: false }; changed(); return; }
+  if (kind === 'secend') { drag = { k: 'secend', id: t.dataset.id, end: t.dataset.end, pushed: false }; return; }
+  if (kind === 'junc') { drag = { k: 'junc', id: t.dataset.id, end: t.dataset.end, pushed: false }; return; }
+  if ((kind === 'el' || kind === 'cm' || kind === 'sc') && ['select', 'draw', 'element', 'comment', 'scenery'].includes(tool) && !(tool === 'element' && kind !== 'el') ) {
+    sel = { k: kind, id: t.dataset.id }; drag = { k: kind, id: t.dataset.id, pushed: false, w0: w }; changed(); return;
+  }
+  if (tool === 'select') {
+    if (kind === 'sec') { sel = { k: 'sec', id: t.dataset.id }; changed(); return; }
+    if (kind === 'road' && t.dataset.path !== 'main') { sel = { k: 'br', id: t.dataset.path }; changed(); return; }
+    sel = null; changed();
+    drag = { k: 'pan', sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, click: true }; cv.classList.add('panning'); return;
+  }
+  if (tool === 'draw') {
+    mutate(() => {
+      const hit = hitRoad(w.x, w.z);
+      let path, idx;
+      const P = { x: r1(w.x), z: r1(w.z), y: 0 };
+      if (hit) {
+        path = hit.path; const seg = Math.floor(hit.u), t2 = hit.u - seg;
+        P.y = r1(at(path, hit.u).y);
+        idx = insertPoint(path, Math.min(seg, segCount(path) - 1), t2, P);
+      } else if (sel?.k === 'pt') {
+        path = sel.path; const list = path === 'main' ? S.main.points : branchOf(path).points;
+        P.y = list[sel.i].y;
+        const seg = path === 'main' ? sel.i : sel.i + 1;
+        idx = insertPoint(path, seg, 0.5, P);
+      } else {
+        const L = S.main.points, n = L.length; let bi = 0, bc = Infinity;
+        for (let i = 0; i < n; i++) { const a = L[i], b = L[(i + 1) % n]; const c = Math.hypot(a.x - P.x, a.z - P.z) + Math.hypot(b.x - P.x, b.z - P.z) - Math.hypot(a.x - b.x, a.z - b.z); if (c < bc) { bc = c; bi = i; } }
+        path = 'main'; P.y = r1((L[bi].y + L[(bi + 1) % n].y) / 2); idx = insertPoint('main', bi, 0.5, P);
+      }
+      sel = { k: 'pt', path, i: idx };
+    });
+    drag = { k: 'pt', pushed: true };
+    return;
+  }
+  if (tool === 'branch') {
+    const hit = hitRoad(w.x, w.z, 'main');
+    if (!pending) {
+      if (!hit) { toast('Zuerst auf die Hauptstrecke klicken – dort beginnt die Abzweigung.'); return; }
+      pending = { from: r2(hit.u), pts: [] }; setHint(); draw(); return;
+    }
+    if (hit && pending.pts.length) {
+      const b = { id: uid('b'), name: String.fromCharCode(97 + S.branches.length), kind: '', from: pending.from, to: r2(hit.u), points: pending.pts.map((p) => ({ x: r1(p.x), z: r1(p.z), y: r1(p.y) })), note: '' };
+      pending = null;
+      mutate(() => { S.branches.push(b); sel = { k: 'br', id: b.id }; });
+      setHint(); return;
+    }
+    const ya = at('main', pending.from).y;
+    pending.pts.push({ x: w.x, z: w.z, y: pending.pts.length ? pending.pts[pending.pts.length - 1].y : ya });
+    setHint(); draw(); return;
+  }
+  if (tool === 'element') {
+    const hit = hitRoad(w.x, w.z);
+    if (!hit) { toast('Elemente gehören auf die Fahrbahn – näher an die Strecke klicken.'); return; }
+    const d = ELEM[cur.element];
+    mutate(() => {
+      const el = { id: uid('e'), type: cur.element, path: hit.path, at: r2(hit.u), lat: d.nolat ? 0 : r1(clamp(hit.lat, -rhOf(hit.path), rhOf(hit.path))), params: defaults(d.p), note: '' };
+      S.elements.push(el); sel = { k: 'el', id: el.id };
+    });
+    drag = { k: 'el', id: sel.id, pushed: true };
+    return;
+  }
+  if (tool === 'section') {
+    const hit = hitRoad(w.x, w.z);
+    if (!hit) { toast('Bereiche beginnen auf der Fahrbahn.'); return; }
+    const s = { id: uid('s'), type: cur.section, path: hit.path, from: r2(hit.u), to: r2(hit.u), params: defaults(SECT[cur.section].p), note: '' };
+    mutate(() => { S.sections.push(s); sel = { k: 'sec', id: s.id }; });
+    drag = { k: 'newsec', id: s.id, s0: hit.s, pushed: true };
+    return;
+  }
+  if (tool === 'scenery') {
+    mutate(() => { const c = { id: uid('c'), type: cur.scenery, x: r1(w.x), z: r1(w.z), size: cur.scenery === 'building' ? 12 : 30, label: '', note: '' }; S.scenery.push(c); sel = { k: 'sc', id: c.id }; });
+    return;
+  }
+  if (tool === 'comment') {
+    mutate(() => { const c = { id: uid('k'), x: r1(w.x), z: r1(w.z), text: '' }; S.comments.push(c); sel = { k: 'cm', id: c.id }; });
+    setTimeout(() => insp.querySelector('textarea')?.focus(), 30);
+  }
+});
+cv.addEventListener('pointermove', (e) => {
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const w = toW(e);
+  $('#coords').textContent = `x ${Math.round(w.x)} · z ${Math.round(w.z)}`;
+  if (pending) { hover = { x: w.x, z: w.z }; draw(); }
+  if (!drag) return;
+  if (drag.k === 'pinch') {
+    if (ptrs.size < 2) return;
+    const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+    cam.x -= (cx - drag.cx) / cam.k; cam.y -= (cy - drag.cy) / cam.k;
+    zoomAt(cx, cy, d / drag.d); drag.d = d; drag.cx = cx; drag.cy = cy; return;
+  }
+  if (drag.k === 'pan') { cam.x = drag.cx - (e.clientX - drag.sx) / cam.k; cam.y = drag.cy - (e.clientY - drag.sy) / cam.k; draw(); return; }
+  if (!drag.pushed) { pushUndo(); drag.pushed = true; }
+  if (drag.k === 'pt') {
+    const list = sel.path === 'main' ? S.main.points : branchOf(sel.path).points;
+    list[sel.i].x = r1(w.x); list[sel.i].z = r1(w.z);
+  } else if (drag.k === 'el') {
+    const el = S.elements.find((x) => x.id === drag.id), hit = project(w.x, w.z, el.path, el.at), rh = rhOf(el.path);
+    el.at = r2(hit.u); if (!ELEM[el.type]?.nolat) el.lat = r1(clamp(hit.lat, -rh - shOf(), rh + shOf()));
+  } else if (drag.k === 'cm' || drag.k === 'sc') {
+    const o = (drag.k === 'cm' ? S.comments : S.scenery).find((x) => x.id === drag.id); o.x = r1(w.x); o.z = r1(w.z);
+  } else if (drag.k === 'newsec') {
+    const s = S.sections.find((x) => x.id === drag.id), hit = project(w.x, w.z, s.path, s.to);
+    if (hit.s >= drag.s0) { s.from = r2(uOfS(s.path, drag.s0)); s.to = r2(hit.u); } else { s.from = r2(hit.u); s.to = r2(uOfS(s.path, drag.s0)); }
+  } else if (drag.k === 'secend') {
+    const s = S.sections.find((x) => x.id === drag.id), hit = project(w.x, w.z, s.path, s[drag.end]); s[drag.end] = r2(hit.u);
+  } else if (drag.k === 'junc') {
+    const b = branchOf(drag.id), hit = project(w.x, w.z, 'main', b[drag.end]); b[drag.end] = r2(hit.u);
+  }
+  sampleAll(); draw(); drawProfile();
+});
+function endDrag(e) {
+  ptrs.delete(e.pointerId);
+  cv.classList.remove('panning');
+  if (!drag) return;
+  if (drag.k === 'newsec') {
+    const s = S.sections.find((x) => x.id === drag.id);
+    if (s && lenOfSec(s) < 4) { s.from = r2(uOfS(s.path, drag.s0)); s.to = r2(uOfS(s.path, Math.min(SAM[s.path].len, drag.s0 + 40))); }
+  }
+  const k = drag.k; drag = null;
+  if (k === 'pinch' || k === 'pan') { save(); return; }
+  changed();
+}
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('pointerleave', () => { if (pending) { hover = null; draw(); } });
+cv.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (e.ctrlKey || Math.abs(e.deltaY) > Math.abs(e.deltaX) * 0.5 || e.deltaMode) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)));
+  else { cam.x += e.deltaX / cam.k; draw(); }
+}, { passive: false });
+function zoomAt(cx, cy, f) {
+  const { w, h, r } = vb();
+  const k2 = clamp(cam.k * f, 0.08, 12);
+  const wx = cam.x + (cx - r.left - w / 2) / cam.k, wz = cam.y + (cy - r.top - h / 2) / cam.k;
+  cam.k = k2; cam.x = wx - (cx - r.left - w / 2) / k2; cam.y = wz - (cy - r.top - h / 2) / k2;
+  draw(); save();
+}
+function fit() {
+  const xs = [], zs = [];
+  for (const p of paths()) for (const q of SAM[p].pts) { xs.push(q.x); zs.push(q.z); }
+  for (const c of S.scenery) { xs.push(c.x - c.size, c.x + c.size); zs.push(c.z - c.size, c.z + c.size); }
+  const { w, h } = vb(); if (!w) return;
+  const a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...zs), d = Math.max(...zs);
+  cam.x = (a + b) / 2; cam.y = (c + d) / 2; cam.k = clamp(Math.min((w - 80) / (b - a + 30), (h - 110) / (d - c + 30)), 0.08, 12);
+  draw();
+}
+$('#zIn').onclick = () => { const { r } = vb(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.4); };
+$('#zOut').onclick = () => { const { r } = vb(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.4); };
+$('#zFit').onclick = fit;
+
+// ---------- Tastatur ----------
+const typing = (e) => /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { if (typing(e)) return; e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { if (typing(e)) return; e.preventDefault(); doRedo(); return; }
+  if (typing(e)) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === ' ') { spaceDown = true; cv.classList.add('pan'); e.preventDefault(); return; }
+  if (e.key === 'Escape') { if (pending) { pending = null; setHint(); draw(); } else { sel = null; changed(); } return; }
+  if (e.key === 'Backspace' && pending) { e.preventDefault(); pending.pts.pop(); if (!pending.pts.length && e.shiftKey) pending = null; setHint(); draw(); return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSel(); return; }
+  const m = { v: 'select', p: 'draw', a: 'branch', e: 'element', b: 'section', l: 'scenery', k: 'comment' }[e.key.toLowerCase()];
+  if (m && !e.ctrlKey && !e.metaKey) { setTool(m); return; }
+  if (e.key.toLowerCase() === 'f') fit();
+});
+document.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; cv.classList.remove('pan'); } });
+
+// ---------- Export / Import ----------
+const README = 'Streckenplan für Schräglage. Draufsicht: x nach rechts (Osten), z nach unten (Süden), y = Höhe, alles in Metern – wie die Stützpunkte [x, z, höhe] in kart-src/src/game/tracks. at/from/to = Stützpunkt-Einheiten des jeweiligen Wegs (12.5 = halb zwischen Stützpunkt 12 und 13; bei Abzweigungen ist 0 die Gabelung, 1 ihr erster eigener Punkt). m = Meter ab Start dieses Wegs. lat = seitlicher Abstand von der Mittellinie in Metern, rechts in Fahrtrichtung positiv. Kommentare und Notizen sind Mitteilungen des Erstellers an Claude.';
+function buildExport() {
+  sampleAll();
+  const pt = (p) => [r2(p.x), r2(p.z), r2(p.y)];
+  const M = (path, u) => Math.round(at(path, u).s);
+  return {
+    format: 'schraeglage-streckenplan', version: 1, exportedAt: new Date().toLocaleString('de-DE'), readme: README,
+    meta: { ...S.meta, roadWidth: r2(S.meta.roadHalf * 2), worldName: S.meta.world ? WORLDS.find((w) => w[0] === S.meta.world)?.[1] : null },
+    main: { points: S.main.points.map(pt), startAt: S.main.startAt, length_m: Math.round(SAM.main.len) },
+    branches: S.branches.map((b) => ({ id: b.id, name: b.name, kind: b.kind || '', kindText: KIND.find((k) => k[0] === (b.kind || ''))?.[1], from: b.from, to: b.to, from_m: M('main', b.from), to_m: M('main', b.to), points: b.points.map(pt), roadWidth: r2((b.roadHalf || S.meta.roadHalf) * 2), length_m: Math.round(SAM[b.id].len), mainLength_m: M('main', b.to) - M('main', b.from), note: b.note || '' })),
+    elements: S.elements.map((e) => ({ id: e.id, type: e.type, name: (ELEM[e.type] || ELEM.custom).n, gameKey: ELEM[e.type]?.key || null, path: e.path, at: e.at, m: M(e.path, e.at), lat: e.lat, params: e.params || {}, note: e.note || '' })),
+    sections: S.sections.map((s) => ({ id: s.id, type: s.type, name: (SECT[s.type] || SECT.custom).n, gameKey: SECT[s.type]?.key || null, path: s.path, from: s.from, to: s.to, from_m: M(s.path, s.from), to_m: M(s.path, s.to), params: s.params || {}, note: s.note || '' })),
+    scenery: S.scenery.map((c) => ({ id: c.id, type: c.type, name: (SCEN[c.type] || SCEN.custom).n, label: c.label || '', x: c.x, z: c.z, size: c.size, note: c.note || '' })),
+    comments: S.comments.map((c, i) => { const n = project(c.x, c.z); return { nr: i + 1, text: c.text || '', x: c.x, z: c.z, near: n ? { path: n.path, at: r2(n.u), m: Math.round(n.s), distance_m: r1(n.d) } : null }; }),
+  };
+}
+function importData(d) {
+  if (!d || d.format !== 'schraeglage-streckenplan') throw new Error('Das ist kein Streckenplan aus diesem Editor.');
+  const P = (a) => ({ x: +a[0], z: +a[1], y: +(a[2] || 0) });
+  const meta = { ...blank().meta, ...d.meta }; delete meta.roadWidth; delete meta.worldName;
+  return {
+    v: 1, meta,
+    main: { points: d.main.points.map(P), startAt: d.main.startAt || 0 },
+    branches: (d.branches || []).map((b) => ({ id: b.id || uid('b'), name: b.name || '', kind: b.kind || '', from: +b.from, to: +b.to, points: b.points.map(P), roadHalf: b.roadWidth ? b.roadWidth / 2 : undefined, note: b.note || '' })),
+    elements: (d.elements || []).map((e) => ({ id: e.id || uid('e'), type: ELEM[e.type] ? e.type : 'custom', path: e.path, at: +e.at, lat: +e.lat || 0, params: e.params || {}, note: e.note || '' })),
+    sections: (d.sections || []).map((s) => ({ id: s.id || uid('s'), type: SECT[s.type] ? s.type : 'custom', path: s.path, from: +s.from, to: +s.to, params: s.params || {}, note: s.note || '' })),
+    scenery: (d.scenery || []).map((c) => ({ id: c.id || uid('c'), type: SCEN[c.type] ? c.type : 'custom', x: +c.x, z: +c.z, size: +c.size || 20, label: c.label || '', note: c.note || '' })),
+    comments: (d.comments || []).map((c) => ({ id: uid('k'), x: +c.x, z: +c.z, text: c.text || '' })),
+  };
+}
+function fromTemplate(t) {
+  const S2 = blank();
+  S2.meta.name = t.name + ' (Umbau)'; S2.meta.world = t.theme; S2.meta.template = t.id; S2.meta.laps = t.laps; S2.meta.roadHalf = t.roadHalf; S2.meta.shoulder = t.shoulder; S2.meta.surface = t.surface || 'asphalt';
+  S2.meta.idea = [t.blurb, t.twist].filter(Boolean).join(' ');
+  S2.main = { points: t.points.map((p) => ({ x: p[0], z: p[1], y: p[2] })), startAt: t.startAt || 0 };
+  S2.branches = t.branches.map((b, i) => ({ id: 'b' + i, name: String.fromCharCode(97 + i), kind: b.shortcut || '', from: b.from, to: b.to, points: b.points.map((p) => ({ x: p[0], z: p[1], y: p[2] })), roadHalf: b.roadHalf, note: '' }));
+  const E = (type, at, lat, params) => S2.elements.push({ id: uid('e'), type, path: 'main', at, lat: lat || 0, params: { ...defaults(ELEM[type].p), ...params }, note: '' });
+  const Sx = (type, from, to, params) => S2.sections.push({ id: uid('s'), type, path: 'main', from, to, params: { ...defaults(SECT[type].p), ...params }, note: '' });
+  for (const p of t.pads || []) E('boost', p.at, p.lat, { breite: p.halfWidth ? p.halfWidth * 2 : 0 });
+  for (const a of t.boxRows || []) E('items', a, 0, {});
+  for (const r of t.ramps || []) E('ramp', r.at, 0, { laenge: r.length, hoehe: r.height, luecke: r.gap || 0 });
+  for (const b of t.bumps || []) E('bump', b.at, 0, { laenge: b.length, hoehe: b.height });
+  for (const [a, b, s] of t.surfaces || []) Sx('surface', a, b, { art: s });
+  for (const [a, b] of t.tunnels || []) Sx('tunnel', a, b);
+  for (const [a, b] of t.decks || []) Sx('deck', a, b);
+  for (const [a, b, s] of t.open || []) Sx('open', a, b, { seite: String(s) });
+  for (const [a, b, v] of t.banks || []) Sx('bank', a, b, { grad: Math.round((-Math.atan(v) * 180) / Math.PI) });
+  for (const [a, b, h] of t.widths || []) Sx('width', a, b, { breite: r1(h * 2) });
+  return S2;
+}
+function load(S2) { S = S2; sel = null; pending = null; undo = []; redo = []; $('#mapName').value = S.meta.name; sampleAll(); fit(); changed(); }
+
+// Dialoge
+const dlg = (id) => $(id);
+function confirmBox(title, text) {
+  return new Promise((res) => {
+    $('#cfTitle').textContent = title; $('#cfText').textContent = text;
+    const d = dlg('#dlgConfirm'); d.showModal();
+    $('#cfYes').onclick = () => { d.close(); res(true); }; $('#cfNo').onclick = () => { d.close(); res(false); };
+  });
+}
+$('#bNew').onclick = async () => { if (await confirmBox('Neue Strecke?', 'Der aktuelle Stand wird ersetzt. Exportiere ihn vorher, wenn du ihn behalten willst. (Rückgängig geht danach nicht.)')) load(blank()); };
+$('#tplSel').innerHTML = VORLAGEN.map((t, i) => `<option value="${i}">${esc(t.name)} – ${esc(t.blurb)}</option>`).join('');
+$('#bTpl').onclick = () => dlg('#dlgTpl').showModal();
+$('#tplClose').onclick = () => dlg('#dlgTpl').close();
+$('#tplGo').onclick = () => { dlg('#dlgTpl').close(); load(fromTemplate(VORLAGEN[+$('#tplSel').value])); };
+$('#bHelp').onclick = () => dlg('#dlgHelp').showModal();
+$('#helpClose').onclick = () => dlg('#dlgHelp').close();
+$('#bUndo').onclick = doUndo; $('#bRedo').onclick = doRedo;
+$('#mapName').addEventListener('focus', () => pushUndo());
+$('#mapName').addEventListener('input', (e) => { S.meta.name = e.target.value; save(); if (!sel) { const f = insp.querySelector('[data-b="m:name"]'); if (f) f.value = e.target.value; } });
+
+let db = null, downloads = null;
+const expMsg = (t, err) => { const m = $('#expMsg'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); };
+$('#bExport').onclick = () => { $('#expText').value = JSON.stringify(buildExport(), null, 1); expMsg(''); $('#expSend').hidden = !db; dlg('#dlgExport').showModal(); };
+$('#expClose').onclick = () => dlg('#dlgExport').close();
+const fileName = () => (S.meta.name || 'strecke').toLowerCase().replace(/[äöüß]/g, (c) => ({ ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' })[c]).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.schraeglage.json';
+$('#expCopy').onclick = async () => {
+  const t = $('#expText').value;
+  try { await navigator.clipboard.writeText(t); expMsg('Kopiert. Jetzt einfach in den Chat einfügen.'); }
+  catch { const ta = $('#expText'); ta.focus(); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} expMsg(ok ? 'Kopiert. Jetzt einfach in den Chat einfügen.' : 'Kopieren wurde blockiert – der Text ist markiert, bitte mit Strg+C / ⌘C kopieren.', !ok); }
+};
+$('#expFile').onclick = async () => {
+  const t = $('#expText').value, name = fileName();
+  if (downloads) { try { await downloads.save({ filename: name, data: t }); expMsg('Gespeichert als ' + name); } catch (e) { expMsg('Speichern abgelehnt oder nicht möglich – „Text kopieren“ geht immer.', true); } return; }
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); expMsg('Gespeichert als ' + name); }
+  catch { expMsg('Speichern geht hier nicht – „Text kopieren“ geht immer.', true); }
+};
+$('#expSend').onclick = async () => {
+  expMsg('Wird übergeben …');
+  try {
+    const data = buildExport();
+    await db.doc('maps/' + S.meta.id).set({ name: S.meta.name || 'Ohne Namen', updatedAt: Date.now(), comments: data.comments.length, json: JSON.stringify(data) });
+    expMsg(`Übergeben. Schreib mir im Chat: „Strecke ${S.meta.name} ist im Editor“ – ich lese sie dort aus.`);
+  } catch (e) { expMsg('Übergeben ging nicht (' + (e?.message || e) + '). Nimm „Text kopieren“.', true); }
+};
+
+$('#bOpen').onclick = async () => {
+  $('#openMsg').textContent = ''; $('#openText').value = ''; $('#openFile').value = '';
+  const box = $('#openSaved'); box.innerHTML = '';
+  dlg('#dlgOpen').showModal();
+  if (!db) return;
+  box.innerHTML = '<p>Übergebene Strecken werden geladen …</p>';
+  try {
+    const res = await db.collection('maps').get();
+    const docs = Array.isArray(res) ? res : res?.docs || res?.items || [];
+    const rows = docs.map((d) => { const v = typeof d.data === 'function' ? d.data() : d.data || d; return { id: d.id, v }; }).filter((r) => r.v && r.v.json).sort((a, b) => (b.v.updatedAt || 0) - (a.v.updatedAt || 0));
+    box.innerHTML = rows.length ? `<h3 style="font:600 14px Barlow;color:var(--mute);margin:0 0 6px">An Claude übergeben</h3><ul class="maps">${rows.map((r, i) => `<li><span>${esc(r.v.name)}<br><small>${esc(new Date(r.v.updatedAt).toLocaleString('de-DE'))}</small></span><button class="btn" data-open="${i}">Öffnen</button></li>`).join('')}</ul>` : '';
+    box.onclick = (e) => { const b = e.target.closest('[data-open]'); if (!b) return; try { load(importData(JSON.parse(rows[+b.dataset.open].v.json))); dlg('#dlgOpen').close(); } catch (err) { $('#openMsg').textContent = err.message; } };
+  } catch { box.innerHTML = ''; }
+};
+$('#openClose').onclick = () => dlg('#dlgOpen').close();
+$('#openFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; $('#openText').value = await f.text(); $('#openGo').click(); };
+$('#openGo').onclick = () => {
+  try { load(importData(JSON.parse($('#openText').value))); dlg('#dlgOpen').close(); }
+  catch (err) { const m = $('#openMsg'); m.textContent = err instanceof SyntaxError ? 'Der Text ist kein gültiges JSON – bitte vollständig einfügen.' : err.message; m.className = 'msg err'; }
+};
+
+$('#pfToggle').onclick = () => { const p = $('#prof'); p.classList.toggle('min'); $('#pfToggle').textContent = p.classList.contains('min') ? 'Ausklappen' : 'Einklappen'; draw(); drawProfile(); };
+
+// ---------- Start ----------
+let restored = false;
+try { const raw = localStorage.getItem(STORE); if (raw) { const d = JSON.parse(raw); if (d?.S?.main?.points?.length >= 3) { S = d.S; Object.assign(cam, d.cam || {}); restored = true; } } } catch {}
+if (!S) S = blank();
+$('#mapName').value = S.meta.name;
+sampleAll(); renderTools(); setTool('select');
+const ro = new ResizeObserver(() => { draw(); drawProfile(); });
+ro.observe($('#cvwrap')); ro.observe($('#pfw'));
+if (!restored) requestAnimationFrame(() => { fit(); dlg('#dlgHelp').showModal(); });
+changed();
+if (window.claude?.use) {
+  claude.use('db').then((x) => { db = x || null; }).catch(() => {});
+  claude.use('downloads').then((x) => { downloads = x || null; }).catch(() => {});
+}
+}
+</script>
+</body>
+</html>
