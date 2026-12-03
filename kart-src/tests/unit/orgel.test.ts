@@ -19,7 +19,7 @@ import { PIPE_ABOVE, SPRING_PERFECT, pipeBlowing, pipeBreath, pipeCycle, planAct
 import { MOD_MOON } from '../../src/game/mods';
 import { tasteAt, tastenKlang, tastenTon, tastenfeld, THEMA } from '../../src/game/orgel';
 import { BTN_DRIFT, BTN_GAS, EV_FALL, EV_WALL, FLAG_AIR, TURBO_TICKS, gridState, springEvent, stepKart, type Cmd, type KartState } from '../../src/game/sim';
-import { EDGE_DECK, EDGE_GAP, TRACK, addProgress, getTrack, pipeAt, progDelta, proj, projectOnTrack, rightX, rightZ, setTrack, trackHeading } from '../../src/game/track';
+import { EDGE_DECK, EDGE_GAP, TRACK, addProgress, gateShut, getTrack, pipeAt, progDelta, proj, projectOnTrack, rightX, rightZ, setTrack, trackHeading } from '../../src/game/track';
 import { TRACK_DEFS } from '../../src/game/tracks';
 import { REGISTER, TAKT } from '../../src/game/tracks/orgel';
 import { withoutMechanics } from './helpers';
@@ -269,6 +269,100 @@ describe('Orgelwerk', () => {
     expect(fell).toBe(false);
     // Unter dem Schacht reicht der Wind nicht hinab – wer zu tief gefallen ist, bleibt unten.
     expect(pipeAt(t, lip + 3, 0, w.base - 10)).toBe(-1);
+  });
+
+  it('Mündung: Der Registerzug sperrt nur die Einfahrt – wer drin ist, fährt weiter, und niemand sitzt fest', () => {
+    // Ein Mensch steuert vor der Gabelung in den Windschacht; ist der Register eingefahren, bevor er drin ist, bleibt er
+    // auf der Hauptstrecke. Gemessen: wie lange er höchstens auf der Stelle steht (in 1,5 m Umkreis), und wohin er kommt.
+    // Angefahren wird die Gabelung vom Öffnen bis kurz nach dem Schließen, voll und mit wenig Tempo. (Früher drückte
+    // die durchlaufende Bande, wer beim Zugehen tief in der Mündung steckte, gegen den Keil – bis zu 4 s fest.)
+    const t = setTrack(ORGEL);
+    const gate = t.gates.find((g) => t.branchOf[g.first] >= 0)!;
+    expect(gate.entryOnly).toBe(true);
+    const k = t.branchOf[gate.first];
+    const b = t.branches[k];
+    const P = gate.plan.period;
+    const close = gate.plan.spans[0];
+    const fork = t.twin[gate.first];
+    const far = gate.first + 70;
+    const near = (s: KartState, from: number): number => {
+      let best = from;
+      let bd = Infinity;
+      for (let q = Math.max(0, from - 5); q < Math.min(b.count, from + 30); q++) {
+        const d = Math.hypot(t.px[b.first + q] - s.x, t.pz[b.first + q] - s.z);
+        if (d < bd) {
+          bd = d;
+          best = q;
+        }
+      }
+      return best;
+    };
+    /** v: so schnell fährt er höchstens (am Boden, Gas los darüber; 0 = Vollgas); lead: so viele Ticks vor dem Schließen ist er an der Gabelung (ungefähr). */
+    const drive = (v: number, lead: number): { at: number; out: 'drüber' | 'Haupt' | 'Sturz'; stuck: number } => {
+      const s = gridState(0);
+      let m0 = fork;
+      for (let q = 0; q < 12; q++) m0 = t.prev[m0];
+      const v0 = v > 0 ? v : 26;
+      placeAt(s, m0, 0, v0);
+      const t0 = P * 10 + close - lead - Math.round(((12 * t.step) / v0) * 60);
+      let j = 0;
+      let ax = s.x;
+      let az = s.z;
+      let still = t0;
+      let stuck = 0;
+      let main = false;
+      let at = NaN;
+      let gone = 0;
+      for (let tick = t0; tick < t0 + 15 * 60; tick++) {
+        if (Number.isNaN(at) && (s.seg === fork || t.branchOf[s.seg] === k)) at = tick - P * 10 - close;
+        // Ist der Register zu und er auf der Hauptstrecke, gibt er auf und fährt dort weiter.
+        if (!main && !Number.isNaN(at) && t.branchOf[s.seg] < 0 && gateShut(t, gate.first, tick, 0)) main = true;
+        let to: number;
+        if (!main) {
+          j = near(s, j);
+          to = b.first + Math.min(b.count - 1, j + 8);
+        } else {
+          to = t.branchOf[s.seg] >= 0 && t.twin[s.seg] >= 0 ? t.twin[s.seg] : s.seg;
+          for (let q = 0; q < 10; q++) to = t.next[to];
+          gone++;
+        }
+        let err = Math.atan2(t.px[to] - s.x, t.pz[to] - s.z) - s.heading;
+        while (err > Math.PI) err -= 2 * Math.PI;
+        while (err < -Math.PI) err += 2 * Math.PI;
+        const gas = v === 0 || (s.flags & FLAG_AIR) !== 0 || Math.hypot(s.vx, s.vz) < v;
+        const ev = stepKart(s, { steer: Math.max(-127, Math.min(127, Math.round(-err * 400))), buttons: gas ? BTN_GAS : 0 }, { canDrive: true, speedFactor: 1, time: tick });
+        if (ev & EV_FALL) return { at, out: 'Sturz', stuck };
+        if (Math.hypot(s.x - ax, s.z - az) > 1.5) {
+          ax = s.x;
+          az = s.z;
+          still = tick;
+        } else stuck = Math.max(stuck, tick - still);
+        if (!main && s.seg >= far && t.branchOf[s.seg] === k) return { at, out: 'drüber', stuck };
+        if (main && gone > 240) return { at, out: 'Haupt', stuck };
+      }
+      return { at, out: main ? 'Haupt' : 'Sturz', stuck };
+    };
+    const lines: string[] = [];
+    let worst = 0;
+    for (const v of [0, 12, 6]) {
+      const row: string[] = [];
+      for (let lead = 145; lead >= -15; lead -= 5) {
+        const r = drive(v, lead);
+        row.push(`${r.at}:${r.out}${r.stuck > 15 ? ` ${(r.stuck / 60).toFixed(2)} s` : ''}`);
+        worst = Math.max(worst, r.stuck);
+        expect(r.stuck, `${v || 'Vollgas'} m/s, an der Gabelung ${r.at} Ticks vor dem Schließen`).toBeLessThan(30);
+        // Wer erst bei geschlossenem Register an der Gabelung ist, kommt nicht hinein.
+        if (r.at >= 0) expect(r.out, `${v || 'Vollgas'} m/s, an der Gabelung ${r.at} Ticks nach dem Schließen`).toBe('Haupt');
+        // Voll: Niemand stürzt. Wer bei grünen Lampen an der Gabelung ist, ist beim Schließen drin und kommt hinüber;
+        // wer erst bei gelben kommt, bleibt draußen (oder ist gerade noch drin).
+        if (v === 0) {
+          expect(r.out).not.toBe('Sturz');
+          if (r.at < -2 * TAKT.beat) expect(r.out, `voll, an der Gabelung ${r.at} Ticks vor dem Schließen`).toBe('drüber');
+        }
+      }
+      lines.push(`${v || 'Vollgas'}${v ? ' m/s' : ''}: ${row.join(' ')}`);
+    }
+    console.log(`Orgelwerk Mündung (an der Gabelung, Ticks relativ zum Schließen : Ausgang): längstes Stehen ${(worst / 60).toFixed(2)} s\n  ${lines.join('\n  ')}`);
   });
 
   it('Windschacht: die KI nimmt ihn nur bei offener Mündung, stürzt nie und spart dann 1,5–4 s', () => {

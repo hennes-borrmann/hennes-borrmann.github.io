@@ -22,9 +22,12 @@
 // Eine echte Abkürzung mit Preis:
 //   a) Windschacht ('window'): Der Registerzug an der Mündung fährt im Takt heraus und hinein – gezogen ist der Weg offen
 //      (sechs Schläge von sechzehn: die ersten anderthalb Takte jeder Viertaktgruppe des Orgelstücks), und dann blasen die
-//      Pfeifen im Schacht lange genug, dass jeder hinüberkommt, der durch die offene Mündung gefahren ist. Ohne Wind fiele
-//      man in den Schacht. Die Mündung ist lang (die Abzweigung löst sich in weitem Bogen): Wer erst einfährt, wenn die
-//      Lampen gelb blinken, steckt noch darin, wenn der Register einfährt.
+//      Pfeifen im Schacht lange genug, dass hinüberkommt, wer bei grünen Lampen mit Schwung einfährt (wer langsam und spät
+//      kommt, riskiert den Sturz). Ohne Wind fiele man in den Schacht. Die Mündung ist lang (die Abzweigung löst sich in
+//      weitem Bogen); darum sperrt der Registerzug nur die Einfahrt (entryOnly): Wer beim Einfahren des Registers schon
+//      hinter der Bandenlinie der Hauptstrecke ist, fährt weiter; wer es noch nicht ist, bleibt auf der Hauptstrecke, an
+//      der durchlaufenden Bande entlang – niemand sitzt in der Mündung fest. Gelb blinken die Lampen, wenn es dafür zu
+//      spät ist.
 // Der Weg außen um den Orchestergraben (b) ist keine Abkürzung: etwa so schnell wie die Paukenkette ohne Timing – mit
 // perfektem Timing ist die Kette etwas schneller.
 
@@ -193,7 +196,7 @@ export const ORGEL: TrackDef = {
       roadHalf: 5,
       shoulder: 0.6,
       decks: [[1.4, 13.9]],
-      gates: [{ every: schlag(REGISTER.beats), closes: schlag(REGISTER.open), opens: schlag(REGISTER.beats) }],
+      gates: [{ every: schlag(REGISTER.beats), closes: schlag(REGISTER.open), opens: schlag(REGISTER.beats), entryOnly: true }],
       // Der Schacht: hinter der Kante 14 m ohne Boden; drüben liegt die Galerie 3,5 m höher.
       ramps: [{ at: 2, length: 1, height: 0, gap: 14 }],
       // Die Pfeifen im Schacht: blasen vom Ziehen des Registers an elf Schläge lang, tragen bis 4,3 m über die Kante.

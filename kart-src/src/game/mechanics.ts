@@ -841,6 +841,12 @@ export interface Gate {
    * bzw. nur für riesige Karts (KartState.size), für alle anderen läuft die Bande durch – unabhängig von der Zeit.
    */
   only: number;
+  /**
+   * Sperrt nur die Einfahrt (TrackDef gates entryOnly): Wer beim Zugehen schon jenseits der Bandenlinie der Hauptstrecke
+   * auf der Abzweigung ist, wird nicht zurückgeschoben und fährt weiter – in einer langen Mündung säße er sonst zwischen
+   * der durchlaufenden Bande und dem Keil der Abzweigung fest, bis das Tor wieder aufgeht.
+   */
+  entryOnly?: boolean;
 }
 
 /** So lange vorher kündigt sich ein Bruch bzw. das Schließen eines Tors an (Ticks). */

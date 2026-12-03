@@ -298,9 +298,10 @@ export interface PathFeatures {
   /**
    * Tore: sperren eine Abzweigung an ihrer Mündung (auf der Hauptstrecke: den Weg bei at) – von Rennbeginn
    * bis opens (Sekunden) und/oder ab closes (Sekunden). Mit every (Sekunden) wiederholt sich der Plan; dann
-   * ist das Tor in [closes, opens) zu.
+   * ist das Tor in [closes, opens) zu. Mit entryOnly sperrt es nur die Einfahrt: Wer beim Zugehen schon jenseits der
+   * Bandenlinie der Hauptstrecke auf der Abzweigung ist, fährt weiter (Orgelwerk: die lange Mündung des Windschachts).
    */
-  gates?: { at?: number; opens?: number; closes?: number; every?: number; noteOpen?: string; noteShut?: string; era?: 0 | 1; only?: 'small' | 'big' }[];
+  gates?: { at?: number; opens?: number; closes?: number; every?: number; noteOpen?: string; noteShut?: string; era?: 0 | 1; only?: 'small' | 'big'; entryOnly?: boolean }[];
   /**
    * Größenringe (mechanics.ts, Sizer): Ring bei at, seitlich lat0 … lat1; grow = lässt wachsen, sonst schrumpfen.
    * Ein Tor mit only ('small' | 'big') lässt an seiner Abzweigung nur Karts dieser Größe durch.
@@ -1830,7 +1831,7 @@ export function buildTrack(def: TrackDef, index = 0): Track {
         period = 0;
         spans.length = 0;
       }
-      track.gates.push({ first, count, plan: { period, spans }, warn: GATE_WARN, noteOpen: g.noteOpen ?? '', noteShut: g.noteShut ?? '', only });
+      track.gates.push({ first, count, plan: { period, spans }, warn: GATE_WARN, noteOpen: g.noteOpen ?? '', noteShut: g.noteShut ?? '', only, entryOnly: g.entryOnly === true });
       if (only !== 0 && !p.closed && branchOf[first] >= 0) track.branchOnly[branchOf[first]] = only;
     }
     // Kippbrett: Diese Stücke zeichnet die Darstellung des Bretts (EDGE_FLOAT), und sie stehen frei (EDGE_DECK).
@@ -2746,6 +2747,15 @@ export function gateShut(t: Track, seg: number, time: number, size: number): boo
     if (seg < g.first || seg >= g.first + g.count) continue;
     if (g.only !== 0 ? (size > 0 ? 1 : size < 0 ? -1 : 0) !== g.only : planActive(g.plan, time)) return true;
   }
+  return false;
+}
+
+/**
+ * Sperrt das Tor an diesem Abschnitt nur die Einfahrt (Gate.entryOnly)? Dann schiebt es niemanden zurück, der schon
+ * jenseits der Bandenlinie der Hauptstrecke auf der Abzweigung war, als es zuging (sim.ts: entryShut).
+ */
+export function gateEntryOnly(t: Track, seg: number): boolean {
+  for (const g of t.gates) if (g.entryOnly === true && seg >= g.first && seg < g.first + g.count) return true;
   return false;
 }
 
