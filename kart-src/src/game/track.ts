@@ -95,6 +95,7 @@ import {
   TURN_TICK,
   TURN_REACH,
   handBridges,
+  GLIDE_SINK,
 } from './mechanics';
 import { BALL_RADIUS, FLIPPER_FLIGHT, POP_RADIUS, makeBall, type Ball, type Flipper, type Pop } from './flipper';
 import { SURFACE_INDEX, type SurfaceId } from './surface';
@@ -102,7 +103,7 @@ import { boardHole, boardLift, buildBoards, type Board, type BoardBall, type Boa
 import { TRACK_DEFS } from './tracks';
 import { buildBlase, type Blase, type BlaseDef } from './blasen';
 
-export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus';
+export type ThemeId = 'werkshof' | 'klippe' | 'glut' | 'nacht' | 'wolken' | 'riff' | 'eis' | 'mond' | 'hafen' | 'vulkan' | 'ruine' | 'gewitter' | 'dschungel' | 'spiegel' | 'wueste' | 'zimmer' | 'rummel' | 'magnet' | 'gipfel' | 'neon' | 'talsperre' | 'kristall' | 'baum' | 'daecher' | 'rampe' | 'kippbrett' | 'orgel' | 'seife' | 'uhrturm' | 'flipper' | 'zirkus' | 'krater';
 
 /** Was auf einem Streckenstück liegt – gilt für die Hauptstrecke wie für Abzweigungen. */
 export interface PathFeatures {
@@ -427,6 +428,16 @@ export interface TrackDef extends PathFeatures {
   /** Anteil der Schwerkraft auf dieser Strecke (Mond: etwa 0,38); ohne Angabe 1. */
   gravity?: number;
   /**
+   * Flug nach einem Abschuss (Kraterflug; mechanics.ts „Fliegen“): sink = Sinken im Gleitflug in m/s (ohne Angabe
+   * GLIDE_SINK) – die Ideallinie über den Flugstrecken fällt dann entsprechend steiler. rise = wer über einer Flugstrecke
+   * schneller als so viel m/s steigt (eine Sprungplatte schießt ihn hinauf), fliegt erst ballistisch bis kurz vor den
+   * Scheitel; dann öffnet sich der Gleiter. Ohne Angabe bremst die Luft jedes Steigen sofort ab. land = Landeanflug: wer
+   * mehr als so viele Meter über der Ideallinie gleitet (und gerade in keinem Aufwind steht), sinkt schneller – wie neben
+   * dem Korridor (GLIDE_EDGE, GLIDE_DROP). So kommt auch an, wer alle Aufwinde mitgenommen hat, wo die Ideallinie zur
+   * Landung steil abfällt. Ohne Angabe trägt die Luft in jeder Höhe gleich.
+   */
+  flight?: { sink?: number; rise?: number; land?: number };
+  /**
    * Dunkle Strecke (Gewitterkamm): Die Welt ist finster, Blitze erhellen sie für Augenblicke (mechanics.ts, stormLight).
    * flashes = fernes Wetterleuchten ohne Einschlag: Takt und Versatz in Sekunden, Helligkeit 0…1.
    */
@@ -651,6 +662,10 @@ export interface Track {
   pipes: Pipe[];
   /** Anteil der Schwerkraft (1 = Erde). */
   gravity: number;
+  /** Sinken im Gleitflug (m/s), ab welchem Steigen ein Abschuss erst ballistisch fliegt, Höhe des Landeanflugs (TrackDef.flight). */
+  glideSink: number;
+  glideRise: number;
+  glideLand: number;
   /** Dunkle Strecke: es ist finster, Blitze erhellen sie (mechanics.ts, stormLight). */
   dark: boolean;
   /** Fernes Wetterleuchten einer dunklen Strecke. */
@@ -1381,6 +1396,9 @@ export function buildTrack(def: TrackDef, index = 0): Track {
     trampB: new Int16Array(total).fill(-1),
     pipes: [],
     gravity: def.gravity ?? 1,
+    glideSink: def.flight?.sink ?? GLIDE_SINK,
+    glideRise: def.flight?.rise ?? Infinity,
+    glideLand: def.flight?.land ?? Infinity,
     dark: def.dark !== undefined,
     flashes: (def.dark?.flashes ?? []).map((f) => ({ period: Math.round(f.period * 60), phase: Math.round(f.phase * 60), power: f.power })),
     boxes: [],

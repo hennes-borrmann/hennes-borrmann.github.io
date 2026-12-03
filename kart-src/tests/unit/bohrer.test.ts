@@ -230,8 +230,11 @@ describe('Bohrer', () => {
     let worst = 0;
     for (let ti = 0; ti < TRACK_COUNT; ti++) {
       setTrack(ti);
+      // (Kraterflug: bei 200 m schießt der Schlot gerade in den Gleitflug über den See – wer fliegt, ist für den Bohrer
+      // nicht zu erreichen. Dort wird hinter der Landewiese gemessen.)
+      const base = TRACK.def.flight ? 520 : 200;
       for (const ahead of [60, 320]) {
-        const r = drillRun(race(ahead));
+        const r = drillRun(race(ahead, base));
         rows.push(`${TRACK.def.name.padEnd(19)} ${String(ahead).padStart(3)} m: durch nach ${(r.surface / 60).toFixed(2)} s, Explosion nach ${(r.boom / 60).toFixed(2)} s, Abstand ${r.dist.toFixed(1)} m`);
         worst = Math.max(worst, r.boom);
         expect(r.surface, `${TRACK.def.name} ${ahead} m`).toBeGreaterThan(DRILL_DIG_TICKS);
