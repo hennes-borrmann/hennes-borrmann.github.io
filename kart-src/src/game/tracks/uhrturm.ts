@@ -1,4 +1,4 @@
-// 25 · Uhrturm – durch das Innere eines gewaltigen Turmuhrwerks hinauf, hinter das Zifferblatt und außen daran entlang.
+// 28 · Uhrturm – durch das Innere eines gewaltigen Turmuhrwerks hinauf, hinter das Zifferblatt und außen daran entlang.
 //
 // Eine Uhrmacherstadt auf einem Hügel in der goldenen Stunde; mitten darin der Uhrturm, ein offenes Gerüst aus Sandstein,
 // Eichenbalken und Messing, in dem das Uhrwerk frei steht. Auf dem Zifferblatt läuft Spielzeit: eine Sekunde Rennzeit ist
@@ -201,6 +201,8 @@ export const UHRTURM: TrackDef = {
       ],
       roadHalf: 5,
       shoulder: 0.8,
+      // Steht wie die Hauptstrecke im Turm frei auf Balken (das Gelände steigt nicht zu ihr an).
+      decks: [[0, 6]],
       // Die Einmündung liegt auf dem Minutenrad: eben wie die Hauptstrecke dort.
       banks: [[4.2, 6, 0]],
       trampolines: [
@@ -223,6 +225,8 @@ export const UHRTURM: TrackDef = {
       roadHalf: 4.5,
       shoulder: 0.5,
       surface: 'metal',
+      // Frei vor dem Zifferblatt: kein Gelände, das zur Brücke ansteigt (den Zeiger selbst zeichnet mechanics/uhrturm.ts).
+      decks: [[0, 5]],
       hands: [{ from: 1, to: 3 }],
       banks: [
         [0, 0.9, 0],
