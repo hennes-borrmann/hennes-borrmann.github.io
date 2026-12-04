@@ -1130,6 +1130,49 @@ export const THEMES: Record<ThemeId, Theme> = {
     snowLine: 30,
   },
 
+  // Donnerschanze: eine Skiflugschanze im Hochgebirge zur blauen Stunde. Der Himmel ist oben tiefblau mit den ersten
+  // Sternen, zum Horizont ein kaltes Violettblau; der Mond steht tief über dem Grat, das Licht ist kühl und kommt flach. Alles
+  // liegt unter Schnee, an den steilen Hängen bläulich-grau. Warm leuchten Flutlicht, Chalets und Anzeigetafel (life/schanze.ts),
+  // über dem Grat zieht ein Wintergewitter auf (Wetterleuchten: mechanics/storm.ts). Weiter Blick: Vom Schanzenkopf
+  // (+240 m) sieht man hinunter ins Stadion (−200 m); die Fläche am Horizont liegt darunter.
+  schanze: {
+    sky: [0x08112e, 0x223a74, 0x7684c0],
+    fog: 0x34426e,
+    fogNear: 220,
+    fogFar: 1100,
+    sunDir: [0.45, 0.38, -0.55],
+    sunColor: 0xc4d2ff,
+    sunIntensity: 2.0,
+    hemiSky: 0x9fb2ec,
+    hemiGround: 0x3a4672,
+    hemiIntensity: 1.6,
+    disc: 0xf2f4ff,
+    discSize: 16,
+    clouds: 0x3a4474,
+    cloudShade: 0x1a2042,
+    stars: true,
+    road: 0x4c5062,
+    roadAlt: 0x555a6c,
+    line: 0xf4f8ff,
+    kerbA: 0xd8382e,
+    kerbB: 0xf4f6ff,
+    shoulder: 0xc8d4ec,
+    wallA: 0xd8382e,
+    wallB: 0xf4f6ff,
+    wallCap: 0x262c46,
+    deck: 0x8a6a4a,
+    deckDark: 0x5a4430,
+    pillar: 0x5a6074,
+    ground: [0xdbe4f6, 0xc8d4ee, 0x8e9aba, 0xf2f6ff],
+    liquidY: null,
+    liquid: [0x14203a, 0x2a3a5e, 0xc4d2ff],
+    liquidGlow: false,
+    farY: -212,
+    rough: 5,
+    // tiefer Winter: Schnee bis ins Tal
+    snowLine: -300,
+  },
+
   // Sturmhafen: tiefe Wolken, nasser Asphalt, graugrüne See mit Schaumkronen.
   hafen: {
     sky: [0x1d2430, 0x46525f, 0x97a6ae],

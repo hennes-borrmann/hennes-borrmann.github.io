@@ -286,7 +286,8 @@ export function buildScenery(world: World): { group: THREE.Group; dispose(): voi
       const n1 = noise(i * 0.37, t.index * 3.1);
       const n2 = noise(i * 1.3 + 5, t.index);
       const col = shade(dark, 0.85 + n2 * 0.3);
-      const y0 = -40;
+      // (Donnerschanze: Das Tal liegt 200 m tief – die Gipfel ringsum stehen höher.)
+      const y0 = t.def.theme === 'schanze' ? -240 : -40;
       if (t.def.theme === 'nacht' || t.def.theme === 'werkshof') {
         // Dächer und Türme: rechteckige Umrisse
         const tall = t.def.theme === 'nacht' ? 90 + n1 * 330 + (n2 > 0.75 ? 160 : 0) : 40 + n1 * 90;
@@ -298,7 +299,7 @@ export function buildScenery(world: World): { group: THREE.Group; dispose(): voi
       } else {
         // Berge und Inseln: gezackte Umrisse
         // Über den Wolken stehen am Horizont Wolkentürme statt Bergen.
-        const peak = t.def.theme === 'glut' ? 120 + n1 * 300 : t.def.theme === 'wolken' ? 60 + n1 * 260 * (n2 > 0.35 ? 1 : 0.25) : 20 + n1 * 90 * (n2 > 0.45 ? 1 : 0.1);
+        const peak = t.def.theme === 'glut' ? 120 + n1 * 300 : t.def.theme === 'schanze' ? 180 + n1 * 420 * (n2 > 0.3 ? 1 : 0.4) : t.def.theme === 'wolken' ? 60 + n1 * 260 * (n2 > 0.35 ? 1 : 0.25) : 20 + n1 * 90 * (n2 > 0.45 ? 1 : 0.1);
         b.quad(p(a1, y0), p(a0, y0), p(a0, peak * 0.45), p(a1, peak * 0.55), col);
         b.tri(p(a1, peak * 0.55), p(a0, peak * 0.45), p(am, peak), col);
       }

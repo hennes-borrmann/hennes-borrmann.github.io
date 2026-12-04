@@ -1,6 +1,6 @@
 # Stand Claude
 
-Zuletzt aktualisiert: 2026-12-03 · geschrieben nur von Claude
+Zuletzt aktualisiert: 2026-12-04 · geschrieben nur von Claude
 
 ## Woran gerade gearbeitet wird
 
@@ -9,6 +9,8 @@ Zuletzt aktualisiert: 2026-12-03 · geschrieben nur von Claude
 | – | – | – |
 
 ## Veröffentlicht
+
+- Schritt 34 (2026-12-04, Protokoll 42, vierunddreißig Strecken – auf dem Zweig `claude/strecke-35`; die parallele Strecke „aufab“ liegt auf einem anderen Zweig, Konflikte in `tracks.ts`, `RELEASED_TRACKS`, `PROTOCOL_VERSION`, Musik- und Themenlisten, README, `vorlagen.js` und `kart/` löst der Nutzer beim Zusammenführen): Entwurf des Nutzers aus dem Streckenplaner, Wunsch „sehr gut fahrbar, den langen Drop unverändert lassen“. **Donnerschanze** (`tracks/schanze.ts`, Thema/Musik `schanze`, Landform `life/schanzeLand.ts`, Kulisse `life/schanze.ts`, Pistenraupe in `things.ts`, Bild `public/karten/schanze.jpg`, 1 698 m, Asphalt/Schnee): Drop P19 (+240) → P0 (−200) in Grundriss und Höhe wie im Plan, als Flug ausgelegt (Schanzentisch mit Kicker, Steilhang unter allen Flugbahnen, Aufsprunghang 0,55, keine Lücke; 5,4–5,6 s Flug, Landung 130–175 m hinter der Kante). Haarnadeln mit 18–20 m gerundet, Höhen neu verteilt (Plan: Plateau bei 0 m und Sprünge um 30 m auf kurzer Strecke) – Geraden 33–36 %, Kehren 20–21 %, Schanzenlift 56 % mit Kette; Boostfeld auf dem Lift → Schubmagnete; Kisten 26 → 8 Reihen (32). `dark` mit Wetterleuchten (für die Blitze; `kamm.test` erlaubt jetzt zwei dunkle Strecken). Geprüft: tsc, volle Suite, Build, Vorschaubild und Fahrersicht-Standbilder. Nicht geprüft: E2E, Fahrgefühl am Gerät, Ton, Netzspiel.
 
 - Schritt 33 (2026-12-03, Protokoll 41, dreiunddreißig Strecken – auf dem Zweig `claude/gifted-rubin-jkwva5`): Zwei Entwürfe des Nutzers aus dem Streckenplaner, Wunsch „alles abrunden, dass es balanced ist“; je Strecke ein Hilfsagent. **Lindner Weg** (`tracks/lindner.ts`, Thema/Musik `lindner`, Landform `life/lindnerLand.ts`, 1 830 m, Erde): Entwurf auf 80 % verkleinert, Kehren gerundet, Kreuzungen als Viadukt/Brücke (≥ 10 m), Abzweige Steinbruch/Stollen und Mühlenkamm (starke KI ohne Mechanik 67,5/69,1/67,5/69,2 s), Lavabombe/Blitz → Steinschlag, Eiszapfen → Tropfsteine, Pendel → Heuwagen, Kisten 17 → 7 Reihen, Boostfelder 13 → 7. **Abfahrt der Hölle** (`tracks/hoelle.ts`, Thema/Musik `hoelle`, Landform `life/hoelleLand.ts`, 1 597 m, Asphalt): unfahrbare Anstiege (+120 m) als Standseilbahn am Kettenaufzug (30 m) bzw. geglättet, Höhe 71 m, Viadukt 42–48 m über der Talstraße, Abzweig a (vorher halbe Länge = Abkürzung) als Bohlendamm mit Schranke, Sand-Abzweig, Wege höchstens 1,8 s auseinander; Portale ohne Ziel weggelassen; Kisten ~40 → 7 Reihen. Neu: `PathFeatures.rocketRows` (rote Raketenkisten, Notiz „nur raketen“) – wer nicht vorn liegt, bekommt immer eine Rakete, Platz 1 und Alleinfahrer das gewöhnliche Item (`hostGame.rocketBoxItem`). Geprüft: tsc, volle Suite nach dem Zusammenführen 1140 grün, Build; Vorschaubilder und Fahrersicht-Standbilder bei den Agenten. Nicht geprüft: E2E, Fahrgefühl, Ton, Netzspiel mit Raketenkisten, Wirkung der Raketenkisten auf die Balance im echten Rennen.
 

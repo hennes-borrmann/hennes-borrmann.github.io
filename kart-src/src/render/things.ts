@@ -868,6 +868,28 @@ export class ThingVisuals {
         }
       }
       put(b, new THREE.BoxGeometry(1.6, 0.1, 0.1), HOLZ_D, 2.2, 0.8, 0);
+    } else if (this.theme === 'schanze') {
+      // Pistenraupe der Donnerschanze: quer zur Fahrbahn (sie walzt über die Straße hin und her); roter Aufbau mit
+      // Fahrerkabine und hellen Scheiben, zwei breite Ketten, vorn das Räumschild, hinten die Fräse, oben die gelbe Rundumleuchte.
+      const ROT = 0xd8382e;
+      const ROT_D = 0x9a2420;
+      const KETTE = 0x2a2c36;
+      const GLAS = 0xbfe4ff;
+      for (const z of [-0.78, 0.78]) {
+        put(b, new THREE.BoxGeometry(2.7, 0.62, 0.5), KETTE, 0, 0.36, z);
+        for (const x of [-1.35, 1.35]) put(b, new THREE.CylinderGeometry(0.31, 0.31, 0.5, 10), KETTE, x, 0.36, z, 1, 1, 1, Math.PI / 2);
+        for (const x of [-0.8, 0, 0.8]) put(b, new THREE.CylinderGeometry(0.2, 0.2, 0.54, 8), 0x8a909c, x, 0.36, z, 1, 1, 1, Math.PI / 2);
+      }
+      put(b, new THREE.BoxGeometry(2.5, 0.55, 1.5), ROT, 0, 0.95, 0);
+      put(b, new THREE.BoxGeometry(1.2, 0.95, 1.3), ROT_D, 0.25, 1.7, 0);
+      put(b, new THREE.BoxGeometry(1.0, 0.6, 1.34), GLAS, 0.3, 1.8, 0);
+      put(b, new THREE.BoxGeometry(1.3, 0.1, 1.42), 0xf4f6ff, 0.25, 2.2, 0);
+      put(b, new THREE.CylinderGeometry(0.14, 0.14, 0.2, 8), 0xffb02e, 0.25, 2.35, 0);
+      // Räumschild vorn, Fräse hinten
+      put(b, new THREE.BoxGeometry(0.16, 0.75, 2.2), 0xf4f6ff, 1.75, 0.55, 0, 1, 1, 1, 0, 0, -0.2);
+      put(b, new THREE.BoxGeometry(0.55, 0.45, 1.9), 0x5a5f6a, -1.65, 0.45, 0);
+      // Scheinwerfer am Kabinendach
+      for (const z of [-0.45, 0.45]) put(b, new THREE.SphereGeometry(0.11, 8, 6), 0xfff6d8, 0.95, 2.1, z);
     } else {
       // Kehrroboter mit Warnlicht
       b.box(0, 0.75, 0, 2.3, 1.0, 1.9, rgb(0x1fd6c8), 0, rgb(0x16a79c));
