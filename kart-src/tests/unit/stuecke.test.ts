@@ -19,6 +19,8 @@ import { ZIRKUS_STUECK } from '../../src/audio/stuecke/zirkus';
 import { KRATER_STUECK } from '../../src/audio/stuecke/krater';
 import { LINDNER_STUECK } from '../../src/audio/stuecke/lindner';
 import { HOELLE_STUECK } from '../../src/audio/stuecke/hoelle';
+import { AUFAB_STUECK } from '../../src/audio/stuecke/aufab';
+import { SCHANZE_STUECK } from '../../src/audio/stuecke/schanze';
 import { BAUM_STUECK } from '../../src/audio/stuecke/baum';
 import { DAECHER_STUECK } from '../../src/audio/stuecke/daecher';
 import { RUMMEL_STUECK } from '../../src/audio/stuecke/rummel';
@@ -58,6 +60,8 @@ const STUECKE: { schluessel: MusicId; def: SongDef }[] = [
   { schluessel: 'krater', def: KRATER_STUECK },
   { schluessel: 'lindner', def: LINDNER_STUECK },
   { schluessel: 'hoelle', def: HOELLE_STUECK },
+  { schluessel: 'aufab', def: AUFAB_STUECK },
+  { schluessel: 'schanze', def: SCHANZE_STUECK },
 ];
 
 // Maßstab sind die vier ursprünglichen Rennstücke (in songs.ts) – weder die aus songs-neu.ts

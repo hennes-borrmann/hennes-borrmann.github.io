@@ -37,12 +37,14 @@ import { FLIPPER } from './tracks/flipper';
 import { ZIRKUS } from './tracks/zirkus';
 import { KRATER } from './tracks/krater';
 import { LINDNER } from './tracks/lindner';
+import { AUFAB } from './tracks/aufab';
 
-export const TRACK_DEFS: TrackDef[] = [WERKSHOF, KLIPPE, GLUT, NACHT, WOLKEN, RIFF, EIS, MOND, HAFEN, VULKAN, RUINE, KAMM, FLUSS, SPIEGEL, WUESTE, ZIMMER, RUMMEL, GIPFEL, NEON, TALSPERRE, KRISTALL, BAUM, DAECHER, RAMPE, KIPPBRETT, ZIRKUS, ORGEL, SEIFE, UHRTURM, FLIPPER, KRATER, LINDNER, HOELLE, MAGNET];
+export const TRACK_DEFS: TrackDef[] = [WERKSHOF, KLIPPE, GLUT, NACHT, WOLKEN, RIFF, EIS, MOND, HAFEN, VULKAN, RUINE, KAMM, FLUSS, SPIEGEL, WUESTE, ZIMMER, RUMMEL, GIPFEL, NEON, TALSPERRE, KRISTALL, BAUM, DAECHER, RAMPE, KIPPBRETT, ZIRKUS, ORGEL, SEIFE, UHRTURM, FLIPPER, KRATER, LINDNER, HOELLE, AUFAB, SCHANZE, MAGNET];
 import { HOELLE } from './tracks/hoelle';
+import { SCHANZE } from './tracks/schanze';
 
 /**
  * So viele Strecken (von vorn gezählt) stehen in der Lobby zur Wahl. Was dahinter steht, ist nicht im Spiel – zu
  * erreichen nur mit dem Test-Schalter ?alle=1. Zurzeit: das Magnetwerk (aus dem Spiel genommen).
  */
-export const RELEASED_TRACKS = 33;
+export const RELEASED_TRACKS = 35;

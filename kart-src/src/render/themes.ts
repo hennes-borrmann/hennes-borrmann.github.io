@@ -1088,6 +1088,47 @@ export const THEMES: Record<ThemeId, Theme> = {
     snowLine: 40,
   },
 
+  // Auf und ab: Buckelland an einem Hochsommer-Nachmittag. Tiefblauer Himmel mit dicken Haufenwolken, die Sonne steht hoch
+  // im Südwesten und wirft kurze, warme Schatten. Satte, grasgrüne Hügelwellen, dazwischen goldene Stoppelfelder und
+  // dunkle Hecken; an steilen Hängen bricht ockerbrauner Lehm durch (im Schacht nackter Fels). Die Straße ist frischer,
+  // dunkler Asphalt mit weißen Linien, die Kerbs rot-weiß wie auf einer Bergrennstrecke. Kaum Dunst – man sieht weit.
+  aufab: {
+    sky: [0x2f6fc4, 0x7fb4e6, 0xd8ecf4],
+    fog: 0xcfe2ea,
+    fogNear: 220,
+    fogFar: 900,
+    sunDir: [-0.45, 0.72, 0.35],
+    sunColor: 0xfff0d4,
+    sunIntensity: 2.7,
+    hemiSky: 0xcfe4f6,
+    hemiGround: 0x6f8a3c,
+    hemiIntensity: 1.25,
+    disc: 0xfffbe8,
+    discSize: 30,
+    clouds: 0xffffff,
+    cloudShade: 0xb6c4d8,
+    stars: false,
+    road: 0x3f4248,
+    roadAlt: 0x464a50,
+    line: 0xf7f4ea,
+    kerbA: 0xd63a2a,
+    kerbB: 0xf6f2e8,
+    shoulder: 0x7a9a3c,
+    wallA: 0xf6f2e8,
+    wallB: 0xd63a2a,
+    wallCap: 0x2c2a2e,
+    deck: 0x8a7a66,
+    deckDark: 0x4e4438,
+    pillar: 0x6a6056,
+    ground: [0x7cc04a, 0x5a9a3a, 0xa8824e, 0xd8c27a],
+    liquidY: null,
+    liquid: [0x2a5e86, 0x4a90b8, 0xd8eef4],
+    liquidGlow: false,
+    farY: 2,
+    rough: 1.2,
+    snowLine: 60,
+  },
+
   // Abfahrt der Hölle: eine Bergschlucht während einer totalen Sonnenfinsternis. Oben ist es Nacht mit Sternen, die Sonne
   // eine schwarze Scheibe mit weißem Strahlenkranz (life/hoelle.ts); rings um den ganzen Horizont glüht ein orangeroter
   // Dämmerungsring. Das Licht ist fahl und kommt flach und kupferrot von der Seite, das Himmelslicht violett – Fels und
@@ -1128,6 +1169,49 @@ export const THEMES: Record<ThemeId, Theme> = {
     farY: 0,
     rough: 2.4,
     snowLine: 30,
+  },
+
+  // Donnerschanze: eine Skiflugschanze im Hochgebirge zur blauen Stunde. Der Himmel ist oben tiefblau mit den ersten
+  // Sternen, zum Horizont ein kaltes Violettblau; der Mond steht tief über dem Grat, das Licht ist kühl und kommt flach. Alles
+  // liegt unter Schnee, an den steilen Hängen bläulich-grau. Warm leuchten Flutlicht, Chalets und Anzeigetafel (life/schanze.ts),
+  // über dem Grat zieht ein Wintergewitter auf (Wetterleuchten: mechanics/storm.ts). Weiter Blick: Vom Schanzenkopf
+  // (+240 m) sieht man hinunter ins Stadion (−200 m); die Fläche am Horizont liegt darunter.
+  schanze: {
+    sky: [0x08112e, 0x223a74, 0x7684c0],
+    fog: 0x34426e,
+    fogNear: 220,
+    fogFar: 1100,
+    sunDir: [0.45, 0.38, -0.55],
+    sunColor: 0xc4d2ff,
+    sunIntensity: 2.0,
+    hemiSky: 0x9fb2ec,
+    hemiGround: 0x3a4672,
+    hemiIntensity: 1.6,
+    disc: 0xf2f4ff,
+    discSize: 16,
+    clouds: 0x3a4474,
+    cloudShade: 0x1a2042,
+    stars: true,
+    road: 0x4c5062,
+    roadAlt: 0x555a6c,
+    line: 0xf4f8ff,
+    kerbA: 0xd8382e,
+    kerbB: 0xf4f6ff,
+    shoulder: 0xc8d4ec,
+    wallA: 0xd8382e,
+    wallB: 0xf4f6ff,
+    wallCap: 0x262c46,
+    deck: 0x8a6a4a,
+    deckDark: 0x5a4430,
+    pillar: 0x5a6074,
+    ground: [0xdbe4f6, 0xc8d4ee, 0x8e9aba, 0xf2f6ff],
+    liquidY: null,
+    liquid: [0x14203a, 0x2a3a5e, 0xc4d2ff],
+    liquidGlow: false,
+    farY: -212,
+    rough: 5,
+    // tiefer Winter: Schnee bis ins Tal
+    snowLine: -300,
   },
 
   // Sturmhafen: tiefe Wolken, nasser Asphalt, graugrüne See mit Schaumkronen.
