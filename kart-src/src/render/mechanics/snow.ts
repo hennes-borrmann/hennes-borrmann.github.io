@@ -41,16 +41,95 @@ import { TUNNEL_H } from '../world';
 // --- Farben ------------------------------------------------------------------------
 
 const C_INK = rgb(INK);
-const SNOW = rgb(0xffffff);
-const SNOW_B = rgb(0xdce9fb);
-const SNOW_S = rgb(0xa7c0ea);
-const SNOW_D = rgb(0x7393cf);
-const ICE = rgb(0x8fe6f4);
-const ICE_M = rgb(0x4cc0dc);
-const ICE_D = rgb(0x2a7fb4);
-const ICE_HI = rgb(0xe2fcff);
-const ROCK = rgb(0x5d667f);
-const ROCK_D = rgb(0x434a61);
+
+/**
+ * Farbsatz für Lawine und Zapfen. Im Gebirge Schnee und Eis; im Lindner Weg ist dieselbe Mechanik Steinschlag am
+ * Kalksteinbruch (Geröll und Kalkstaub) und Tropfsteine im Stollen (Tropfstein statt Eis). buildSnow wählt ihn nach der
+ * Welt der Strecke, bevor etwas gebaut wird.
+ */
+interface Farbsatz {
+  snow: number;
+  snowB: number;
+  snowS: number;
+  snowD: number;
+  ice: number;
+  iceM: number;
+  iceD: number;
+  iceHi: number;
+  rock: number;
+  rockD: number;
+  hatch: number;
+  /** Staubwolken der Lawine (hell, mittel) und Splitter der Zapfen (hell, mittel, Hauch). */
+  puffA: number;
+  puffB: number;
+  puffC: number;
+  sparkA: number;
+  sparkB: number;
+  hauch: number;
+}
+const SCHNEE_EIS: Farbsatz = {
+  snow: 0xffffff,
+  snowB: 0xdce9fb,
+  snowS: 0xa7c0ea,
+  snowD: 0x7393cf,
+  ice: 0x8fe6f4,
+  iceM: 0x4cc0dc,
+  iceD: 0x2a7fb4,
+  iceHi: 0xe2fcff,
+  rock: 0x5d667f,
+  rockD: 0x434a61,
+  hatch: 0x8fa9d6,
+  puffA: 0xffffff,
+  puffB: 0xdce9fb,
+  puffC: 0xcfe0f8,
+  sparkA: 0xe2fcff,
+  sparkB: 0x8fe6f4,
+  hauch: 0xe8f6ff,
+};
+const KALK: Farbsatz = {
+  snow: 0xf1ead8,
+  snowB: 0xd9cfb6,
+  snowS: 0xb5a888,
+  snowD: 0x8a7c62,
+  ice: 0xe8dcc0,
+  iceM: 0xc9b48e,
+  iceD: 0x9c845e,
+  iceHi: 0xfbf4e2,
+  rock: 0x9a917f,
+  rockD: 0x6e6656,
+  hatch: 0xc9a46a,
+  puffA: 0xf4eee0,
+  puffB: 0xd8ccb0,
+  puffC: 0xc9bc9e,
+  sparkA: 0xfbf4e2,
+  sparkB: 0xc9b48e,
+  hauch: 0xe9e0cc,
+};
+let SNOW = rgb(SCHNEE_EIS.snow);
+let SNOW_B = rgb(SCHNEE_EIS.snowB);
+let SNOW_S = rgb(SCHNEE_EIS.snowS);
+let SNOW_D = rgb(SCHNEE_EIS.snowD);
+let ICE = rgb(SCHNEE_EIS.ice);
+let ICE_M = rgb(SCHNEE_EIS.iceM);
+let ICE_D = rgb(SCHNEE_EIS.iceD);
+let ICE_HI = rgb(SCHNEE_EIS.iceHi);
+let ROCK = rgb(SCHNEE_EIS.rock);
+let ROCK_D = rgb(SCHNEE_EIS.rockD);
+let F: Farbsatz = SCHNEE_EIS;
+function waehleFarben(f: Farbsatz): void {
+  F = f;
+  SNOW = rgb(f.snow);
+  SNOW_B = rgb(f.snowB);
+  SNOW_S = rgb(f.snowS);
+  SNOW_D = rgb(f.snowD);
+  ICE = rgb(f.ice);
+  ICE_M = rgb(f.iceM);
+  ICE_D = rgb(f.iceD);
+  ICE_HI = rgb(f.iceHi);
+  ROCK = rgb(f.rock);
+  ROCK_D = rgb(f.rockD);
+  HATCH = rgb(f.hatch);
+}
 const STEEL = rgb(0x39404f);
 const STEEL_HI = rgb(0x7d8597);
 const RED = rgb(0xe23a2e);
@@ -61,7 +140,7 @@ const LAMP_RED = rgb(0xff2a14);
 const LAMP_HOT = rgb(0xffd9b8);
 const LAMP_DIM = rgb(0x5a1410);
 const SHADOW = rgb(0x0b1430);
-const HATCH = rgb(0x8fa9d6);
+let HATCH = rgb(SCHNEE_EIS.hatch);
 
 // --- Dynamische Flächen ----------------------------------------------------------------
 
@@ -309,6 +388,7 @@ export function buildSnow(track: Track, detail: boolean): MechanicView {
   group.name = 'schnee';
   const disposables: { dispose(): void }[] = [];
   const rnd = seeded(8800 + t.index * 17);
+  waehleFarben(t.def.theme === 'lindner' ? KALK : SCHNEE_EIS);
 
   // --- Bodenhöhe der Fahrbahn an einer beliebigen Stelle (nur beim Aufbau) ---
   let nearLat = 0;
@@ -901,7 +981,7 @@ export function buildSnow(track: Track, detail: boolean): MechanicView {
           av.acc += 1;
           const ww = (Math.random() * 2 - 1) * R;
           pathAt(av, 1 + Math.random() * 2, ww);
-          fx.puff(px, py + 1.2, pz, -av.side * av.rx * (1 + 3 * w) + (Math.random() - 0.5), 0.5 + Math.random() * 1.5, -av.side * av.rz * (1 + 3 * w) + (Math.random() - 0.5), 1.2, 0.7 + Math.random() * 0.6 + w * 0.6, Math.random() < 0.6 ? 0xffffff : 0xdce9fb, 1.4, -0.3);
+          fx.puff(px, py + 1.2, pz, -av.side * av.rx * (1 + 3 * w) + (Math.random() - 0.5), 0.5 + Math.random() * 1.5, -av.side * av.rz * (1 + 3 * w) + (Math.random() - 0.5), 1.2, 0.7 + Math.random() * 0.6 + w * 0.6, Math.random() < 0.6 ? F.puffA : F.puffB, 1.4, -0.3);
         }
       }
     }
@@ -999,7 +1079,7 @@ export function buildSnow(track: Track, detail: boolean): MechanicView {
         const q = Math.random() * Math.min(2 * E, ((cr / 60) * FRONT_V));
         pathAt(av, av.L + q, ww);
         const sp = 5 + Math.random() * 6;
-        fx.puff(px, py + 0.4 + Math.random() * 1.2, pz, -av.side * av.rx * sp, 1 + Math.random() * 2.5, -av.side * av.rz * sp, 0.7, 0.6 + Math.random() * 0.7, Math.random() < 0.65 ? 0xffffff : 0xcfe0f8, 1.6, 2);
+        fx.puff(px, py + 0.4 + Math.random() * 1.2, pz, -av.side * av.rx * sp, 1 + Math.random() * 2.5, -av.side * av.rz * sp, 0.7, 0.6 + Math.random() * 0.7, Math.random() < 0.65 ? F.puffA : F.puffC, 1.6, 2);
       }
     }
   };
@@ -1129,7 +1209,7 @@ export function buildSnow(track: Track, detail: boolean): MechanicView {
             s.acc += 1;
             const a = Math.random() * Math.PI * 2;
             const rr = 0.2 + Math.random() * 0.5;
-            fx.spark(s.x + Math.cos(a) * rr, s.top - 0.3, s.z + Math.sin(a) * rr, 0, -1, 0, 0.6, 0.1 + Math.random() * 0.08, Math.random() < 0.5 ? 0xe2fcff : 0x8fe6f4, 12);
+            fx.spark(s.x + Math.cos(a) * rr, s.top - 0.3, s.z + Math.sin(a) * rr, 0, -1, 0, 0.6, 0.1 + Math.random() * 0.08, Math.random() < 0.5 ? F.sparkA : F.sparkB, 12);
           }
         }
       }
@@ -1169,11 +1249,11 @@ export function buildSnow(track: Track, detail: boolean): MechanicView {
           for (let q = 0; q < 14; q++) {
             const a = (q / 14) * Math.PI * 2;
             const sp = 2 + Math.random() * 4;
-            fx.spark(s.x, s.y + 0.4, s.z, Math.cos(a) * sp, 3 + Math.random() * 4, Math.sin(a) * sp, 0.55, 0.18 + Math.random() * 0.14, q % 2 === 0 ? 0xe2fcff : 0x8fe6f4, 16);
+            fx.spark(s.x, s.y + 0.4, s.z, Math.cos(a) * sp, 3 + Math.random() * 4, Math.sin(a) * sp, 0.55, 0.18 + Math.random() * 0.14, q % 2 === 0 ? F.sparkA : F.sparkB, 16);
           }
           for (let q = 0; q < 6; q++) {
             const a = (q / 6) * Math.PI * 2;
-            fx.puff(s.x + Math.cos(a) * 0.6, s.y + 0.3, s.z + Math.sin(a) * 0.6, Math.cos(a) * 2, 1.2, Math.sin(a) * 2, 0.7, 0.6, 0xe8f6ff, 1.2, 1);
+            fx.puff(s.x + Math.cos(a) * 0.6, s.y + 0.3, s.z + Math.sin(a) * 0.6, Math.cos(a) * 2, 1.2, Math.sin(a) * 2, 0.7, 0.6, F.hauch, 1.2, 1);
           }
         }
       }

@@ -465,7 +465,30 @@ const SHOTS = {
       [3, 150, 0],
     ],
   },
-};
+  // Lindner Weg: am Westufer, Blick flussabwärts nach Osten – zwei Karts gleiten durch den Flugring über den Fluss, ein
+  // drittes rollt auf die Absprungkante zu; links Startrampe des Gleitflugs und Windmühlen auf dem Mühlenkamm, rechts
+  // Wassermühle, Rapsfelder und Pappeln am Ufer.
+  lindner: {
+    from: { xyz: [22, 12, 40] },
+    to: { xyz: [96, 1, -12] },
+    fov: 60,
+    karts: [
+      [1, 220, -2, -1, 4],
+      [2, 234, 2.5, -1, 3],
+      [3, 190, 0],
+    ],
+  },  // Abfahrt der Hölle: über dem Dorf am Viadukt entlang nach Nordwesten (≈ 300 m) – drei Karts vor den Fließbändern,
+  // dahinter der Felstunnel mit Steinschlag, darüber die schwarze Sonne mit ihrem Strahlenkranz.
+  hoelle: {
+    from: { xyz: [12, 50, 40] },
+    to: { xyz: [-60, 50, 92] },
+    fov: 60,
+    karts: [
+      [1, 300, -2],
+      [2, 312, 3],
+      [3, 326, 0],
+    ],
+  },};
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */
 const DEFAULT_SHOT = {
