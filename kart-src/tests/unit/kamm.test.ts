@@ -5,6 +5,7 @@ import { AI_EASY, AI_HARD, botCmd, newBrain } from '../../src/game/ai';
 import { FLASH_TICKS, PULSE_BOLT, PULSE_ROD, flashShape, pulseCycle, stormLight, type Pulse } from '../../src/game/mechanics';
 import { BTN_GAS, EV_CHARGE, EV_FALL, EV_HIT, PAD_TICKS, gridState, stepKart, type KartState } from '../../src/game/sim';
 import { TRACK, TRACK_COUNT, getTrack, rightX, rightZ, setTrack, trackHeading } from '../../src/game/track';
+import { TRACK_DEFS } from '../../src/game/tracks';
 
 const KAMM = 11;
 
@@ -47,11 +48,13 @@ describe('Wetterleuchten', () => {
     }
   });
 
-  it('nur der Gewitterkamm ist dunkel; dort ist es meist finster – aber nie lange ohne Blitz', () => {
+  it('nur Gewitterkamm und Donnerschanze sind dunkel; dort ist es meist finster – aber nie lange ohne Blitz', () => {
+    // (Über der Donnerschanze zieht ein Wintergewitter auf: Blitze am Felsriegel und Wetterleuchten – game/tracks/schanze.ts.)
+    const SCHANZE = TRACK_DEFS.findIndex((d) => d.id === 'schanze');
     for (let i = 0; i < TRACK_COUNT; i++) {
       const t = getTrack(i);
-      expect(t.dark).toBe(i === KAMM);
-      if (i !== KAMM) {
+      expect(t.dark).toBe(i === KAMM || i === SCHANZE);
+      if (i !== KAMM && i !== SCHANZE) {
         expect(t.flashes.length).toBe(0);
         expect(t.pulses.some((p) => p.kind === PULSE_BOLT || p.kind === PULSE_ROD)).toBe(false);
       }

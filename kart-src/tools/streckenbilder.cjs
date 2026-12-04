@@ -501,6 +501,19 @@ const SHOTS = {
       [3, 150, 0],
     ],
   },
+  // Donnerschanze: hoch über dem Talboden im Nordosten, Blick nach Südwesten auf den Schanzenberg – der Aufsprunghang
+  // fällt 440 m vom Schanzenkopf bis ins Stadion; links das Dorf mit erleuchteten Chalets und die Kehren am Talhang, über
+  // dem Grat ein Blitz, rechts das Gebirge. Drei Karts im Auslauf.
+  schanze: {
+    from: { xyz: [372, -110, 235] },
+    to: { xyz: [215, -60, 10] },
+    fov: 60,
+    karts: [
+      [1, 1580, 0, -1],
+      [2, 1560, -2, -1, 4],
+      [3, 1525, 2, -1, 14],
+    ],
+  },
 };
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */

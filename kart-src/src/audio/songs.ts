@@ -36,6 +36,7 @@ import { KRATER_STUECK } from './stuecke/krater';
 import { LINDNER_STUECK } from './stuecke/lindner';
 import { HOELLE_STUECK } from './stuecke/hoelle';
 import { AUFAB_STUECK } from './stuecke/aufab';
+import { SCHANZE_STUECK } from './stuecke/schanze';
 import { RUMMEL_STUECK } from './stuecke/rummel';
 import { ZIMMER_STUECK } from './stuecke/zimmer';
 import { WUESTE_STUECK } from './stuecke/wueste';
@@ -501,6 +502,8 @@ export const SONGS: Record<MusicId, SongDef> = {
   hoelle: HOELLE_STUECK,
   // Auf und ab: eigenes Stück (stuecke/aufab.ts)
   aufab: AUFAB_STUECK,
+  // Donnerschanze: eigenes Stück (stuecke/schanze.ts)
+  schanze: SCHANZE_STUECK,
   results: RESULTS,
 };
 
