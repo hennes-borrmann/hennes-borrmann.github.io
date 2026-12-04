@@ -488,7 +488,20 @@ const SHOTS = {
       [2, 312, 3],
       [3, 326, 0],
     ],
-  },};
+  },
+  // Auf und ab: vom Startberg nach Westen über die Wellen – Kuppe hinter Kuppe bis zum Horizont, links der Hof, rechts
+  // das Fördergerüst am Schacht und die Windräder.
+  aufab: {
+    from: { xyz: [120, 36, 40] },
+    to: { xyz: [20, 6, -20] },
+    fov: 60,
+    karts: [
+      [1, 120, -2],
+      [2, 132, 2.5],
+      [3, 150, 0],
+    ],
+  },
+};
 
 /** Standardaufnahme für Strecken ohne eigenen Eintrag. */
 const DEFAULT_SHOT = {

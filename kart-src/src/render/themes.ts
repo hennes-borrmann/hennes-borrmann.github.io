@@ -1088,6 +1088,47 @@ export const THEMES: Record<ThemeId, Theme> = {
     snowLine: 40,
   },
 
+  // Auf und ab: Buckelland an einem Hochsommer-Nachmittag. Tiefblauer Himmel mit dicken Haufenwolken, die Sonne steht hoch
+  // im Südwesten und wirft kurze, warme Schatten. Satte, grasgrüne Hügelwellen, dazwischen goldene Stoppelfelder und
+  // dunkle Hecken; an steilen Hängen bricht ockerbrauner Lehm durch (im Schacht nackter Fels). Die Straße ist frischer,
+  // dunkler Asphalt mit weißen Linien, die Kerbs rot-weiß wie auf einer Bergrennstrecke. Kaum Dunst – man sieht weit.
+  aufab: {
+    sky: [0x2f6fc4, 0x7fb4e6, 0xd8ecf4],
+    fog: 0xcfe2ea,
+    fogNear: 220,
+    fogFar: 900,
+    sunDir: [-0.45, 0.72, 0.35],
+    sunColor: 0xfff0d4,
+    sunIntensity: 2.7,
+    hemiSky: 0xcfe4f6,
+    hemiGround: 0x6f8a3c,
+    hemiIntensity: 1.25,
+    disc: 0xfffbe8,
+    discSize: 30,
+    clouds: 0xffffff,
+    cloudShade: 0xb6c4d8,
+    stars: false,
+    road: 0x3f4248,
+    roadAlt: 0x464a50,
+    line: 0xf7f4ea,
+    kerbA: 0xd63a2a,
+    kerbB: 0xf6f2e8,
+    shoulder: 0x7a9a3c,
+    wallA: 0xf6f2e8,
+    wallB: 0xd63a2a,
+    wallCap: 0x2c2a2e,
+    deck: 0x8a7a66,
+    deckDark: 0x4e4438,
+    pillar: 0x6a6056,
+    ground: [0x7cc04a, 0x5a9a3a, 0xa8824e, 0xd8c27a],
+    liquidY: null,
+    liquid: [0x2a5e86, 0x4a90b8, 0xd8eef4],
+    liquidGlow: false,
+    farY: 2,
+    rough: 1.2,
+    snowLine: 60,
+  },
+
   // Abfahrt der Hölle: eine Bergschlucht während einer totalen Sonnenfinsternis. Oben ist es Nacht mit Sternen, die Sonne
   // eine schwarze Scheibe mit weißem Strahlenkranz (life/hoelle.ts); rings um den ganzen Horizont glüht ein orangeroter
   // Dämmerungsring. Das Licht ist fahl und kommt flach und kupferrot von der Seite, das Himmelslicht violett – Fels und

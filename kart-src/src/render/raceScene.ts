@@ -1583,7 +1583,8 @@ export class RaceScene {
       const cn = t.cannon;
       if (cn && time > 0 && cannonLeft(cn, time) <= CANNON_WARN && cannonLeft(cn, before) > CANNON_WARN) {
         const next = cn.aims[(cannonAim(cn, time) + 1) % cn.aims.length];
-        if (t.trampA[next.seg] < 0) this.emitAt('trommel', cn.x, cn.y, cn.z, 260);
+        // (Trommelwirbel nur in der Zirkuskuppel – die Schachtkanone in Auf und ab kündigt sich mit ihrer Lampe an.)
+        if (t.trampA[next.seg] < 0 && t.def.theme === 'zirkus') this.emitAt('trommel', cn.x, cn.y, cn.z, 260);
       }
       // Kippbrett: Vor der Drehung rattern die Zahnräder, dann knarzt und rumpelt das Brett; rollt eine Kugel los, donnert sie.
       for (const b of t.boards) {
@@ -3014,7 +3015,8 @@ export class RaceScene {
             best = i;
           }
         });
-        k.volltreffer = this.track.trampA[cn.aims[best].seg] < 0;
+        // (Tusch und „VOLLTREFFER!“ gibt es nur im Zirkus – in Auf und ab landet jeder Schuss auf dem Startberg.)
+        k.volltreffer = this.track.trampA[cn.aims[best].seg] < 0 && this.track.def.theme === 'zirkus';
         this.emitAt('kanone', cn.x, cn.y, cn.z, 260);
         k.visual.squash(-0.8);
         if (local) {
