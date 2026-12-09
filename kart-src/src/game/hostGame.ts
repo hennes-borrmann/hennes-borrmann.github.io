@@ -252,6 +252,12 @@ const AUTO_WEIGHT = [3.5, 9.5];
 const TESTER_HASH = 0x63ed79b7;
 
 /** Ist das der Test-Name? */
+/** Heinz und Gustav haben extremes Glück: aus jeder Kiste kommt eins der stärksten Items. */
+export function isLucky(name: string): boolean {
+  const n = name.trim().toLowerCase();
+  return n === 'heinz' || n === 'gustav';
+}
+
 export function isTester(name: string): boolean {
   let h = 0x811c9dc5;
   for (const ch of name.trim()) {
@@ -1310,6 +1316,12 @@ export class HostGame implements GameView {
     return this.rand / 2147483647;
   }
 
+  /** Glückspilz (Heinz, Gustav): nur Top-Items – vorn Get Gold und Super-Autopilot, dahinter auch Rakete und Bohrer. */
+  private luckyItem(place: number, count: number): number {
+    const pool = count > 1 && place > 1 ? [ITEM_SUPER, ITEM_GOLD, ITEM_ROCKET, ITEM_DRILL] : [ITEM_SUPER, ITEM_GOLD];
+    return pool[Math.floor(this.random() * pool.length)];
+  }
+
   /** Raketenkiste: hinter dem Führenden immer eine Rakete, auf Platz 1 (und allein) das gewöhnliche Item. */
   private rocketBoxItem(place: number, count: number, behind = 0): number {
     return count > 1 && place > 1 ? ITEM_ROCKET : this.pickItem(place, count, behind);
@@ -2000,7 +2012,7 @@ export class HostGame implements GameView {
             }
             // (Raketenkiste – PathFeatures.rocketRows: wer nicht vorn liegt, zieht immer eine Rakete; auf Platz 1 und allein
             // gilt die gewöhnliche Auslosung.)
-            s.nextItem = isTester(this.nameOf(k.slot)) && this.mod === MOD_NONE ? ITEM_SUPER : b.rocket ? this.rocketBoxItem(k.place, count, this.gapAhead(k)) : this.pickItem(k.place, count, this.gapAhead(k));
+            s.nextItem = isTester(this.nameOf(k.slot)) && this.mod === MOD_NONE ? ITEM_SUPER : isLucky(this.nameOf(k.slot)) ? this.luckyItem(k.place, count) : b.rocket ? this.rocketBoxItem(k.place, count, this.gapAhead(k)) : this.pickItem(k.place, count, this.gapAhead(k));
             s.roulette = ROULETTE_TICKS;
             this.fx(k, 'pickup');
             break;
