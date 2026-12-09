@@ -252,6 +252,9 @@ const AUTO_WEIGHT = [3.5, 9.5];
 const TESTER_HASH = 0x63ed79b7;
 
 /** Ist das der Test-Name? */
+/** Anteil der Kisten, aus denen Heinz und Gustav ein Top-Item bekommen. */
+const LUCKY_SHARE = 0.5;
+
 /** Heinz und Gustav haben extremes Glück: aus jeder Kiste kommt eins der stärksten Items. */
 export function isLucky(name: string): boolean {
   const n = name.trim().toLowerCase();
@@ -1316,8 +1319,10 @@ export class HostGame implements GameView {
     return this.rand / 2147483647;
   }
 
-  /** Glückspilz (Heinz, Gustav): nur Top-Items – vorn Get Gold und Super-Autopilot, dahinter auch Rakete und Bohrer. */
-  private luckyItem(place: number, count: number): number {
+  /** Glückspilz (Heinz, Gustav): in der Hälfte der Kisten ein Top-Item – vorn Get Gold und Super-Autopilot, dahinter
+   * auch Rakete und Bohrer –, sonst die gewöhnliche Auslosung (so kann weiter alles kommen). */
+  private luckyItem(place: number, count: number, behind = 0, rocketBox = false): number {
+    if (this.random() >= LUCKY_SHARE) return rocketBox ? this.rocketBoxItem(place, count, behind) : this.pickItem(place, count, behind);
     const pool = count > 1 && place > 1 ? [ITEM_SUPER, ITEM_GOLD, ITEM_ROCKET, ITEM_DRILL] : [ITEM_SUPER, ITEM_GOLD];
     return pool[Math.floor(this.random() * pool.length)];
   }
@@ -2012,7 +2017,7 @@ export class HostGame implements GameView {
             }
             // (Raketenkiste – PathFeatures.rocketRows: wer nicht vorn liegt, zieht immer eine Rakete; auf Platz 1 und allein
             // gilt die gewöhnliche Auslosung.)
-            s.nextItem = isTester(this.nameOf(k.slot)) && this.mod === MOD_NONE ? ITEM_SUPER : isLucky(this.nameOf(k.slot)) ? this.luckyItem(k.place, count) : b.rocket ? this.rocketBoxItem(k.place, count, this.gapAhead(k)) : this.pickItem(k.place, count, this.gapAhead(k));
+            s.nextItem = isTester(this.nameOf(k.slot)) && this.mod === MOD_NONE ? ITEM_SUPER : isLucky(this.nameOf(k.slot)) ? this.luckyItem(k.place, count, this.gapAhead(k), b.rocket) : b.rocket ? this.rocketBoxItem(k.place, count, this.gapAhead(k)) : this.pickItem(k.place, count, this.gapAhead(k));
             s.roulette = ROULETTE_TICKS;
             this.fx(k, 'pickup');
             break;
