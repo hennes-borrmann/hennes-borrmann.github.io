@@ -124,8 +124,8 @@ class UI {
   ereignisKarte() {
     const e = this.s.ereig, B = this.ereig, S = this.sim; if (!e || this.bau || (innerWidth <= 720 && (this.sel || this.open))) { B.hidden = true; if (!e) this._ek = ''; return; } B.hidden = false; const key = e.k + e.ph + (e.g || '');
     if (this._ek !== key) {
-      this._ek = key; B.textContent = ''; const E = this.eE = {}; const ti = { turnier: e.ph ? 'Turnier: ' + T[e.g].n : 'Turnieranfrage', kontrolle: 'Das Ordnungsamt ist da', blog: 'Influencer im Haus' }[e.k];
-      const tx = { turnier: e.ph ? 'So viele Spiele müssen durch, bevor die Zeit um ist.' : `Schafft dein Laden ${e.n} Spiele am ${T[e.g].n} in 80 Sekunden? Es kommen extra Profis.`, kontrolle: 'Räum Müll weg, höchstens ein Gerät darf defekt sein.', blog: 'Zählt das Ambiente im Schnitt aller Räume. Deko in die Nischen hilft sofort.' }[e.k];
+      this._ek = key; B.textContent = ''; const E = this.eE = {}; const gn = e.g ? T[e.g].n : '', ti = { turnier: e.ph ? 'Turnier: ' + gn : 'Turnieranfrage', kontrolle: 'Das Ordnungsamt ist da', blog: 'Influencer im Haus' }[e.k];
+      const tx = { turnier: e.ph ? 'So viele Spiele müssen durch, bevor die Zeit um ist.' : `${gn}: Schafft dein Laden ${e.n} Spiele in 80 Sekunden? Es kommen extra Profis.`, kontrolle: 'Räum Müll weg, höchstens ein Gerät darf defekt sein.', blog: 'Es zählt das Ambiente im Schnitt aller Räume. Deko in den Nischen hilft sofort.' }[e.k];
       B.append(el('div', { cls: 'ek' }, el('b', null, ti), E.t = el('span', { cls: 'zahl' })), el('p', null, tx)); if (e.ph) B.append(el('div', { cls: 'reihe' }, el('div', { cls: 'balken' }, E.b = el('i')), E.s = el('span', { cls: 'stand zahl' }))); else B.append(el('div', { cls: 'zeile' }, el('button', { cls: 'knopf rot', id: 'ereig-ja', on: { click: () => this.act({ k: 'ereig', ja: 1 }) } }, 'Annehmen'), el('button', { cls: 'knopf', id: 'ereig-nein', on: { click: () => this.act({ k: 'ereig', ja: 0 }) } }, 'Ablehnen')));
     }
     const E = this.eE; set(E.t, Math.ceil(max(0, e.t)) + ' s'); if (e.ph) { const [v, n, ok] = S.ereigStand() || [0, 1, 0]; set(E.s, e.k === 'kontrolle' ? v + ' von ' + n + ' % sauber' : e.k === 'blog' ? komma(v) + ' von ' + n : v + ' von ' + n); E.b.style.transform = `scaleX(${min(1, v / max(1, n)).toFixed(3)})`; B.classList.toggle('ok', !!ok); } else B.classList.remove('ok');
@@ -167,7 +167,7 @@ class UI {
       case 'break': if (near) A.play('broke'); break; case 'tap': A.play('fix'); break; case 'fixed': if (near) A.play('fixed'); break;
       case 'clean': if (e.a) { A.play('clean'); this.pop(e.x, .5, e.z, '+' + fmt(e.a, 1)); } break;
       case 'level': A.play('level'); this.levelUp(e.l); break; case 'goal': A.play('goal'); break; case 'goalget': A.play('big'); this.toast((e.a ? '+' + fmt(e.a) + ' Groschen, ' : '') + (e.i > 1 ? '+' + e.i + ' Ideen' : '+1 Idee'), 'gut'); break;
-      case 'erfolg': { A.play('goal'); const q = G.ERFOLGE.find(x => x.k === e.e); this.toast(`Erfolg „${q.t}“: ${q.txt.replace('#', fmt(q.n[e.h], 1))}. +${e.i} ${e.i > 1 ? 'Ideen' : 'Idee'}`, 'gut', 4200); break; }
+      case 'erfolg': { A.play('goal'); const q = G.ERFOLGE.find(x => x.k === e.e); this.toast(`Erfolg „${q.t}“: ${G.erfText(q, q.n[e.h])}. +${e.i} ${e.i > 1 ? 'Ideen' : 'Idee'}`, 'gut', 4200); break; }
       case 'fund': A.play('big'); this.fundFeier(e.n); break;
       case 'plot': A.play('plot'); this.toast((who ? who + ' übernimmt: ' : 'Übernommen: ') + G.PLOTN(this.s.city, e.p), 'gut', 3400); { const [x, z, w, q] = G.PLOTS[e.p].r; if (!who) V.flyTo(x + w / 2, z + q / 2, max(V.c.td, max(w, q) * 2.4)); } break;
       case 'hire': A.play('up', 2); this.toast(`${e.n} fängt an: ${G.STAFF[e.r].n}. Stärke: ${G.TRAITS[e.tr].n}`, 'gut', 3400); break; case 'train': case 'forsch': case 'preis': A.play('up', 3); break; case 'room': A.play('tap'); break;
@@ -208,7 +208,7 @@ class UI {
   head(...c) { return el('div', { cls: 'kopf' }, ...c, el('button', { cls: 'zu', 'aria-label': 'Schließen', html: I.zu, on: { click: () => this.closePanel() } })); }
   wheel(r) { r.addEventListener('wheel', e => { if (abs(e.deltaY) > abs(e.deltaX)) { r.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false }); return r; }
   /* Reiter mit Merkfunktion: [[Schlüssel, Name, Zusatz?]] */
-  reiter(k, L, neu) { if (!L.some(q => q[0] === this.sub[k])) this.sub[k] = L[0][0]; return el('div', { cls: 'reiter' }, L.map(([id, n]) => el('button', { cls: id === this.sub[k] ? 'auf' : '', id: 'reiter-' + id, on: { click: () => { this.sub[k] = id; G.audio.play('tap'); neu(); } } }, n))); }
+  reiter(k, L, neu) { if (!L.some(q => q[0] === this.sub[k])) this.sub[k] = L[0][0]; const d = el('div', { cls: 'reiter' }, L.map(([id, n]) => el('button', { cls: id === this.sub[k] ? 'auf' : '', id: 'reiter-' + id, on: { click: () => { this.sub[k] = id; G.audio.play('tap'); neu(); } } }, n))); requestAnimationFrame(() => { const b = d.querySelector('.auf'); if (!b) return; const r = b.getBoundingClientRect(), q = d.getBoundingClientRect(); if (r.right > q.right) d.scrollLeft += r.right - q.right; }); return d; }
   priceBtn(b, t, c, art) { const k = t + '|' + c; if (b._k !== k) { b._k = k; b.textContent = ''; b.append(c === null ? t : el('span', null, t, el('small', null, art === 'i' ? c + (c === 1 ? ' Idee' : ' Ideen') : art === 't' ? fmt(c, 1) + ' Tickets' : [coin(), ' ', fmt(c, 1)]))); } b.classList.toggle('aus', c === null || (art === 'i' ? this.s.imp.ideen : art === 't' ? this.s.imp.tix : this.s.money) < c); }
 
   /* Karte eines Geräts, für Katalog und Bauplatz */

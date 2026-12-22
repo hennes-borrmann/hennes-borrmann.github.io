@@ -338,6 +338,8 @@ class View {
     this.render();
   }
   shadowBox() {
+    /* Der Schatten zeichnet die ganze Halle ein zweites Mal. Auf schwächeren Stufen reicht jedes zweite oder dritte Bild. */
+    { const n = 3 - this.quality, w = this.sun.shadow; this.schN = ((this.schN || 0) + 1) % n; w.autoUpdate = n === 1; if (n > 1 && (!this.schN || !w.map)) w.needsUpdate = true; }
     const c = this.c, R = cl(c.d * (this.w < this.h ? .5 : .62), 7, 58), s = this.sun, cam = s.shadow.camera; if (abs(cam.right - R) > .01) { cam.left = cam.bottom = -R; cam.right = cam.top = R; cam.near = 1; cam.far = 170; cam.updateProjectionMatrix(); }
     const tx = R * 2 / s.shadow.mapSize.x * 8, x = Math.round(c.x / tx) * tx, z = Math.round((c.z - c.d * .06) / tx) * tx; s.target.position.set(x, 0, z); s.position.copy(this.sdN).multiplyScalar(90).add(s.target.position); s.target.updateMatrixWorld();
   }

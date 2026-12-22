@@ -40,7 +40,7 @@ G.migrate = function (o) {
   const alt = o.city | 0, city = [0, 1, 3, 5][alt % 4], imp = G.newImp(), s = G.newState({ name: o.name, imp, city }), C = G.CITIES[city], pr = C.p * C.h;
   imp.offen = city; imp.ideen = min(60, (o.lvl | 0) - 1 + floor((o.goldAll || 0) * .6)); s.total = +o.total || 0; for (let i = 0; i < city; i++) imp.fertig[i] = 0;
   s.lvl = cl(o.lvl | 0, 1, G.MAXLVL); s.t = +o.t || 0; s.tod = +o.tod || 10; s.stars = cl(+o.stars || 3.4, 1, 5); s.seenT = { video: 1 }; s.items.length = 0; s.nid = 1;
-  s.plots = [...new Set([0, ...(o.plots || []).filter(i => G.PLOTS[i])])]; s.money = max(0, +o.money || 0) * pr; s.cnt.served = (o.cnt && o.cnt.served) | 0; s.cnt.tapfix = (o.cnt && o.cnt.tapfix) | 0; s.run = (+o.run || 0) * pr; s.train = o.train || {};
+  s.plots = [...new Set([0, ...(o.plots || []).filter(i => G.PLOTS[i])])]; s.money = max(0, +o.money || 0) * pr; s.cnt.served = imp.cnt.spiele = (o.cnt && o.cnt.served) | 0; s.cnt.tapfix = (o.cnt && o.cnt.tapfix) | 0; s.run = (+o.run || 0) * pr; s.train = o.train || {};
   for (const m of o.staff || []) if (G.STAFF[m.r]) s.staff.push({ id: s.nid++, r: m.r, n: m.n, tr: pick(Object.keys(G.TRAITS)), xp: 0, lv: 1, room: -1 });
   const frei = G.slots(city).filter(p => s.plots.includes(p.plot)), wert = (t, l, k) => { let c = T[t].cost * pr * Math.pow(1.16, k); for (let i = 1; i < l; i++) c += G.upCost(t, i) * pr; return c; };
   const alle = (o.items || []).filter(i => T[i.t]).map(i => ({ t: i.t, l: cl(i.l | 0, 1, G.MAXSTUFE) })).sort((a, b) => T[b.t].cost - T[a.t].cost || b.l - a.l), cnt = {}; let zurueck = 0, weg = 0;

@@ -532,16 +532,17 @@ G.ERFOLGE = [
   { k: 'fix', n: [5, 40, 150], t: 'Schraubenschlüssel', txt: '# Geräte selbst repariert' },
   { k: 'muell', n: [25, 200, 1000], t: 'Aufgehoben', txt: '# Stück Müll selbst weggeräumt' },
   { k: 'muenze', n: [3, 25, 100], t: 'Flinke Finger', txt: '# Goldmünzen gefangen' },
-  { k: 'greifer', n: [1, 10, 40], t: 'Greifprofi', txt: '# Preise selbst gegriffen' },
+  { k: 'greifer', n: [1, 10, 40], t: 'Greifprofi', txt: '# Preise selbst gegriffen', eins: 'Einen Preis selbst gegriffen' },
   { k: 'flipper', n: [5e3, 25e3, 1e5], t: 'Kein Tilt', txt: '# Punkte in einem Flipperspiel' },
-  { k: 'turnier', n: [1, 8, 25], t: 'Turnierleitung', txt: '# Turniere gewonnen' },
-  { k: 'kontrolle', n: [1, 6, 18], t: 'Blitzblank', txt: '# Kontrollen bestanden' },
+  { k: 'turnier', n: [1, 8, 25], t: 'Turnierleitung', txt: '# Turniere gewonnen', eins: 'Ein Turnier gewonnen' },
+  { k: 'kontrolle', n: [1, 6, 18], t: 'Blitzblank', txt: '# Kontrollen bestanden', eins: 'Eine Kontrolle bestanden' },
   { k: 'vip', n: [5, 60, 300], t: 'Roter Teppich', txt: '# VIPs bedient' },
   { k: 'tix', n: [2000, 1e5, 1e6], t: 'Papierstau', txt: '# Tickets gedruckt' },
   { k: 'sammel', n: [3, 12, 24], t: 'Museumsreif', txt: '# Sammlerstücke gefunden' },
-  { k: 'stadt', n: [1, 3, 6], t: 'Bauherr', txt: '# Großprojekte vollendet' },
-  { k: 'themen', n: [1, 4, 8], t: 'Durchgestylt', txt: '# Räume mit vollem Thema zugleich' },
+  { k: 'stadt', n: [1, 3, 6], t: 'Bauherr', txt: '# Großprojekte vollendet', eins: 'Ein Großprojekt vollendet' },
+  { k: 'themen', n: [1, 4, 8], t: 'Durchgestylt', txt: '# Räume mit vollem Thema zugleich', eins: 'Ein Raum mit vollem Thema' },
 ];
+G.erfText = (e, n) => n === 1 && e.eins || e.txt.replace('#', G.fmt(n, 1));
 
 /* ---------- Beschwerden: was die Laune drückt --------------------------- */
 G.GRIPES = {

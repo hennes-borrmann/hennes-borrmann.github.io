@@ -8,7 +8,7 @@
    ===================================================================== */
 (function () {
 'use strict';
-const G = globalThis.G, NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{1,13}$/u;
+const G = globalThis.G, NAME = /^[A-Za-z0-9À-ÖØ-öø-ɏ][A-Za-z0-9À-ÖØ-öø-ɏ ._-]{1,13}$/; // gleiche Regel wie in rangliste.sql
 const weg = 'Die Rangliste antwortet gerade nicht.';
 const R = G.Rang = {
   an: false, laedt: true, g: null, puffer: new Map(), letzte: 0,
