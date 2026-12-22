@@ -199,6 +199,7 @@ G.TABS = [
   { id: 'proj', n: 'Großprojekt' },
 ];
 G.FAM = { klassik: 'Klassiker', sport: 'Sport', digital: 'Digital', show: 'Show', kirmes: 'Kirmes', serv: 'Service', deko: 'Deko' };
+G.FAMTXT = { klassik: '#fff', sport: '#fff', show: '#fff' };
 G.FAMCOL = { klassik: '#e3342b', sport: '#1d56d8', digital: '#1aa6a0', show: '#7a3fb3', kirmes: '#f58024' };
 
 /* ---------- Gerätestufen ----------------------------------------------
@@ -252,17 +253,17 @@ G.slots = city => SL[city] || (SL[city] = (() => {
    xp    wie viel Ruf ein Level braucht       lv ab welchem Level die Grundstücke
    gast  wer kommt, Gewicht je Gästeart       teil geteilte große Plätze */
 G.CITIES = [
-  { n: 'Kleinstadt', p: 1, h: 1, xp: 1, th: 'klein', txt: 'Fachwerk, Bäcker, Modelleisenbahn.', regel: '', lv: [1, 3, 5, 8, 10, 7, 11, 12, 13], teil: [310, 600],
+  { n: 'Kleinstadt', der: 'die Kleinstadt', hin: 'in die Kleinstadt', wo: 'in der Kleinstadt', p: 1, h: 1, xp: 1, th: 'klein', txt: 'Fachwerk, Bäcker, Modelleisenbahn.', regel: '', lv: [1, 3, 5, 8, 10, 7, 11, 12, 13], teil: [310, 600],
     pl: ['Ladenlokal', 'Videothek', 'Bäckerei', 'Lagerhalle', 'Autowerkstatt', 'Eiscafé', 'Supermarkt', 'Festwiese', 'Güterbahnhof'], gast: { kind: 1.2, profi: .6, fam: 1.2, tour: .3 } },
-  { n: 'Seebad', p: 10, h: 1.25, xp: 1.15, th: 'see', txt: 'Strandkörbe, Möwen, zahlungskräftige Kurgäste.', regel: 'Wetter: Regen füllt die Halle und leert das Freigelände. Sonne macht es umgekehrt.', lv: [1, 3, 5, 6, 12, 9, 13, 8, 15], teil: [602],
+  { n: 'Seebad', der: 'das Seebad', hin: 'ins Seebad', wo: 'im Seebad', p: 10, h: 1.25, xp: 1.15, th: 'see', txt: 'Strandkörbe, Möwen, zahlungskräftige Kurgäste.', regel: 'Wetter: Regen füllt die Halle und leert das Freigelände. Sonne macht es umgekehrt.', lv: [1, 3, 5, 6, 12, 9, 13, 8, 15], teil: [602],
     pl: ['Ladenlokal', 'Surfshop', 'Fischbude', 'Bootshalle', 'Bootsmotoren', 'Eiscafé', 'Kaufhaus', 'Strandwiese', 'Seebrücke'], gast: { kind: 1, profi: .4, fam: 1.5, tour: 1 } },
-  { n: 'Skiort', p: 80, h: 1.4, xp: 1.35, th: 'ski', txt: 'Schnee bis zum Fensterbrett, Hüttengaudi bis Mittag.', regel: 'Saison: Auf ruhige Wochen folgt die Hochsaison mit voller Gondel im Minutentakt.', lv: [1, 3, 5, 8, 11, 7, 12, 13, 16], teil: [300],
+  { n: 'Skiort', der: 'der Skiort', hin: 'in den Skiort', wo: 'im Skiort', p: 80, h: 1.4, xp: 1.35, th: 'ski', txt: 'Schnee bis zum Fensterbrett, Hüttengaudi bis Mittag.', regel: 'Saison: Auf ruhige Wochen folgt die Hochsaison mit voller Gondel im Minutentakt.', lv: [1, 3, 5, 8, 11, 7, 12, 13, 16], teil: [300],
     pl: ['Ladenlokal', 'Skiverleih', 'Hüttenbäcker', 'Pistenhalle', 'Schneemobile', 'Eiscafé', 'Sportmarkt', 'Übungshang', 'Gipfelwiese'], gast: { kind: .9, profi: 1.1, fam: 1.2, tour: .8 } },
-  { n: 'Großstadt', p: 700, h: 1.55, xp: 1.4, th: 'gross', txt: 'Hochhäuser, Laufkundschaft, keine Parkplätze.', regel: 'Konkurrenz: Die Blitz-Halle wirbt dir Gäste ab. Und jede Minute ist Miete fällig.', lv: [1, 2, 4, 7, 10, 9, 11, 13, 17], teil: [],
+  { n: 'Großstadt', der: 'die Großstadt', hin: 'in die Großstadt', wo: 'in der Großstadt', p: 700, h: 1.55, xp: 1.4, th: 'gross', txt: 'Hochhäuser, Laufkundschaft, keine Parkplätze.', regel: 'Konkurrenz: Die Blitz-Halle wirbt dir Gäste ab. Und jede Minute ist Miete fällig.', lv: [1, 2, 4, 7, 10, 9, 11, 13, 17], teil: [],
     pl: ['Ladenlokal', 'Spätkauf', 'Bagelbar', 'Fabrik', 'Taxihof', 'Froyo-Bar', 'Einkaufszentrum', 'Stadtpark', 'Güterbahnhof'], gast: { kind: .6, profi: 1.6, fam: .7, tour: 1.1 } },
-  { n: 'Casino-Stadt', p: 6000, h: 1.7, xp: 1.3, th: 'casino', txt: 'Neon bis zum Horizont. Uhren hängen hier keine.', regel: 'Risiko: Viele VIPs, dazu Beteiligungen, die sich vervielfachen oder platzen.', lv: [1, 3, 4, 8, 10, 6, 13, 15, 18], teil: [408],
+  { n: 'Casino-Stadt', der: 'die Casino-Stadt', hin: 'in die Casino-Stadt', wo: 'in der Casino-Stadt', p: 6000, h: 1.7, xp: 1.3, th: 'casino', txt: 'Neon bis zum Horizont. Uhren hängen hier keine.', regel: 'Risiko: Viele VIPs, dazu Beteiligungen, die sich vervielfachen oder platzen.', lv: [1, 3, 4, 8, 10, 6, 13, 15, 18], teil: [408],
     pl: ['Ladenlokal', 'Pfandleihe', 'Donutladen', 'Filmlager', 'Limousinen', 'Eisbar', 'Outlet', 'Poolgarten', 'Alter Flugplatz'], gast: { kind: .3, profi: .9, fam: .5, tour: 1.8 } },
-  { n: 'Mondbasis', p: 50000, h: 1.85, xp: 1.15, th: 'mond', txt: 'Wenig Luft, wenig Konkurrenz.', regel: 'Versorgung: Jedes Gerät braucht Strom, jeder Gast Sauerstoff. Solarmasten und Gärten liefern beides.', lv: [1, 3, 6, 9, 12, 8, 14, 15, 18], teil: [300, 602],
+  { n: 'Mondbasis', der: 'die Mondbasis', hin: 'zur Mondbasis', wo: 'auf der Mondbasis', p: 50000, h: 1.85, xp: 1.15, th: 'mond', txt: 'Wenig Luft, wenig Konkurrenz.', regel: 'Versorgung: Jedes Gerät braucht Strom, jeder Gast Sauerstoff. Solarmasten und Gärten liefern beides.', lv: [1, 3, 6, 9, 12, 8, 14, 15, 18], teil: [300, 602],
     pl: ['Ladenlokal', 'Funkstation', 'Kombüse', 'Frachthalle', 'Roverwerk', 'Kühlkuppel', 'Mondmarkt', 'Kraterfeld', 'Startrampe'], gast: { kind: .7, profi: 1.2, fam: .8, tour: 1.3 } },
 ];
 G.PLOTN = (city, i) => G.CITIES[city].pl[i];
@@ -364,7 +365,7 @@ G.PREISE = [
   { k: 'gummi',  n: 'Flummi',            c: 100,     txt: '+4 % Kinder', e: ['kind', .25] },
   { k: 'kaugummi', n: 'Kaugummiring',    c: 300,    txt: 'Sammler kommen häufiger', e: ['sammel', .4] },
   { k: 'yoyo',   n: 'Leucht-Jo-Jo',      c: 800,    txt: '+5 % Einnahmen', e: ['pay', .05] },
-  { k: 'kapsel', n: 'Überraschungskapsel', c: 2000,  txt: '+5 % Gäste', e: ['want', .05] },
+  { k: 'kapsel', n: 'Überraschungs\u00adkapsel', c: 2000,  txt: '+5 % Gäste', e: ['want', .05] },
   { k: 'karten', n: 'Quartett',          c: 4500,   txt: 'Mehr Familien', e: ['fam', .25] },
   { k: 'baer',   n: 'Plüschbär',         c: 9000,   txt: '+8 % Einnahmen', e: ['pay', .08] },
   { k: 'brille', n: 'Party-Brille',      c: 17e3,   txt: 'Mehr Touristen', e: ['tour', .3] },
