@@ -319,17 +319,17 @@ class View {
     const ppu = this.h / (2 * Math.tan(this.cam.fov * PI / 360) * this.c.d), nah = (x, y, z, r) => { this.screen(x, y, z, q); if (!q.in) return 1e9; const d = hypot(q.x - px, q.y - py); return d < r * f ? d : 1e9; };
     if (S.coin && this.coinPos && nah(this.coinPos[0], .55, this.coinPos[1], cl(ppu * .95, 46, 84)) < 1e9) return { coin: 1 };
     if (S.s.black > 0 && nah(G.FUSE[0], .8, G.FUSE[1], cl(ppu * .8, 40, 70)) < 1e9) return { fuse: 1 };
-    if (!this.slotMode) {
-      let b = null, bd = 1e9; const tr = cl(ppu * .42, 13, 34); for (const e of S.s.trash) { const d = nah(e[1], .12, e[2], tr); if (d < bd) { bd = d; b = { trash: e }; } }
-      const cr = cl(ppu * .4, 12, 34); for (const c of S.crew) { const r = this.recC.get(c.id); if (!r) continue; const d = nah(r.x, r.y + .5, r.z, cr) * .8; if (d < bd) { bd = d; b = { crew: c }; } } if (b) return b;
-    }
     let best = null, bt = 1e9;
     const box = (x0, y0, z0, x1, y1, z1) => { let a = 0, b = 1e9; for (const [p, d, l, h] of [[o.x, v.x, x0, x1], [o.y, v.y, y0, y1], [o.z, v.z, z0, z1]]) { if (abs(d) < 1e-9) { if (p < l || p > h) return -1; continue; } let t0 = (l - p) / d, t1 = (h - p) / d; if (t0 > t1) [t0, t1] = [t1, t0]; a = max(a, t0); b = min(b, t1); if (a > b) return -1; } return a; };
     const hit = (t, r) => { if (t >= 0 && t < bt) { bt = t; best = r; } };
     for (const it of S.s.items) { const D = S.D.get(it.id); if (!D) continue; const h = it.ph && it.ph < 4 ? 1.4 : T[it.t].h * (T[it.t].k || 1), big = D.w * D.d > 20, p = it.b ? .12 : 0; hit(box(D.c[0] - D.w / 2 - p, 0, D.c[1] - D.d / 2 - p, D.c[0] + D.w / 2 + p, big ? min(h, 1.6) : h, D.c[1] + D.d / 2 + p), { item: it }); }
-    if (!this.slotMode) for (const e of S.vis) { const r = this.rec.get(e.id); if (r) hit(box(r.x - .22, r.y, r.z - .22, r.x + .22, r.y + .85, r.z + .22), { vis: e }); }
-    const g = this.ground(px, py), gt = g ? hypot(g.x - o.x, o.y, g.z - o.z) : 1e9;
-    if (g) { if (best && gt < bt - 1.2) best = null; const e = S.slots.find(p => S.s.plots.includes(p.plot) && !S.auf.has(p.id) && g.x >= p.x - .15 && g.x < p.x + p.w + .15 && g.z >= p.z - .15 && g.z < p.z + p.d + .15); if (e && (!best || best.vis)) return { slot: e, g }; }
+    const g = this.ground(px, py), gt = g ? hypot(g.x - o.x, o.y, g.z - o.z) : 1e9, leer = g && S.slots.find(p => S.s.plots.includes(p.plot) && !S.auf.has(p.id) && g.x >= p.x - .15 && g.x < p.x + p.w + .15 && g.z >= p.z - .15 && g.z < p.z + p.d + .15);
+    if (!this.slotMode) { // Liegt ein Gerät unter dem Finger, müssen Müll und Personal schon genauer getroffen sein, Gäste treten ganz zurück
+      const eng = best || leer ? 1 : 0, vorn = (x, y, z) => !best || hypot(x - o.x, y - o.y, z - o.z) < bt + .25; let b = null, bd = 1e9; const tr = cl(ppu * .42, 13, 34) * (eng ? .7 : 1); for (const e of S.s.trash) { const d = nah(e[1], .12, e[2], tr); if (d < bd && vorn(e[1], .12, e[2])) { bd = d; b = { trash: e }; } }
+      const cr = cl(ppu * .4, 12, 34) * (eng ? .4 : 1); for (const c of S.crew) { const r = this.recC.get(c.id); if (!r) continue; const d = nah(r.x, r.y + .5, r.z, cr) * .8; if (d < 1e6 && d < bd && vorn(r.x, r.y + .5, r.z)) { bd = d; b = { crew: c }; } } if (b) return b;
+      if (!eng) for (const e of S.vis) { const r = this.rec.get(e.id); if (r) hit(box(r.x - .22, r.y, r.z - .22, r.x + .22, r.y + .85, r.z + .22), { vis: e }); }
+    }
+    if (g && best && gt < bt - 1.2) best = null; if (leer && (!best || best.vis)) return { slot: leer, g };
     if (best) return best; if (!g) return null; for (let i = 0; i < G.PLOTS.length; i++) { const [x, z, w, d] = G.PLOTS[i].r; if (g.x >= x && g.x < x + w && g.z >= z && g.z < z + d) return S.s.plots.includes(i) ? { raum: i, g } : { plot: i, g }; } return { g };
   }
   frame(dt, k) {
